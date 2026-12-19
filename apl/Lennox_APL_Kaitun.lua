@@ -24,6 +24,7 @@ local VirtualUser = game:GetService("VirtualUser")
 local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 local GuiService = game:GetService("GuiService")
+local SoundService = game:GetService("SoundService") -- [THÊM MỚI] quản lý tắt toàn bộ âm thanh game khi bật BoostFps
 
 local LocalPlayer = Players.LocalPlayer
 if not LocalPlayer then
@@ -212,18 +213,17 @@ end
 -- 2. CẤU HÌNH MẶC ĐỊNH & GỘP CONFIG TỪ LOADER (Chuẩn Kaitun Blox Fruits)
 -- ============================================================================
 local DEFAULT_CONFIG = {
-	-- [THÊM MỚI] Tối ưu FPS chuẩn Kaitun Blox Fruits: BoostFps = true bật màn hình tối giảm GPU/CPU + hạ đồ họa; false để nguyên bình thường
-	BoostFps = false,
+	-- [SỬA] Tách riêng BoostFps (tắt toàn bộ hiệu ứng, đồ họa, âm thanh gây lag/nóng, KHÔNG màn đen) và BlackScreen (bật màn đen)
+	BoostFps = false, -- [SỬA]
 	FpsCap = 30,
-	RemoveSFX = false,
+	BlackScreen = false, -- [SỬA] thay RemoveSFX thành BlackScreen
 
-	-- [THÊM MỚI] Đặt cấu hình Webhook ngay cấp ngoài giống hệt Kaitun Blox Fruits (vẫn tương thích ngược với Config.Webhook cũ)
-	WebhookEnabled = false,
-	WebhookUrl = "",
-	WebhookIntervalMinutes = 5,
-	WebhookNotifyRareDrop = true,
-	WebhookPingUserId = "",
-	WebhookHideAccountName = false,
+	-- [SỬA] Cấu hình Webhook dạng bảng tính theo giây (mặc định tự báo khi nổ Limited / Secret / Divine và tự che username)
+	Webhook = { -- [SỬA]
+		Enabled = false, -- [SỬA]
+		URL = "", -- [SỬA]
+		Interval = 300, -- [SỬA] tính theo giây
+	}, -- [SỬA]
 
 	-- [SỬA] Danh sách khóa & giữ lại trong kho (chỉ bảo vệ chống bán / rã / fuse / tiêu thẻ / roll đè, KHÔNG ép mang đồ/tướng yếu ra trận)
 	KeepList = {
@@ -369,13 +369,13 @@ local DEFAULT_CONFIG = {
 		AutoLockBestGear = true, -- [THÊM MỚI] tự khóa đồ Divine/Secret/Limited/Tier X và đồ trong KeepList.Gear
 		AutoUpgradeGear = true,
 		MaxSafeUpgradeLevel = 5,
-		AutoLimitBreakWithDupes = true,
-		AutoReforgeStats = false,
+		AutoLimitBreakWithDupes = false, -- [SỬA] tắt ghép đồ trùng lên +10 để giữ nguyên đồ xịn trùng đem Trade / bán Đấu giá
+		AutoReforgeStats = true, -- [SỬA] cố định tự tẩy chỉ số cho 8 trang bị đang mặc trên đội hình chính
 		MinOreReserve = 15000,
 		KeepReforgeTiers = { "S", "A" },
 	},
 	Combat = {
-		Mode = "SmartKaitun", -- "SmartKaitun" | "InfiniteOnly" | "StoryOnly" | "RaidOnly"
+		Mode = "All", -- [SỬA] "All" | "Infinite" | "Story" | "Raid"
 		AutoBattleAndSpecial = true, -- [SỬA] tự bật nút AUTO trong HUD để tướng tự tung Ultimate & kỹ năng trang bị
 		AutoFightSecretBoss = true, -- [THÊM MỚI] tự bấm FIGHT! ngay khi popup Golden Sky Emperor xuất hiện (trước khi đếm ngược 10s hết hạn)
 		AutoUseReviveToken = false, -- [THÊM MỚI] false = Give Up khi thua để tiết kiệm Token; true = dùng Revive Token nếu có (tuyệt đối không tiêu Robux)
@@ -428,17 +428,17 @@ local RawUserConfig = (type(Env.Config) == "table" and Env.Config)
 	or nil
 local Config = MergeTables(DEFAULT_CONFIG, RawUserConfig)
 
--- [THÊM MỚI] Tương thích ngược với các tên khóa cũ (FpsBoost / LowCpuWhiteScreen / SummonTier / AutoSummonHeroes)
+-- [SỬA] Tương thích ngược khóa cũ & khóa cứng toàn bộ tính năng tự động đã chuyển vào trong source
 if type(RawUserConfig) == "table" then
 	if type(RawUserConfig.FpsBoost) == "boolean" and RawUserConfig.BoostFps == nil then
 		Config.BoostFps = RawUserConfig.FpsBoost
 	end
-	if type(RawUserConfig.BlackScreen) == "boolean" and RawUserConfig.BoostFps == nil and RawUserConfig.FpsBoost == nil then
-		Config.BoostFps = RawUserConfig.BlackScreen
-	end
+	if RawUserConfig.RemoveSFX == true then -- [THÊM MỚI] tương thích ngược nếu cấu hình cũ còn truyền RemoveSFX
+		Config._LegacyMuteSFX = true -- [THÊM MỚI]
+	end -- [THÊM MỚI]
 	if type(RawUserConfig.General) == "table" then
-		if type(RawUserConfig.General.LowCpuWhiteScreen) == "boolean" and RawUserConfig.BoostFps == nil and RawUserConfig.FpsBoost == nil then
-			Config.BoostFps = RawUserConfig.General.LowCpuWhiteScreen
+		if type(RawUserConfig.General.LowCpuWhiteScreen) == "boolean" and RawUserConfig.BlackScreen == nil then -- [SỬA] ánh xạ đúng sang BlackScreen, không bật nhầm vào BoostFps
+			Config.BlackScreen = RawUserConfig.General.LowCpuWhiteScreen -- [SỬA]
 		end
 		if tonumber(RawUserConfig.General.FpsCap) and RawUserConfig.FpsCap == nil then
 			Config.FpsCap = tonumber(RawUserConfig.General.FpsCap)
@@ -449,37 +449,94 @@ if type(RawUserConfig) == "table" then
 		if sr.SummonLuck == nil and type(sr.SummonTier) == "string" then
 			Config.SummonAndRoll.SummonLuck = sr.SummonTier
 		end
-		if sr.SummonMode == nil and sr.AutoSummonHeroes == false then
-			Config.SummonAndRoll.SummonMode = "Gems"
+		if sr.Mode == nil and sr.SummonMode == nil and sr.AutoSummonHeroes == false then -- [SỬA]
+			Config.SummonAndRoll.Mode = "Gems" -- [SỬA]
 		end
 	end
-	if type(RawUserConfig.Webhook) == "table" then
+	if type(RawUserConfig.Webhook) == "table" then -- [SỬA] chuẩn hóa bảng Webhook = { Enabled, URL, Interval (giây) }
 		local wh = RawUserConfig.Webhook
 		if type(wh.Enabled) == "boolean" then
-			Config.WebhookEnabled = wh.Enabled
+			Config.Webhook.Enabled = wh.Enabled -- [SỬA]
 		end
-		if type(wh.Url) == "string" and #wh.Url > 0 then
-			Config.WebhookUrl = wh.Url
+		local rawUrl = (type(wh.URL) == "string" and #wh.URL > 0 and wh.URL) or (type(wh.Url) == "string" and #wh.Url > 0 and wh.Url) or nil -- [SỬA]
+		if rawUrl then -- [SỬA]
+			Config.Webhook.URL = rawUrl -- [SỬA]
 		end
-		if tonumber(wh.IntervalMinutes) then
-			Config.WebhookIntervalMinutes = tonumber(wh.IntervalMinutes)
+		if tonumber(wh.Interval) then -- [SỬA]
+			Config.Webhook.Interval = tonumber(wh.Interval) -- [SỬA]
+		elseif tonumber(wh.IntervalMinutes) then -- [SỬA]
+			Config.Webhook.Interval = tonumber(wh.IntervalMinutes) * 60 -- [SỬA]
 		end
-		if type(wh.NotifyOnRareDrop) == "boolean" then
-			Config.WebhookNotifyRareDrop = wh.NotifyOnRareDrop
-		end
-		if type(wh.PingDiscordUserId) == "string" then
-			Config.WebhookPingUserId = wh.PingDiscordUserId
-		end
-		if type(wh.HideAccountName) == "boolean" then
-			Config.WebhookHideAccountName = wh.HideAccountName
-		end
+	else -- [THÊM MỚI] tương thích ngược nếu cấu hình cũ truyền khóa phẳng cấp ngoài
+		if type(RawUserConfig.WebhookEnabled) == "boolean" then -- [THÊM MỚI]
+			Config.Webhook.Enabled = RawUserConfig.WebhookEnabled -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+		if type(RawUserConfig.WebhookUrl) == "string" and #RawUserConfig.WebhookUrl > 0 then -- [THÊM MỚI]
+			Config.Webhook.URL = RawUserConfig.WebhookUrl -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+		if tonumber(RawUserConfig.WebhookIntervalMinutes) then -- [THÊM MỚI]
+			Config.Webhook.Interval = tonumber(RawUserConfig.WebhookIntervalMinutes) * 60 -- [THÊM MỚI]
+		end -- [THÊM MỚI]
 	end
 end
 
-Config.General.LoopIntervalSeconds = math.clamp(tonumber(Config.General.LoopIntervalSeconds) or 0.35, 0.25, 10.0) -- [SỬA]
+-- [THÊM MỚI] Cố định 100% các phân hệ tự động chạy trực tiếp trong source (đã bỏ khỏi Config người dùng)
+Config.General.AutoFarm = true -- [THÊM MỚI]
+Config.General.AutoClearTutorial = true -- [THÊM MỚI]
+Config.General.UnlockAllGamepasses = true -- [THÊM MỚI]
+Config.General.AntiAfk = true -- [THÊM MỚI]
+Config.General.AutoRejoinOnKick = true -- [THÊM MỚI]
+Config.TeamAndHeroes.AutoEquipBestTeam = true -- [THÊM MỚI]
+Config.TeamAndHeroes.AutoApplyDuplicates = true -- [THÊM MỚI]
+Config.TeamAndHeroes.AutoLevelHeroes = true -- [THÊM MỚI]
+Config.TeamAndHeroes.AutoAwakenMythics = true -- [THÊM MỚI]
+Config.TeamAndHeroes.AutoBondFocus = true -- [THÊM MỚI]
+Config.TeamAndHeroes.AutoSkillTree = true -- [THÊM MỚI]
+Config.TeamAndHeroes.UseSecretItemsFromBag = false -- [THÊM MỚI] mặc định giữ thẻ Secret/Divine trong Bag không khóa giao dịch
+Config.SummonAndRoll.AutoClaimDailyFreeX10 = true -- [THÊM MỚI]
+Config.SummonAndRoll.StopSummonIfOwnDivine = false -- [THÊM MỚI]
+Config.SummonAndRoll.AutoEquipBestPet = true -- [THÊM MỚI]
+Config.SummonAndRoll.AutoSellExtraPets = true -- [THÊM MỚI]
+Config.SummonAndRoll.AutoRollCrests = true -- [THÊM MỚI]
+Config.SummonAndRoll.MinCrestTokensReserve = 0 -- [SỬA] giai đoạn xoay vòng lên Mythic không giữ cặn, giai đoạn săn Secret gom đủ 1,000 Token mới xả
+Config.SummonAndRoll.CrestSecretBatchThreshold = 1000 -- [THÊM MỚI] chỉ mở chế độ tích 1,000 Token xả một mạch khi cả 4 tướng chính đã có Mythic đúng vai trò
+Config.KeepList.Crests = {} -- [SỬA] bỏ danh sách Crest thủ công, dùng bộ nhận diện 14 Crest thật theo vai trò trong source
+Config.SummonAndRoll.KeepCrests = {} -- [SỬA]
+Config.Combat.AutoBattleAndSpecial = true -- [THÊM MỚI]
+Config.Combat.AutoFightSecretBoss = true -- [THÊM MỚI]
+Config.Combat.AutoUseReviveToken = false -- [THÊM MỚI] chỉ dùng Revive Token miễn phí khi Secret Boss còn < 30% máu
+Config.Combat.AutoElementalRush = true -- [THÊM MỚI]
+local COMBAT_MODE_ALIASES = { -- [THÊM MỚI] chuẩn hóa tên mới Combat.Mode ("All"|"Infinite"|"Story"|"Raid") & tương thích ngược tên cũ
+	all = "All", -- [THÊM MỚI]
+	smartkaitun = "All", -- [THÊM MỚI]
+	infinite = "Infinite", -- [THÊM MỚI]
+	infiniteonly = "Infinite", -- [THÊM MỚI]
+	story = "Story", -- [THÊM MỚI]
+	storyonly = "Story", -- [THÊM MỚI]
+	raid = "Raid", -- [THÊM MỚI]
+	raidonly = "Raid", -- [THÊM MỚI]
+} -- [THÊM MỚI]
+Config.Combat.Mode = COMBAT_MODE_ALIASES[string.lower(tostring(Config.Combat.Mode or "All"))] or "All" -- [THÊM MỚI]
+Config.Blacksmith.AutoGearAutoSalvage = true -- [THÊM MỚI] cố định tự động rã đồ cùi & tháo đồ tướng dự bị
+Config.Blacksmith.AutoEquipBestGear = true -- [THÊM MỚI] cố định tự đeo 2 trang bị tốt nhất cho 4 tướng đội chính
+Config.Blacksmith.AutoLockBestGear = true -- [THÊM MỚI] cố định tự khóa đồ Divine/Secret/Limited/Tier X & KeepList.Gear
+Config.Blacksmith.AutoUpgradeGear = true -- [THÊM MỚI] cố định chỉ dùng Gems nâng trang bị đội chính lên tối đa +5
+Config.Blacksmith.MaxSafeUpgradeLevel = 5 -- [THÊM MỚI] khóa trần +5 bằng Gems
+Config.Blacksmith.AutoLimitBreakWithDupes = false -- [THÊM MỚI] tắt ghép đồ trùng lên +10 để giữ đồ xịn trùng đem Trade / bán Đấu giá
+Config.Blacksmith.AutoReforgeStats = true -- [THÊM MỚI] cố định tự tẩy chỉ số 8 trang bị Mythic+ đang mặc trên đội chính
+Config.Blacksmith.MinOreReserve = 15000 -- [THÊM MỚI] giữ quỹ 15,000 Ore dự phòng rèn Medal & đồ Map
+Config.Blacksmith.KeepReforgeTiers = { "S", "A" } -- [THÊM MỚI] giữ từ hạng A/S/S+/X trở lên
+Config.Combat.PrioritizeWorldBoss = true -- [THÊM MỚI] cố định tự ưu tiên đánh World Boss khi mở cửa
+Config.Combat.PrioritizeTailedBeastRush = true -- [THÊM MỚI] cố định tự ưu tiên đánh Tailed Beast Rush mỗi giờ khi đủ Power
+Config.Combat.PreferredDifficulty = "Highest" -- [THÊM MỚI] cố định chọn độ khó Raid cao nhất thắng được (tự lùi bậc nếu thua)
+Config.Combat.MinLevelForRaidPivot = 1 -- [THÊM MỚI]
+Config.Combat.MinPowerForRaid = 30000 -- [THÊM MỚI]
+Config.Combat.MinPowerForBeastRush = 41500 -- [THÊM MỚI]
+
+Config.General.LoopIntervalSeconds = 0.35 -- [SỬA] cố định chu kỳ quét nhanh 0.35s
 Config.FpsCap = math.clamp(tonumber(Config.FpsCap) or tonumber(Config.General.FpsCap) or 30, 10, 240)
 Config.General.FpsCap = Config.FpsCap
-Config.WebhookIntervalMinutes = math.clamp(tonumber(Config.WebhookIntervalMinutes) or 5, 1, 240)
+Config.Webhook.Interval = math.clamp(tonumber(Config.Webhook.Interval) or 300, 10, 86400) -- [SỬA] tính theo giây (10s..24h)
 
 -- ============================================================================
 -- 3. HỆ THỐNG KEY LENNOX (4 LOẠI KEY + CHẾ ĐỘ FREE TEST)
@@ -763,11 +820,19 @@ local META_DB = {
 		["Gun Devil's Maw"] = { Rarity = "Secret", Role = "DPS", Source = "Arsenal Horror / Gun Devil Raid", Weight = 945 },
 		["Staff of Seven Jewels"] = { Rarity = "Secret", Role = "Support", Source = "Siege Golem Raid", Weight = 935 },
 	},
+	Crests = { -- [SỬA] bảng chuẩn xác thực từ Shared.Crests.Defs (2 Secret r=5 + 3 Mythic r=4 theo đúng vai trò)
+		["Void Monarch"] = { Id = "crest_void", Rarity = "Secret", Role = "DPS", Weight = 1000 }, -- [SỬA] +30% HP, +25% ATK, +25% SP, +15% DEF, +15% SPD, +20% EN
+		["Celestial Sovereign"] = { Id = "crest_celestial", Rarity = "Secret", Role = "Tank", Weight = 995 }, -- [SỬA] +40% HP, +20% ATK, +20% SP, +25% DEF, +10% SPD, +25% EN
+		["Drums of Liberation"] = { Id = "crest_drums", Rarity = "Mythic", Role = "DPS", Weight = 950 }, -- [SỬA] +30% ATK, +25% SPD, +10% DODGE
+		["Moonlight Miracle"] = { Id = "crest_moon", Rarity = "Mythic", Role = "Tank", Weight = 945 }, -- [SỬA] +45% HP, +15% DEF, +5% LIFESTEAL
+		["Twin Dragon Sovereign"] = { Id = "crest_twin", Rarity = "Mythic", Role = "Support", Weight = 945 }, -- [SỬA] +40% SP, +30% EN, +12% CRIT
+	}, -- [THÊM MỚI]
 }
 
 local RARE_RARITIES = {
 	Divine = true,
 	Secret = true,
+	Limited = true, -- [THÊM MỚI] mặc định thông báo cả vật phẩm/tướng/pet bậc Limited
 }
 
 -- ============================================================================
@@ -822,8 +887,16 @@ local ScriptStorage = {
 		SummonsDone = 0,
 		EggsHatched = 0,
 		SecretBossFights = 0,
+		SecretBossActive = false, -- [THÊM MỚI] cờ đánh dấu đang trong trận Secret Boss Golden Sky Emperor
+		LastSecretBossEngageClock = -9999, -- [THÊM MỚI] thời điểm nhận kèo đánh Secret Boss gần nhất
+		LastSecretBossHpRatio = nil, -- [THÊM MỚI] tỷ lệ máu còn lại của Secret Boss (0..1) để xét dùng Revive Token < 30%
 		LastBeastRushAttempt = 0,
 		LastRaidFailClock = -9999,
+		LastRushFailClock = -9999, -- [THÊM MỚI] tách riêng hồi chiêu thua Rush/ElemRush/Dungeon để không khóa lây Raid/WorldBoss
+		ActiveRaidBossKey = nil, -- [THÊM MỚI] lưu Boss Raid đang đánh để ghi nhận bậc thắng/thua thực chiến
+		ActiveRaidDiffId = nil, -- [THÊM MỚI] lưu độ khó Raid (1=Normal, 2=Nightmare, 3=Abyss) đang đánh
+		RaidFailBlocks = {}, -- [THÊM MỚI] khóa tạm cặp "bossKey:diffId" bị thua tới khi tăng +12% Power hoặc qua 10 phút
+		ClearedRaidTiers = {}, -- [THÊM MỚI] ghi nhận các cặp "bossKey:diffId" đã đánh thắng thực tế
 		LastStoryFailClock = -9999, -- [THÊM MỚI] hồi chiêu riêng cho Story khi đánh thua để ra Infinite cày Power trước khi thử lại
 		LastDailyClaim = 0,
 		-- [THÊM MỚI] Bộ đếm hồi chiêu từng phân hệ giúp Kaitun chạy mượt, không spam Remote
@@ -841,6 +914,8 @@ local ScriptStorage = {
 		LastHeroManageClock = 0,
 		LastPetManageClock = 0,
 		LastCrestRollClock = 0,
+		CrestRoundRobinIdx = 1, -- [THÊM MỚI] con trỏ xoay vòng tướng 1 -> 2 -> 3 -> 4 -> 1 khi nâng dần lên Mythic đúng vai trò
+		CrestBatchActive = false, -- [THÊM MỚI] cờ mở phiên xả khi đã tích đủ >= 1,000 Token ở giai đoạn săn Secret Crest
 		ProbedBulkCrest = false, -- [THÊM MỚI] cờ thử lệnh Crest('bulk') 1 lần trên Server
 		BulkCrestSupported = false, -- [THÊM MỚI] lưu trạng thái Server có chấp nhận Crest('bulk') hay không
 		LastCookClock = 0,
@@ -1228,9 +1303,7 @@ local function RegisterRareFingerprint(fingerprint, category, name, rarity)
 			Timestamp = os.date("%H:%M:%S"),
 		}
 		table.insert(ScriptStorage.RareDropsSession, rec)
-		if Config.WebhookNotifyRareDrop then
-			table.insert(ScriptStorage.PendingRareAlerts, rec)
-		end
+		table.insert(ScriptStorage.PendingRareAlerts, rec) -- [SỬA] mặc định luôn đẩy thông báo khi nổ đồ hiếm Limited / Secret / Divine
 		DebugLog("DROP", string.format("NEW RARE DROP: [%s] %s (%s)", rarity, name, category))
 	end
 end
@@ -1878,7 +1951,8 @@ local function RunDataBridgeSnapshot()
 				})
 			end
 
-			RegisterRareFingerprint("hero:" .. charKey, "Hero", heroName, rarityName)
+			local isLimitedHero = (not isDivine and not isSecret) and ((type(cdef) == "table" and cdef.limited == true) or (type(rInfo) == "table" and rInfo.limited == true)) -- [THÊM MỚI]
+			RegisterRareFingerprint("hero:" .. charKey, "Hero", heroName, isLimitedHero and "Limited" or rarityName) -- [SỬA]
 		end
 	end
 
@@ -2398,10 +2472,13 @@ local function RunDataBridgeSnapshot()
 					local petArtKey = (Pets and type(Pets.Art) == "function" and select(2, SafeFnCall(Pets.Art, pKey, petForm))) or nil
 					equippedPetSprite = ResolveSpriteDescriptor(Assets, { petArtKey, pKey })
 				end
-				if (rIdx >= 5 or shiny or keepByUser) and not locked then -- [SỬA] tự khóa cả Pet nằm trong Config.KeepList.Pets
+				local isLimitedPet = (rIdx < 5) and ((type(pDef) == "table" and pDef.limited == true) or string.lower(tostring(rName)) == "limited") -- [THÊM MỚI]
+				pRec.IsLimited = isLimitedPet -- [THÊM MỚI]
+				pRec.KeepByUser = keepByUser -- [THÊM MỚI] KeepList.Pets để trống {} thì false, có điền tên thì tự khóa
+				if (rIdx >= 5 or isLimitedPet or shiny or stars > 0 or keepByUser) and not locked then -- [SỬA] tự khóa Pet trong KeepList.Pets + lớp khóa cứng dự phòng cho Divine/Secret/Limited/Shiny/Pet đã nâng Sao
 					table.insert(snap.PetsToLock, uidStr)
 				end
-				RegisterRareFingerprint("pet:" .. uidStr, "Pet", pName, rName)
+				RegisterRareFingerprint("pet:" .. uidStr, "Pet", pName, isLimitedPet and "Limited" or rName) -- [SỬA]
 			end
 		end
 	end
@@ -2413,18 +2490,34 @@ local function RunDataBridgeSnapshot()
 	ScriptStorage.EquippedPetSprite = equippedPetSprite -- [THÊM MỚI]
 	snap.BestPetUid = (ownedPets[1] and ownedPets[1].Uid) or ""
 
-	-- Tìm cặp Pet trùng hợp lệ để Fuse nâng Sao (không bao giờ hiến tế Pet Shiny, Pet đang khóa, Pet trong KeepList.Pets hoặc Pet đang đeo)
+	-- [THÊM MỚI] Dự phòng khóa cứng bản mạnh nhất của mỗi loài Pet xịn (Mythic / META_DB) để không bao giờ bị bán hay mất dù KeepList.Pets để trống {}
+	local lockUidSet = {} -- [THÊM MỚI]
+	for _, lUid in ipairs(snap.PetsToLock) do -- [THÊM MỚI]
+		lockUidSet[lUid] = true -- [THÊM MỚI]
+	end -- [THÊM MỚI]
+	local petByUid = {} -- [THÊM MỚI]
+	for _, pr in ipairs(ownedPets) do -- [THÊM MỚI]
+		petByUid[pr.Uid] = pr -- [THÊM MỚI]
+	end -- [THÊM MỚI]
+	for _, group in pairs(petsBySpecies) do -- [THÊM MỚI]
+		table.sort(group, function(a, b) -- [THÊM MỚI]
+			return a.Score > b.Score -- [THÊM MỚI]
+		end) -- [THÊM MỚI]
+		local topPet = group[1] -- [THÊM MỚI]
+		if topPet and not topPet.Locked and not lockUidSet[topPet.Uid] and (topPet.RarityIdx >= 4 or META_DB.Pets[topPet.Name] ~= nil) then -- [THÊM MỚI]
+			lockUidSet[topPet.Uid] = true -- [THÊM MỚI]
+			table.insert(snap.PetsToLock, topPet.Uid) -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+	end -- [THÊM MỚI]
+
+	-- Tìm cặp Pet trùng hợp lệ để Fuse nâng Sao (chỉ gộp Pet thường Rare..Legendary; giữ nguyên mọi bản Pet Mythic/Limited/Secret/Divine/Shiny/KeepList để Trade & Đấu giá)
 	for _, group in pairs(petsBySpecies) do
 		if #group >= 2 then
-			table.sort(group, function(a, b)
-				return a.Score > b.Score
-			end)
-			local host = group[1]
-			if host.Stars < maxPetStars then
+			local host = group[1] -- [SỬA] group đã được sắp giảm dần theo Score
+			if host.RarityIdx < 4 and not host.IsLimited and not host.Shiny and not host.KeepByUser and host.Stars < maxPetStars then -- [SỬA] chỉ nâng Sao cho Pet từ Legendary trở xuống, giữ nguyên Mythic+ 0 sao để Trade/Bán
 				for i = #group, 2, -1 do
 					local fodder = group[i]
-					local fodderKept = (keepPetMap[string.lower(fodder.Name)] ~= nil) or (keepPetMap[string.lower(fodder.Key)] ~= nil) -- [THÊM MỚI]
-					if not fodder.Locked and not fodder.Shiny and not fodder.Equipped and not fodderKept then -- [SỬA]
+					if not fodder.Locked and not lockUidSet[fodder.Uid] and fodder.RarityIdx < 4 and not fodder.IsLimited and not fodder.Shiny and fodder.Stars == 0 and not fodder.Equipped and not fodder.KeepByUser then -- [SỬA] chặn Fuse từ bậc Mythic (>= 4) trở lên để giữ nhiều bản giao dịch/bán
 						snap.PetFusePair = { TargetUid = host.Uid, FodderUid = fodder.Uid, Name = host.Name }
 						break
 					end
@@ -2438,7 +2531,20 @@ local function RunDataBridgeSnapshot()
 	if Pets and type(Pets.Extras) == "function" then
 		local okEx, exList = SafeFnCall(Pets.Extras, data)
 		if okEx and type(exList) == "table" then
-			snap.PetExtrasCount = #exList
+			local safeExtras = 0 -- [THÊM MỚI] kiểm tra chéo danh sách bán Extras: nếu lọt bất kỳ Pet Mythic+/Shiny/Có Sao/KeepList chưa khóa thì khóa chặn ngay trước khi bán!
+			for _, exEntry in ipairs(exList) do -- [THÊM MỚI]
+				local exUid = tostring(type(exEntry) == "table" and (exEntry.uid or exEntry.id or "") or exEntry) -- [THÊM MỚI]
+				local pr = petByUid[exUid] -- [THÊM MỚI]
+				if pr and (pr.RarityIdx >= 4 or pr.IsLimited or pr.Shiny or pr.Stars > 0 or pr.KeepByUser or META_DB.Pets[pr.Name] ~= nil) then -- [THÊM MỚI]
+					if not pr.Locked and not lockUidSet[pr.Uid] then -- [THÊM MỚI]
+						lockUidSet[pr.Uid] = true -- [THÊM MỚI]
+						table.insert(snap.PetsToLock, pr.Uid) -- [THÊM MỚI]
+					end -- [THÊM MỚI]
+				else -- [THÊM MỚI]
+					safeExtras = safeExtras + 1 -- [THÊM MỚI]
+				end -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+			snap.PetExtrasCount = safeExtras -- [SỬA] chỉ cho phép gọi bán khi có Pet Rare/Epic rác an toàn
 		end
 	end
 	if snap.CapSpins > 0 and Pets and type(Pets.Capsules) == "table" then
@@ -2476,15 +2582,32 @@ local function RunDataBridgeSnapshot()
 		return (type(data.crests) == "table") and data.crests[heroKey] or nil
 	end
 
+	local function isRoleMatchedMythicCrest(cid, cName, heroClass) -- [THÊM MỚI] kiểm tra tướng đã đeo đúng viên Mythic chuẩn vai trò chưa (xác thực từ 14 Crests.Defs)
+		local idLow = string.lower(tostring(cid or "")) -- [THÊM MỚI]
+		local nmLow = string.lower(tostring(cName or "")) -- [THÊM MỚI]
+		local isDrums = (idLow == "crest_drums" or nmLow == "drums of liberation") -- [THÊM MỚI] +30% ATK, +25% SPD, +10% DODGE
+		local isTwin = (idLow == "crest_twin" or nmLow == "twin dragon sovereign") -- [THÊM MỚI] +40% SP, +30% EN, +12% CRIT
+		local isMoon = (idLow == "crest_moon" or nmLow == "moonlight miracle") -- [THÊM MỚI] +45% HP, +15% DEF, +5% LIFESTEAL
+		if heroClass == "tank" then -- [THÊM MỚI]
+			return isMoon -- [THÊM MỚI]
+		elseif heroClass == "support" then -- [THÊM MỚI]
+			return isTwin -- [THÊM MỚI]
+		elseif heroClass == "healer" then -- [THÊM MỚI]
+			return isTwin or isMoon -- [THÊM MỚI]
+		else -- [THÊM MỚI] fighter / ranged (Carry DPS)
+			return isDrums or isTwin -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+	end -- [THÊM MỚI]
+
 	local function getCrestInfo(rawCrest, heroClass)
 		if rawCrest == nil or rawCrest == "" then
-			return 0, "", 0
+			return 0, "", 0, "" -- [SỬA] trả thêm cid để kiểm tra khớp vai trò chuẩn xác
 		end
 		local cid = (type(rawCrest) == "table")
 			and tostring(rawCrest.id or rawCrest.c or rawCrest.t or rawCrest.key or "")
 			or tostring(rawCrest)
 		if cid == "" then
-			return 0, "", 0
+			return 0, "", 0, "" -- [SỬA]
 		end
 		local d = crestDefs[cid]
 		local r = (type(d) == "table" and (tonumber(d.r) or tonumber(d.rarity)))
@@ -2493,12 +2616,16 @@ local function RunDataBridgeSnapshot()
 		local cName = (type(d) == "table" and tostring(d.name or cid)) or cid
 		local isFrontTankOrHealer = (heroClass == "tank" or heroClass == "healer")
 
-		-- Tính điểm chỉ số chi tiết để khi 2 Crest CÙNG BẬC HIẾM vẫn tự chọn cái có chỉ số ngon hơn!
+		-- Tính điểm chỉ số chi tiết + độ hợp vai trò để khi 2 Crest CÙNG BẬC HIẾM luôn tự đổi sang viên hợp tướng hơn!
 		local statScore = 0
-		local metaC = META_DB.Crests and META_DB.Crests[cName]
-		if metaC and tonumber(metaC.Weight) then
-			statScore = statScore + (tonumber(metaC.Weight) * 200)
-		end
+		if r == 4 and isRoleMatchedMythicCrest(cid, cName, heroClass) then -- [SỬA] cộng điểm khớp vai trò để Mythic đúng hệ luôn đè Mythic lệch hệ
+			statScore = statScore + 260000 -- [THÊM MỚI]
+		elseif r >= 5 then -- [THÊM MỚI] phân ưu tiên nhẹ giữa 2 viên Secret theo công/thủ
+			local isVoid = (cid == "crest_void" or string.lower(cName) == "void monarch") -- [THÊM MỚI]
+			if (isFrontTankOrHealer and not isVoid) or ((not isFrontTankOrHealer) and isVoid) then -- [THÊM MỚI]
+				statScore = statScore + 120000 -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+		end -- [THÊM MỚI]
 
 		local function addStatTable(tbl)
 			if type(tbl) ~= "table" then
@@ -2551,7 +2678,7 @@ local function RunDataBridgeSnapshot()
 		local prioIdx = keepCrestMap[string.lower(cName)] or keepCrestMap[string.lower(cid)]
 		local keepBonus = prioIdx and (50000000 - (prioIdx * 100000)) or 0
 		local totalScore = keepBonus + (r * 1000000) + math.clamp(statScore, 0, 900000)
-		return r, cName, totalScore
+		return r, cName, totalScore, cid -- [SỬA]
 	end
 
 	-- Lưu ý cơ chế game: Khi tướng CHƯA có Crest, gọi RollCrest("roll", heroKey) game tự đeo luôn không tạo crestPending.
@@ -2577,36 +2704,104 @@ local function RunDataBridgeSnapshot()
 				OldName = oldName,
 			}
 		end
-	elseif snap.CrestTokens > Config.SummonAndRoll.MinCrestTokensReserve then
+	elseif #snap.CurrentTeam4 > 0 then -- [SỬA] bộ điều phối Crest 3 giai đoạn: (0) Lấp trống -> (1) Xoay vòng 1->2->3->4 lên Mythic đúng vai trò -> (2) Gom 1,000 Token xả săn Secret
 		local crestPityNow = (Crests and type(Crests.PityOf) == "function" and tonumber(select(2, SafeFnCall(Crests.PityOf, data)))) or tonumber(data.crestPity) or 0 -- [THÊM MỚI]
 		local crestPityMax = (Crests and tonumber(Crests.Pity)) or 10000 -- [THÊM MỚI]
 		local nearSecretPity = (crestPityNow >= (crestPityMax - 12)) -- [THÊM MỚI] sát mốc nổ Secret Crest 10,000 -> ưu tiên dồn thẳng cho tướng DPS chủ lực!
-		local crestOrder = {} -- [THÊM MỚI]
-		for _, tk in ipairs(snap.CurrentTeam4) do -- [THÊM MỚI]
-			table.insert(crestOrder, tk) -- [THÊM MỚI]
+		local teamN = #snap.CurrentTeam4 -- [THÊM MỚI]
+		local slotStates = {} -- [THÊM MỚI]
+		local emptySlot = nil -- [THÊM MỚI]
+		local allRoleMythicOrBetter = true -- [THÊM MỚI]
+		local allSecret = true -- [THÊM MỚI]
+		local minUnfinishedRarity = 4 -- [THÊM MỚI]
+		for idx, tk in ipairs(snap.CurrentTeam4) do -- [THÊM MỚI]
+			local hObj = heroByKey[tk] -- [THÊM MỚI]
+			local hClass = (hObj and hObj.Class) or "fighter" -- [THÊM MỚI]
+			local curR, curName, _, curCid = getCrestInfo(resolveCurrentCrestRaw(tk), hClass) -- [THÊM MỚI]
+			if curR >= 5 and curName ~= "" then -- [THÊM MỚI] báo Webhook khi tướng sở hữu Crest bậc Secret
+				RegisterRareFingerprint("crest:" .. tostring(tk) .. ":" .. tostring(curName), "Crest", curName, curR >= 6 and "Divine" or "Secret") -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+			local hasRoleMythic = (curR >= 5) or (curR == 4 and isRoleMatchedMythicCrest(curCid, curName, hClass)) or (keepCrestMap[string.lower(curName)] ~= nil) -- [THÊM MỚI]
+			if curR <= 0 and not emptySlot then -- [THÊM MỚI]
+				emptySlot = { SlotIdx = idx, HeroKey = tk, Name = (hObj and hObj.Name) or tk, CurR = 0 } -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+			if not hasRoleMythic then -- [THÊM MỚI]
+				allRoleMythicOrBetter = false -- [THÊM MỚI]
+				if curR < minUnfinishedRarity then -- [THÊM MỚI]
+					minUnfinishedRarity = curR -- [THÊM MỚI]
+				end -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+			if curR < 5 then -- [THÊM MỚI]
+				allSecret = false -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+			slotStates[idx] = { -- [THÊM MỚI]
+				SlotIdx = idx, -- [THÊM MỚI]
+				HeroKey = tk, -- [THÊM MỚI]
+				Name = (hObj and hObj.Name) or tk, -- [THÊM MỚI]
+				Class = hClass, -- [THÊM MỚI]
+				Score = (hObj and hObj.Score) or 0, -- [THÊM MỚI]
+				CurR = curR, -- [THÊM MỚI]
+				HasRoleMythic = hasRoleMythic, -- [THÊM MỚI]
+			} -- [THÊM MỚI]
 		end -- [THÊM MỚI]
-		if nearSecretPity then -- [THÊM MỚI]
-			table.sort(crestOrder, function(ka, kb) -- [THÊM MỚI]
-				local ha, hb = heroByKey[ka], heroByKey[kb] -- [THÊM MỚI]
-				local da = (ha and (ha.Class == "ranged" or ha.Class == "fighter")) and 1 or 0 -- [THÊM MỚI]
-				local db = (hb and (hb.Class == "ranged" or hb.Class == "fighter")) and 1 or 0 -- [THÊM MỚI]
-				if da ~= db then return da > db end -- [THÊM MỚI]
-				return ((ha and ha.Score) or 0) > ((hb and hb.Score) or 0) -- [THÊM MỚI]
-			end) -- [THÊM MỚI]
+
+		-- Đồng bộ crestSkip động: ở giai đoạn leo nấc chỉ skip bậc thấp hơn hẳn tướng yếu nhất; sang giai đoạn săn Secret mới skip toàn bộ 1..3
+		snap.DesiredCrestSkipMax = allRoleMythicOrBetter and 3 or math.clamp(minUnfinishedRarity - 1, 0, 3) -- [THÊM MỚI]
+
+		if allSecret or snap.CrestTokens <= 0 then -- [THÊM MỚI]
+			ScriptStorage.Stats.CrestBatchActive = false -- [THÊM MỚI]
+		elseif nearSecretPity then -- [THÊM MỚI] sát mốc bảo hiểm 10,000 -> dồn thẳng cho Carry DPS mạnh nhất chưa có Secret
+			local bestDps = nil -- [THÊM MỚI]
+			for _, st in ipairs(slotStates) do -- [THÊM MỚI]
+				if st.CurR < 5 then -- [THÊM MỚI]
+					local isDps = (st.Class == "ranged" or st.Class == "fighter") and 1 or 0 -- [THÊM MỚI]
+					local bDps = (bestDps and (bestDps.Class == "ranged" or bestDps.Class == "fighter")) and 1 or 0 -- [THÊM MỚI]
+					if (not bestDps) or (isDps > bDps) or (isDps == bDps and st.Score > bestDps.Score) then -- [THÊM MỚI]
+						bestDps = st -- [THÊM MỚI]
+					end -- [THÊM MỚI]
+				end -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+			if bestDps then -- [THÊM MỚI]
+				snap.CrestRollTarget = { HeroKey = bestDps.HeroKey, Name = bestDps.Name, Phase = "PityCarry", CurR = bestDps.CurR, SlotIdx = bestDps.SlotIdx, TeamCount = teamN } -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+		elseif emptySlot then -- [THÊM MỚI] Giai đoạn 0: có tướng chính chưa đeo Crest -> quay 1 phát gắn ngay lần lượt 1 -> 2 -> 3 -> 4
+			ScriptStorage.Stats.CrestBatchActive = false -- [THÊM MỚI]
+			snap.CrestRollTarget = { HeroKey = emptySlot.HeroKey, Name = emptySlot.Name, Phase = "FillEmpty", CurR = 0, SlotIdx = emptySlot.SlotIdx, TeamCount = teamN } -- [THÊM MỚI]
+		elseif not allRoleMythicOrBetter then -- [THÊM MỚI] Giai đoạn 1: xoay vòng 1 -> 2 -> 3 -> 4 nâng từng nấc, TỰ SKIP con đã có Mythic đúng vai trò!
+			ScriptStorage.Stats.CrestBatchActive = false -- [THÊM MỚI]
+			local startIdx = math.clamp(tonumber(ScriptStorage.Stats.CrestRoundRobinIdx) or 1, 1, teamN) -- [THÊM MỚI]
+			for offset = 0, teamN - 1 do -- [THÊM MỚI]
+				local sIdx = ((startIdx - 1 + offset) % teamN) + 1 -- [THÊM MỚI]
+				local st = slotStates[sIdx] -- [THÊM MỚI]
+				if st and not st.HasRoleMythic then -- [THÊM MỚI] con nào đã có Mythic đúng vai trò -> bỏ qua ngay sang con kế tiếp!
+					snap.CrestRollTarget = { HeroKey = st.HeroKey, Name = st.Name, Phase = "StepUp", CurR = st.CurR, SlotIdx = sIdx, TeamCount = teamN } -- [THÊM MỚI]
+					break -- [THÊM MỚI]
+				end -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+		else -- [THÊM MỚI] Giai đoạn 2: cả 4 tướng đã có Mythic đúng vai trò -> tích đủ >= 1,000 Token mới mở chế độ xả săn Secret Crest!
+			local batchNeed = math.max(100, tonumber(Config.SummonAndRoll.CrestSecretBatchThreshold) or 1000) -- [THÊM MỚI]
+			if snap.CrestTokens >= batchNeed then -- [THÊM MỚI]
+				ScriptStorage.Stats.CrestBatchActive = true -- [THÊM MỚI]
+			elseif snap.CrestTokens <= 20 then -- [THÊM MỚI] xả cạn về ngưỡng đệm 20 Token thì đóng phiên, gom lại mẻ 1,000 mới
+				ScriptStorage.Stats.CrestBatchActive = false -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+			if ScriptStorage.Stats.CrestBatchActive and snap.CrestTokens > 20 then -- [THÊM MỚI] ưu tiên săn Secret cho Carry DPS mạnh nhất -> Support -> Healer -> Tank
+				local secretOrder = {} -- [THÊM MỚI]
+				for _, st in ipairs(slotStates) do -- [THÊM MỚI]
+					if st.CurR < 5 then table.insert(secretOrder, st) end -- [THÊM MỚI]
+				end -- [THÊM MỚI]
+				local ROLE_SECRET_PRIO = { ranged = 4, fighter = 4, support = 3, healer = 2, tank = 1 } -- [THÊM MỚI]
+				table.sort(secretOrder, function(a, b) -- [THÊM MỚI]
+					local pa, pb = ROLE_SECRET_PRIO[a.Class] or 3, ROLE_SECRET_PRIO[b.Class] or 3 -- [THÊM MỚI]
+					if pa ~= pb then return pa > pb end -- [THÊM MỚI]
+					return a.Score > b.Score -- [THÊM MỚI]
+				end) -- [THÊM MỚI]
+				local topTarget = secretOrder[1] -- [THÊM MỚI]
+				if topTarget then -- [THÊM MỚI]
+					snap.CrestRollTarget = { HeroKey = topTarget.HeroKey, Name = topTarget.Name, Phase = "SecretBatch", CurR = topTarget.CurR, SlotIdx = topTarget.SlotIdx, TeamCount = teamN } -- [THÊM MỚI]
+				end -- [THÊM MỚI]
+			end -- [THÊM MỚI]
 		end -- [THÊM MỚI]
-		for _, tk in ipairs(crestOrder) do -- [SỬA]
-			local hClass = (heroByKey[tk] and heroByKey[tk].Class) or "fighter"
-			local curRaw = resolveCurrentCrestRaw(tk)
-			local curR, curName = getCrestInfo(curRaw, hClass)
-			local alreadyGood = (keepCrestMap[string.lower(curName)] ~= nil) or (curR >= 5)
-			if not alreadyGood then
-				snap.CrestRollTarget = {
-					HeroKey = tk,
-					Name = (heroByKey[tk] and heroByKey[tk].Name) or tk,
-				}
-				break
-			end
-		end
 	end
 
 	-- Quét Kitchen / Ramen (món đang ăn, món trong túi & món đủ nguyên liệu nấu)
@@ -2714,6 +2909,7 @@ local function RunDataBridgeSnapshot()
 					SpriteInfo = gearSpriteInfo, -- [THÊM MỚI]
 					Wearer = wearer and wearer.HeroKey or nil,
 					WearerSlot = wearer and wearer.Slot or nil,
+					InMainTeam = (wearer ~= nil and inTeamSet[wearer.HeroKey] ~= nil), -- [THÊM MỚI] đánh dấu đúng 8 món đang mặc trên 4 tướng đội chính
 					Score = score,
 				}
 				table.insert(ownedGearList, gRec)
@@ -2725,7 +2921,8 @@ local function RunDataBridgeSnapshot()
 				if isSpecial and not locked then
 					table.insert(snap.GearToLock, gIdStr)
 				end
-				RegisterRareFingerprint("gear:" .. gIdStr, "Gear", gName, rName)
+				local rareGearTag = ((type(gDef) == "table" and gDef.limited) and not RARE_RARITIES[rName]) and "Limited" or rName -- [THÊM MỚI]
+				RegisterRareFingerprint("gear:" .. gIdStr, "Gear", gName, rareGearTag) -- [SỬA]
 			end
 		end
 	end
@@ -2794,7 +2991,7 @@ local function RunDataBridgeSnapshot()
 			local gId = slots[sIdx]
 			local g = gId and gearById[gId] or nil
 			if g then
-				if (not snap.GearUpgradeId) and g.RarityIdx >= 3 and g.UpgradeLevel < maxSafeLv then -- [SỬA] Upgrade tốn Gems (Shared.Meta.UpgradeCost), kiểm tra đúng số dư Gems thực tế
+				if (not snap.GearUpgradeId) and g.RarityIdx <= 4 and g.UpgradeLevel < maxSafeLv then -- [SỬA] chỉ nâng cấp đồ từ Legendary trở xuống (Common..Legendary), giữ nguyên Mythic+ ở +0 để Trade/Bán
 					local rawPiece = type(data.gear) == "table" and data.gear[g.Id] or nil
 					local upCost = 1000
 					local upCostFn = (Meta and type(Meta.UpgradeCost) == "function" and Meta.UpgradeCost) or (Equip and type(Equip.UpgradeCost) == "function" and Equip.UpgradeCost) or nil -- [SỬA] hàm thật nằm ở Meta.UpgradeCost
@@ -3101,19 +3298,32 @@ local function RunDataBridgeSnapshot()
 			return (VERIFIED_RAID_REC[bKey] and VERIFIED_RAID_REC[bKey][dId]) or 30000 -- [THÊM MỚI]
 		end -- [THÊM MỚI]
 
-		local function pickBestDiffForBoss(bKey) -- [THÊM MỚI]
+		local nowClk = os.clock() -- [THÊM MỚI]
+		local function isRaidTierBlocked(bKey, dId) -- [THÊM MỚI] khóa tạm bậc Raid vừa thua tới khi tăng +12% Power hoặc qua 10 phút
+			local fb = ScriptStorage.Stats.RaidFailBlocks[tostring(bKey) .. ":" .. tostring(dId)] -- [THÊM MỚI]
+			if not fb then -- [THÊM MỚI]
+				return false -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+			if snap.Power >= math.floor((tonumber(fb.PowerAtFail) or 0) * 1.12) or (nowClk - (tonumber(fb.Clock) or 0)) >= 600 then -- [THÊM MỚI]
+				ScriptStorage.Stats.RaidFailBlocks[tostring(bKey) .. ":" .. tostring(dId)] = nil -- [THÊM MỚI]
+				return false -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+			return true -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+
+		local function pickBestDiffForBoss(bKey) -- [SỬA] tự chọn độ khó cao nhất đủ Power chưa bị khóa thua; nếu thua tự lùi bậc
 			local prefD = tostring(Config.Combat.PreferredDifficulty or "Highest") -- [THÊM MỚI]
 			if prefD ~= "Highest" then -- [THÊM MỚI]
 				local fixedId = (prefD == "Abyss" and 3) or (prefD == "Nightmare" and 2) or 1 -- [THÊM MỚI]
 				local rc = getRaidRec(bKey, fixedId) -- [THÊM MỚI]
-				if snap.Power >= rc then -- [THÊM MỚI]
+				if snap.Power >= rc and not isRaidTierBlocked(bKey, fixedId) then -- [SỬA]
 					return fixedId, rc -- [THÊM MỚI]
 				end -- [THÊM MỚI]
 				return nil, rc -- [THÊM MỚI]
 			end -- [THÊM MỚI]
 			for dId = 3, 1, -1 do -- [THÊM MỚI]
 				local rc = getRaidRec(bKey, dId) -- [THÊM MỚI]
-				if snap.Power >= rc then -- [THÊM MỚI]
+				if snap.Power >= rc and not isRaidTierBlocked(bKey, dId) then -- [SỬA]
 					return dId, rc -- [THÊM MỚI]
 				end -- [THÊM MỚI]
 			end -- [THÊM MỚI]
@@ -3133,11 +3343,11 @@ local function RunDataBridgeSnapshot()
 				end -- [THÊM MỚI]
 				if not mb then -- [THÊM MỚI]
 					local metaH = META_DB.Heroes[h.Name] or META_DB.Heroes[h.BaseName] -- [THÊM MỚI]
-					if metaH and metaH.AwakenRaid == "Twin Devils" and liveSet.rb_twin then -- [THÊM MỚI]
-						mb = "rb_twin" -- [THÊM MỚI]
-					elseif metaH and metaH.AwakenRaid == "Siege Golem" and liveSet.rb_golem then -- [THÊM MỚI]
-						mb = "rb_golem" -- [THÊM MỚI]
-					end -- [THÊM MỚI]
+					local raidFallbackMap = { ["Twin Devils"] = "rb_twin", ["Siege Golem"] = "rb_golem", ["Arsenal Horror"] = "raid_gun", ["Void"] = "rb_void", ["Skeleton Knight"] = "rb_skull" } -- [SỬA] phủ đủ 5 Boss Raid rơi Awakening Medal
+					local candMb = metaH and metaH.AwakenRaid and raidFallbackMap[metaH.AwakenRaid] or nil -- [THÊM MỚI]
+					if candMb and liveSet[candMb] then -- [SỬA]
+						mb = candMb -- [SỬA]
+					end -- [SỬA]
 				end -- [THÊM MỚI]
 				if mb then -- [THÊM MỚI]
 					local dId, rc = pickBestDiffForBoss(mb) -- [THÊM MỚI]
@@ -3175,17 +3385,29 @@ local function RunDataBridgeSnapshot()
 					table.insert(orderKeys, bk) -- [THÊM MỚI]
 				end -- [THÊM MỚI]
 			end -- [THÊM MỚI]
+			local firstUnblocked, firstCleared = nil, nil -- [THÊM MỚI]
+			local hasActiveFailBlock = (next(ScriptStorage.Stats.RaidFailBlocks) ~= nil) -- [THÊM MỚI]
 			local triedBk = {} -- [THÊM MỚI]
 			for _, bk in ipairs(orderKeys) do -- [THÊM MỚI]
 				if not triedBk[bk] then -- [THÊM MỚI]
 					triedBk[bk] = true -- [THÊM MỚI]
 					local dId, rc = pickBestDiffForBoss(bk) -- [THÊM MỚI]
 					if dId then -- [THÊM MỚI]
-						chosenPlan = { BossKey = bk, DiffId = dId, RecPower = rc, UrgentMedal = false } -- [THÊM MỚI]
-						break -- [THÊM MỚI]
+						local candPlan = { BossKey = bk, DiffId = dId, RecPower = rc, UrgentMedal = false } -- [THÊM MỚI]
+						if not firstUnblocked then -- [THÊM MỚI]
+							firstUnblocked = candPlan -- [THÊM MỚI]
+						end -- [THÊM MỚI]
+						if ScriptStorage.Stats.ClearedRaidTiers[tostring(bk) .. ":" .. tostring(dId)] then -- [THÊM MỚI]
+							firstCleared = candPlan -- [THÊM MỚI]
+							break -- [THÊM MỚI]
+						end -- [THÊM MỚI]
+						if not hasActiveFailBlock then -- [THÊM MỚI] bình thường chưa thua bậc nào thì đánh ngay mục tiêu ưu tiên số 1
+							break -- [THÊM MỚI]
+						end -- [THÊM MỚI]
 					end -- [THÊM MỚI]
 				end -- [THÊM MỚI]
 			end -- [THÊM MỚI]
+			chosenPlan = (hasActiveFailBlock and firstCleared) or firstUnblocked -- [SỬA] vừa thua bậc cao thì ưu tiên lùi về bậc Raid thấp hơn đã thắng
 		end -- [THÊM MỚI]
 
 		if chosenPlan then -- [THÊM MỚI]
@@ -3252,8 +3474,23 @@ local function RunDataBridgeSnapshot()
 							if a.Grade ~= b.Grade then return a.Grade > b.Grade end -- [THÊM MỚI]
 							return a.Level > b.Level -- [THÊM MỚI]
 						end) -- [THÊM MỚI]
-						-- Ưu tiên gửi nhiệm vụ thưởng to nhất trước (8h -> 4h -> 1h) với thuật toán tối ưu điểm Met + FULL LOOT
-						for qIdx = math.min(questCap, #board), 1, -1 do -- [THÊM MỚI]
+						-- [SỬA] Ưu tiên gửi nhiệm vụ FULL LOOT có nguyên liệu nấu Parfait / Dragon Bun / Taiyaki / Sushi & gói Food trước, sau đó mới xét giờ
+						local RARE_ING_WEIGHT = { starmilk = 50, galaxyberry = 50, starsugar = 50, dragonmeat = 35, emberspice = 35, dough = 20, egg = 18, redbean = 18, wheat = 15, salmon = 15, tuna = 15, roe = 15 } -- [THÊM MỚI]
+						local qOrder = {} -- [THÊM MỚI]
+						for qi = 1, math.min(questCap, #board) do table.insert(qOrder, qi) end -- [THÊM MỚI]
+						table.sort(qOrder, function(ia, ib) -- [THÊM MỚI]
+							local qa, qb = board[ia], board[ib] -- [THÊM MỚI]
+							local function qScore(qo, idxVal) -- [THÊM MỚI]
+								if type(qo) ~= "table" then return 0 end -- [THÊM MỚI]
+								local s = (qo.rk == "food" and 120 or (qo.rk == "mats" and 60 or 0)) + ((tonumber(qo.hours) or 1) * 8) + idxVal -- [THÊM MỚI]
+								for _, ingId in ipairs(type(qo.ing) == "table" and qo.ing or {}) do -- [THÊM MỚI]
+									s = s + (RARE_ING_WEIGHT[tostring(ingId)] or 5) -- [THÊM MỚI]
+								end -- [THÊM MỚI]
+								return s -- [THÊM MỚI]
+							end -- [THÊM MỚI]
+							return qScore(qa, ia) > qScore(qb, ib) -- [THÊM MỚI]
+						end) -- [THÊM MỚI]
+						for _, qIdx in ipairs(qOrder) do -- [SỬA]
 							local q = board[qIdx] -- [THÊM MỚI]
 							if type(q) == "table" and not tTook[tostring(qIdx)] then -- [THÊM MỚI]
 								local needSize = tonumber(q.size) or 2 -- [THÊM MỚI]
@@ -3370,9 +3607,9 @@ local function RunDataBridgeSnapshot()
 		end -- [THÊM MỚI]
 	end -- [THÊM MỚI]
 
-	-- [THÊM MỚI] Quét chiến trường thực tế (Client.Field.views) cho Smart Focus-Fire (Remotes.Target) & Hook 0ms Ultimate/GearAbility
+	-- [THÊM MỚI] Quét chiến trường thực tế (Client.Field.views) cho Smart Focus-Fire (Remotes.Target), tỷ lệ máu Boss & Hook 0ms Ultimate/GearAbility
 	if M.ClientField and type(M.ClientField.views) == "table" then -- [THÊM MỚI]
-		local lowestFoe, finishFoe, bossFoe = nil, nil, nil -- [THÊM MỚI]
+		local lowestFoe, finishFoe, bossFoe, highestMaxHpFoe = nil, nil, nil, nil -- [SỬA] thêm highestMaxHpFoe dự phòng đọc máu Secret Boss
 		for _, v in pairs(M.ClientField.views) do -- [THÊM MỚI]
 			if type(v) == "table" and v.alive and v.id then -- [THÊM MỚI]
 				if v.side == "team" then -- [THÊM MỚI]
@@ -3391,6 +3628,9 @@ local function RunDataBridgeSnapshot()
 						if v.boss then -- [THÊM MỚI]
 							bossFoe = v -- [THÊM MỚI]
 						end -- [THÊM MỚI]
+						if not highestMaxHpFoe or maxHp > (tonumber(highestMaxHpFoe.maxHp) or 0) then -- [THÊM MỚI]
+							highestMaxHpFoe = v -- [THÊM MỚI]
+						end -- [THÊM MỚI]
 						if not lowestFoe or hp < (tonumber(lowestFoe.hp) or 0) then -- [THÊM MỚI]
 							lowestFoe = v -- [THÊM MỚI]
 						end -- [THÊM MỚI]
@@ -3402,6 +3642,27 @@ local function RunDataBridgeSnapshot()
 			end -- [THÊM MỚI]
 		end -- [THÊM MỚI]
 		local instNow = ScriptStorage.PlayerData.ActiveInstance -- [THÊM MỚI]
+		local mainBoss = bossFoe or ((instNow == "SecretBoss" or ScriptStorage.Stats.SecretBossActive) and highestMaxHpFoe) or nil -- [THÊM MỚI]
+		if mainBoss then -- [THÊM MỚI]
+			local bHp = tonumber(mainBoss.hp) or 0 -- [THÊM MỚI]
+			local bMax = math.max(1, tonumber(mainBoss.maxHp) or bHp) -- [THÊM MỚI]
+			snap.BossHpRatio = math.clamp(bHp / bMax, 0, 1) -- [THÊM MỚI]
+			local foeIdentity = string.lower(
+				tostring(mainBoss.name or "")
+					.. " "
+					.. tostring(mainBoss.key or "")
+					.. " "
+					.. tostring(mainBoss.kind or "")
+					.. " "
+					.. tostring(mainBoss.char or "")
+			) -- [THÊM MỚI]
+			if string.find(foeIdentity, "golden", 1, true) or string.find(foeIdentity, "emperor", 1, true) or string.find(foeIdentity, "secret", 1, true) then -- [THÊM MỚI]
+				snap.FieldHasSecretBoss = true -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+			if instNow == "SecretBoss" or ScriptStorage.Stats.SecretBossActive or snap.FieldHasSecretBoss then -- [THÊM MỚI] lưu tỷ lệ máu thực tế của Secret Boss ngay trước thời điểm đội ngã xuống
+				ScriptStorage.Stats.LastSecretBossHpRatio = snap.BossHpRatio -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+		end -- [THÊM MỚI]
 		local inBossMode = (instNow == "Raid" or instNow == "WorldOrGuildBoss" or instNow == "BossRush" or instNow == "ElemRush" or instNow == "SecretBoss") -- [THÊM MỚI]
 		local chosenFoe = finishFoe or (inBossMode and bossFoe) or lowestFoe or bossFoe -- [THÊM MỚI] kết liễu ngay quái hấp hối <=35% HP, đua sát thương Boss hoặc tỉa từng quái thấp máu nhất
 		if chosenFoe and chosenFoe.id and M.ClientField.focus ~= chosenFoe.id then -- [THÊM MỚI]
@@ -3535,7 +3796,8 @@ local function RefreshLiveGameState()
 				for _, lbl in ipairs(child:GetDescendants()) do
 					if lbl:IsA("TextLabel") and lbl.Visible then
 						local t = lbl.Text
-						if t:find("WAVE %d+") or t:find("Sóng %d+") or t == "SECRET BOSS" or t == "RAID BOSS" or t == "BOSS RUSH" or t:find("STORY") then
+						local tUp = string.upper(t) -- [THÊM MỚI]
+						if t:find("WAVE %d+") or t:find("Sóng %d+") or tUp:find("SECRET BOSS", 1, true) or tUp:find("GOLDEN SKY", 1, true) or t == "RAID BOSS" or t == "BOSS RUSH" or t:find("STORY") then -- [SỬA]
 							pd.WaveBanner = t
 							foundBanner = true
 							break
@@ -3550,8 +3812,15 @@ local function RefreshLiveGameState()
 		if not foundBanner and snap then
 			pd.WaveBanner = string.format("Wave %d (Best %d)", snap.Wave, snap.BestWave)
 		end
-		if pd.ActiveInstance == "Infinite" and string.find(string.upper(tostring(pd.WaveBanner)), "SECRET BOSS", 1, true) then -- [THÊM MỚI] khóa trạng thái đang đánh Golden Sky Emperor để không gọi chuyển map đè ngang trận
+		local bannerUp = string.upper(tostring(pd.WaveBanner or "")) -- [THÊM MỚI]
+		if string.find(bannerUp, "SECRET BOSS", 1, true) or string.find(bannerUp, "GOLDEN SKY", 1, true) then -- [SỬA] nhận diện đang đánh Golden Sky Emperor cả khi xuất hiện đầu wave Story lẫn Infinite
 			pd.ActiveInstance = "SecretBoss" -- [THÊM MỚI]
+			ScriptStorage.Stats.SecretBossActive = true -- [THÊM MỚI]
+		elseif ScriptStorage.Stats.SecretBossActive and (os.clock() - (ScriptStorage.Stats.LastSecretBossEngageClock or -9999)) > 8 and not IsGuiVisible(hud:FindFirstChild("Revive")) then -- [THÊM MỚI] tự gỡ cờ khi đã xong trận Secret Boss
+			if bannerUp:find("WAVE %d+") or pd.ActiveInstance == "Raid" or pd.ActiveInstance == "BossRush" or pd.ActiveInstance == "ElemRush" or pd.ActiveInstance == "WorldOrGuildBoss" then -- [THÊM MỚI]
+				ScriptStorage.Stats.SecretBossActive = false -- [THÊM MỚI]
+				ScriptStorage.Stats.LastSecretBossHpRatio = nil -- [THÊM MỚI]
+			end -- [THÊM MỚI]
 		end -- [THÊM MỚI]
 	end
 end
@@ -3660,40 +3929,93 @@ local function HandleTutorialAndUrgentModals()
 		return false
 	end
 
-	-- [POPUP KHẨN CẤP 1] Secret Boss "GOLDEN SKY EMPEROR" (ưu tiên gọi Remote trực tiếp + bấm nút fallback trong 10s!)
-	if Config.Combat.AutoFightSecretBoss then
+	-- [POPUP KHẨN CẤP 1] Secret Boss "GOLDEN SKY EMPEROR" (cố định vào đánh ngay lập tức 0ms không chờ thời gian!)
+	do -- [SỬA] cố định luôn tự đánh Secret Boss ngay khi xuất hiện
 		local hasSecretPopup = isHudVisible("SecretOffer") or FindTextInGui(rollBrawl, { "golden sky emperor", "secret boss appeared" })
 		pd.SecretBossModalOpen = hasSecretPopup
 		if hasSecretPopup then
-			SetTask("Secret Boss Golden Sky Emperor appeared -> Engaging FIGHT!", "SecretBoss", "Drops: Golden Dragon Cannon (Divine) & Mantle")
-			InvokeGameAction("SecretBossAction", "fight") -- [THÊM MỚI] gọi thẳng Remotes.Secret:InvokeServer("fight")
-			local fightBtn = FindVisibleButtonByKeywords(rollBrawl, { "fight!", "chiến đấu" })
+			ScriptStorage.Stats.SecretBossActive = true -- [THÊM MỚI] đánh dấu phiên giao chiến Secret Boss để theo dõi ngưỡng < 30% máu
+			ScriptStorage.Stats.LastSecretBossEngageClock = os.clock() -- [THÊM MỚI]
+			ScriptStorage.Stats.LastSecretBossHpRatio = 1.0 -- [THÊM MỚI]
+			SetTask("Secret Boss Golden Sky Emperor appeared -> Instant FIGHT!", "SecretBoss", "Drops: Golden Dragon Cannon (Divine) & Mantle") -- [SỬA]
+			InvokeGameAction("SecretBossAction", "fight") -- [THÊM MỚI] gọi thẳng Remotes.Secret:InvokeServer("fight") ngay lập tức
+			local secretWin = hud and hud:FindFirstChild("SecretOffer") -- [THÊM MỚI]
+			local fightBtn = FindVisibleButtonByKeywords(secretWin or rollBrawl, { "fight!", "chiến đấu" }) -- [SỬA]
 			if fightBtn then
 				TriggerGuiButton(fightBtn)
 			end
 			ScriptStorage.Stats.SecretBossFights = ScriptStorage.Stats.SecretBossFights + 1
-			task.wait(0.5)
+			task.wait(0.15) -- [SỬA] giảm chờ tối thiểu để không trễ nhịp chuyển trận
 			return true
 		end
 	end
 
-	-- [POPUP KHẨN CẤP 2] Khi đội hình ngã xuống ("YOUR TEAM FELL!" / HUD.Revive) -> Dùng Revive Token (nếu bật) hoặc GIVE UP (tuyệt đối không bấm R$ 49!)
+	-- [POPUP KHẨN CẤP 2] Khi đội hình ngã xuống ("YOUR TEAM FELL!" / HUD.Revive):
+	--   - Có sẵn Revive Token miễn phí (>0) VÀ đang đánh Secret Boss còn < 30% máu -> dùng Token hồi sinh dứt điểm Boss (tuyệt đối không dùng Robux)
+	--   - Không có Token hoặc các trường hợp khác -> Give Up ngay và xử lý hồi chiêu đúng chế độ để Kaitun chạy tiếp nhiệm vụ cần làm!
 	local reviveWin = hud and hud:FindFirstChild("Revive")
 	local hasFellPopup = IsGuiVisible(reviveWin) -- [SỬA] kiểm tra trực tiếp HUD.Revive đang hiển thị (không quét chữ ẩn hay trùng chữ với GuildBossResult)
 	pd.TeamFellModalOpen = hasFellPopup
 	if hasFellPopup then
-		if Config.Combat.AutoUseReviveToken and snap and snap.ReviveTokens > 0 then
-			SetTask("Team fell -> Using free Revive Token (" .. tostring(snap.ReviveTokens) .. " left)", "Recovery", "Calling Remotes.Revive('token')")
-			InvokeGameAction("ReviveAction", "token")
-			task.wait(0.6)
-			return true
-		end
-		ScriptStorage.Stats.LastRaidFailClock = os.clock()
-		SetTask("Team fell in boss instance -> Calling GIVE UP to farm more Power", "Recovery", "Cooldown placed on high-power Raid/Rush")
+		local freeTokens = (snap and tonumber(snap.ReviveTokens)) or 0 -- [THÊM MỚI]
+		local inSecretBoss = (pd.ActiveInstance == "SecretBoss")
+			or (ScriptStorage.Stats.SecretBossActive == true and (os.clock() - (ScriptStorage.Stats.LastSecretBossEngageClock or -9999)) < 180)
+			or (snap and snap.FieldHasSecretBoss == true)
+			or FindTextInGui(hud, { "secret boss", "golden sky emperor" }) -- [THÊM MỚI]
+		local sbHpRatio = nil -- [THÊM MỚI]
+		if inSecretBoss then -- [THÊM MỚI]
+			if snap and (snap.FieldHasSecretBoss or pd.ActiveInstance == "SecretBoss" or ScriptStorage.Stats.SecretBossActive) and type(snap.BossHpRatio) == "number" then -- [THÊM MỚI]
+				sbHpRatio = snap.BossHpRatio -- [THÊM MỚI]
+			else -- [THÊM MỚI]
+				sbHpRatio = ScriptStorage.Stats.LastSecretBossHpRatio -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+
+		if freeTokens > 0 and inSecretBoss and type(sbHpRatio) == "number" and sbHpRatio > 0 and sbHpRatio < 0.30 then -- [THÊM MỚI] chỉ dùng Token miễn phí khi Secret Boss còn < 30% máu
+			SetTask(
+				string.format("Secret Boss at %d%% HP (<30%%) -> Using Free Revive Token (%d left)!", math.floor(sbHpRatio * 100 + 0.5), freeTokens), -- [THÊM MỚI]
+				"SecretBoss", -- [THÊM MỚI]
+				"Calling Remotes.Revive('token') to finish Golden Sky Emperor" -- [THÊM MỚI]
+			) -- [THÊM MỚI]
+			local tokenBtn = FindVisibleButtonByKeywords(reviveWin, { "token" }) -- [THÊM MỚI] FindVisibleButtonByKeywords tự chặn mọi nút có R$ / Robux / Paid
+			if tokenBtn then -- [THÊM MỚI]
+				TriggerGuiButton(tokenBtn) -- [THÊM MỚI]
+				task.wait(0.35) -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+			if IsGuiVisible(reviveWin) then -- [THÊM MỚI]
+				InvokeGameAction("ReviveAction", "token") -- [THÊM MỚI]
+				task.wait(0.25) -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+			return true -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+
+		local fellInst = pd.ActiveInstance -- [THÊM MỚI] phân loại đúng chế độ vừa thua để Kaitun nối tiếp việc đang cần làm
+		if inSecretBoss then -- [THÊM MỚI] thua Secret Boss -> không khóa oan Raid/Story, thoát ra chạy tiếp chu trình Kaitun ngay
+			ScriptStorage.Stats.SecretBossActive = false -- [THÊM MỚI]
+			ScriptStorage.Stats.LastSecretBossHpRatio = nil -- [THÊM MỚI]
+			SetTask("Team fell vs Secret Boss -> Instant GIVE UP & resuming Kaitun tasks", "Recovery", "No free token or Boss HP >= 30%") -- [THÊM MỚI]
+		elseif fellInst == "Story" then -- [THÊM MỚI] thua màn Story mới -> đặt hồi chiêu 90s đẩy Story để lùi về farm màn đã thắng / Raid
+			ScriptStorage.Stats.LastStoryFailClock = os.clock() -- [THÊM MỚI]
+			SetTask("Team fell in Story push -> Instant GIVE UP & farming cleared stages/Raids", "Recovery", "90s cooldown on new Story push") -- [THÊM MỚI]
+		elseif fellInst == "Raid" then -- [SỬA] thua Raid ở bậc nào chỉ khóa tạm cặp Boss:Diff đó để lùi ngay xuống Raid thấp hơn hoặc đi farm Power
+			local fBk = ScriptStorage.Stats.ActiveRaidBossKey or (snap and snap.OptimalRaidPlan and snap.OptimalRaidPlan.BossKey) -- [THÊM MỚI]
+			local fDf = ScriptStorage.Stats.ActiveRaidDiffId or (snap and snap.OptimalRaidPlan and snap.OptimalRaidPlan.DiffId) -- [THÊM MỚI]
+			if fBk and fDf then -- [THÊM MỚI]
+				ScriptStorage.Stats.RaidFailBlocks[tostring(fBk) .. ":" .. tostring(fDf)] = { Clock = os.clock(), PowerAtFail = pd.Power } -- [THÊM MỚI]
+			else -- [THÊM MỚI]
+				ScriptStorage.Stats.LastRaidFailClock = os.clock() -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+			SetTask("Raid tier too tough -> Stepping down to lower Raid / farming Power", "Recovery", "Downshifting Raid tier until +12% Power") -- [SỬA]
+		elseif fellInst == "BossRush" or fellInst == "ElemRush" or fellInst == "Dungeon" then -- [THÊM MỚI]
+			ScriptStorage.Stats.LastRushFailClock = os.clock() -- [SỬA] tách riêng hồi chiêu Rush/Dungeon không khóa lây Raid & World Boss
+			SetTask("Team fell in " .. tostring(fellInst) .. " -> Calling GIVE UP to farm more Power", "Recovery", "Cooldown placed on high-power Rush/Dungeon") -- [SỬA]
+		else -- [THÊM MỚI]
+			SetTask("Team fell -> Instant GIVE UP & continuing Kaitun routing", "Recovery", "Returning to active Kaitun cycle") -- [THÊM MỚI]
+		end -- [THÊM MỚI]
 		local giveUpBtn = reviveWin:FindFirstChild("ReviveGiveUp", true) or FindVisibleButtonByKeywords(reviveWin, { "give up", "từ bỏ" }) -- [SỬA] ưu tiên đúng nút ReviveGiveUp của Client.ReviveUI để reset luôn biến đếm ngược u39
 		if giveUpBtn then
 			TriggerGuiButton(giveUpBtn)
-			task.wait(0.4) -- [THÊM MỚI] chờ callback giveUp() của game gọi Remote và ẩn khung
+			task.wait(0.35) -- [SỬA] chờ callback giveUp() của game gọi Remote và ẩn khung
 		end
 		if IsGuiVisible(reviveWin) then -- [SỬA] lớp dự phòng nếu executor không kích hoạt được signal
 			InvokeGameAction("ReviveAction", "giveup") -- [SỬA]
@@ -3702,7 +4024,7 @@ local function HandleTutorialAndUrgentModals()
 				reviveWin.Visible = false
 			end)
 		end
-		task.wait(0.3) -- [SỬA]
+		task.wait(0.2) -- [SỬA]
 		return true
 	end
 
@@ -3749,6 +4071,8 @@ local function HandleTutorialAndUrgentModals()
 		if not IsGuiVisible(win) then -- [SỬA]
 			return false
 		end
+		ScriptStorage.Stats.SecretBossActive = false -- [THÊM MỚI] dọn sạch cờ Secret Boss khi bất kỳ bảng kết quả trận nào hiện ra
+		ScriptStorage.Stats.LastSecretBossHpRatio = nil -- [THÊM MỚI]
 		-- [SỬA] Đọc đúng tiêu đề ribbon.Label / ResTitle thay vì quét toàn khung (tránh bắt nhầm chữ "DEFEATED" trên thanh máu Boss của ElemResult khi thắng)
 		local ribbon = win:FindFirstChild("ribbon", true) -- [THÊM MỚI]
 		local titleLbl = (ribbon and ribbon:FindFirstChild("Label")) or win:FindFirstChild("ResTitle", true) -- [THÊM MỚI]
@@ -3761,23 +4085,29 @@ local function HandleTutorialAndUrgentModals()
 		-- [SỬA] Quyết định trong 0s ngay khi bảng tổng kết vừa hiện (không chờ 5s/30s, xoay vòng Hybrid Story <-> Raid):
 		local modeNow = Config.Combat.Mode -- [THÊM MỚI]
 		local recentRaidFail = (os.clock() - ScriptStorage.Stats.LastRaidFailClock) < 300 -- [THÊM MỚI]
+		local recentRushFail = (os.clock() - ScriptStorage.Stats.LastRushFailClock) < 300 -- [THÊM MỚI]
 		if winName == "GuildBossResult" then -- [THÊM MỚI] vừa xong 1 lượt Guild Boss -> quét lại view ngay để đánh nốt lượt còn lại trong ngày
 			ScriptStorage.Stats.LastGuildTavernCheck = 0 -- [THÊM MỚI]
 		end -- [THÊM MỚI]
-		local hasUrgentEvent = snap and not recentRaidFail and (
+		if (not isDefeat) and winName == "RaidResult" and ScriptStorage.Stats.ActiveRaidBossKey and ScriptStorage.Stats.ActiveRaidDiffId then -- [THÊM MỚI] lưu bậc Raid vừa đánh thắng thực tế
+			local clearedKey = tostring(ScriptStorage.Stats.ActiveRaidBossKey) .. ":" .. tostring(ScriptStorage.Stats.ActiveRaidDiffId) -- [THÊM MỚI]
+			ScriptStorage.Stats.ClearedRaidTiers[clearedKey] = true -- [THÊM MỚI]
+			ScriptStorage.Stats.RaidFailBlocks[clearedKey] = nil -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+		local hasUrgentEvent = snap and ( -- [SỬA] WorldBoss & GuildBoss không bị chặn bởi hồi chiêu thua Raid/Rush
 			(Config.Combat.PrioritizeWorldBoss and snap.WorldBossUp and not ScriptStorage.Stats.WorldBossDead)
 			or ScriptStorage.Stats.GuildBossReady -- [SỬA] rẽ ra đánh Guild Boss ngay khi kết thúc ván Story/Raid hiện tại
-			or (Config.Combat.PrioritizeTailedBeastRush and (snap.RushRestLeft or 0) <= 0 and pd.Power >= Config.Combat.MinPowerForBeastRush)
-			or (Config.Combat.AutoElementalRush and snap.ElemRushTarget ~= nil)
+			or (not recentRushFail and Config.Combat.PrioritizeTailedBeastRush and (snap.RushRestLeft or 0) <= 0 and pd.Power >= Config.Combat.MinPowerForBeastRush) -- [SỬA]
+			or (not recentRushFail and Config.Combat.AutoElementalRush and snap.ElemRushTarget ~= nil) -- [SỬA]
 		) -- [THÊM MỚI]
-		local raidEligible = snap and not recentRaidFail and modeNow ~= "StoryOnly" and modeNow ~= "InfiniteOnly"
+		local raidEligible = snap and not recentRaidFail and modeNow ~= "Story" and modeNow ~= "Infinite" -- [SỬA] cập nhật tên Mode mới
 			and pd.Level >= Config.Combat.MinLevelForRaidPivot and pd.Power >= Config.Combat.MinPowerForRaid and snap.OptimalRaidPlan ~= nil -- [THÊM MỚI]
 
-		if winName == "StoryResult" and modeNow ~= "InfiniteOnly" and not hasUrgentEvent and snap then -- [THÊM MỚI]
+		if winName == "StoryResult" and modeNow ~= "Infinite" and not hasUrgentEvent and snap then -- [SỬA]
 			if isDefeat then -- [THÊM MỚI] thua màn mới -> đặt cooldown đẩy màn mới & lùi ngay về farm màn Story cao nhất đã thắng trong 0s!
 				ScriptStorage.Stats.LastStoryFailClock = os.clock() -- [THÊM MỚI]
 				local fb = snap.BestReplayStoryTarget -- [THÊM MỚI]
-				if fb and modeNow ~= "RaidOnly" then -- [THÊM MỚI]
+				if fb and (modeNow ~= "Raid" or not raidEligible) then -- [SỬA] cho phép Mode="Raid" farm Story nâng Power khi chưa thắng nổi Raid nào
 					SetTask(string.format("Story Defeated -> Instant Fallback Farm Stage %d [%s] (0s wait)", fb.Stage, fb.DiffName), "StoryController", "Farming highest cleared Story stage") -- [THÊM MỚI]
 					local okFb, resFb = InvokeGameAction("StoryAction", "start", fb.Stage, fb.DiffId) -- [THÊM MỚI]
 					if okFb and type(resFb) == "table" and resFb.ok == true then -- [THÊM MỚI]
@@ -3788,7 +4118,7 @@ local function HandleTutorialAndUrgentModals()
 				end -- [THÊM MỚI]
 			else -- [THÊM MỚI] thắng Story -> kiểm tra đẩy tiếp màn mới, hoặc xoay sang pha Solo Raid (mỗi 3 ván), hoặc RETRY ngay trong 0s!
 				local pushTarget = (not ((os.clock() - ScriptStorage.Stats.LastStoryFailClock) < 90)) and snap.NextStoryTarget or nil -- [THÊM MỚI]
-				if not pushTarget and raidEligible and (modeNow == "RaidOnly" or snap.OptimalRaidPlan.UrgentMedal or ScriptStorage.Stats.HybridPhaseRuns >= 2) then -- [THÊM MỚI] hết 3 ván Story Replay -> chuyển pha sang Solo Raid
+				if raidEligible and (modeNow == "Raid" or ((not pushTarget) and (snap.OptimalRaidPlan.UrgentMedal or ScriptStorage.Stats.HybridPhaseRuns >= 2))) then -- [SỬA] Mode="Raid" đủ sức đánh Raid là rẽ về Raid ngay
 					ScriptStorage.Stats.HybridModePhase = "Raid" -- [THÊM MỚI]
 					ScriptStorage.Stats.HybridPhaseRuns = 0 -- [THÊM MỚI]
 				else -- [THÊM MỚI]
@@ -3811,8 +4141,8 @@ local function HandleTutorialAndUrgentModals()
 				end -- [THÊM MỚI]
 			end -- [THÊM MỚI]
 		elseif (not isDefeat) and winName == "RaidResult" and not hasUrgentEvent and raidEligible and snap then -- [THÊM MỚI]
-			local hasNewStoryPush = (modeNow == "SmartKaitun") and (not ((os.clock() - ScriptStorage.Stats.LastStoryFailClock) < 90)) and (snap.NextStoryTarget ~= nil) -- [THÊM MỚI]
-			local switchToStoryBatch = (modeNow == "SmartKaitun") and (not snap.OptimalRaidPlan.UrgentMedal) and (snap.BestReplayStoryTarget ~= nil) and (ScriptStorage.Stats.HybridPhaseRuns >= 2) -- [THÊM MỚI] hết 3 ván Raid -> xoay sang 3 ván Story Replay kiếm Ore/Fragments/Map Gear
+			local hasNewStoryPush = (modeNow == "All") and (not ((os.clock() - ScriptStorage.Stats.LastStoryFailClock) < 90)) and (snap.NextStoryTarget ~= nil) -- [SỬA]
+			local switchToStoryBatch = (modeNow == "All") and (not snap.OptimalRaidPlan.UrgentMedal) and (snap.BestReplayStoryTarget ~= nil) and (ScriptStorage.Stats.HybridPhaseRuns >= 2) -- [SỬA] hết 3 ván Raid -> xoay sang 3 ván Story Replay kiếm Ore/Fragments/Map Gear
 			if hasNewStoryPush or switchToStoryBatch then -- [THÊM MỚI]
 				ScriptStorage.Stats.HybridModePhase = "Story" -- [THÊM MỚI]
 				ScriptStorage.Stats.HybridPhaseRuns = 0 -- [THÊM MỚI]
@@ -3820,6 +4150,8 @@ local function HandleTutorialAndUrgentModals()
 				ScriptStorage.Stats.HybridModePhase = "Raid" -- [THÊM MỚI]
 				ScriptStorage.Stats.HybridPhaseRuns = (ScriptStorage.Stats.HybridPhaseRuns or 0) + 1 -- [THÊM MỚI]
 				local rp = snap.OptimalRaidPlan -- [THÊM MỚI]
+				ScriptStorage.Stats.ActiveRaidBossKey = rp.BossKey -- [THÊM MỚI]
+				ScriptStorage.Stats.ActiveRaidDiffId = rp.DiffId -- [THÊM MỚI]
 				SetTask(string.format("Raid Cleared -> Instant Re-entry: %s [%s] (0s wait)", rp.BossName, rp.DiffName), "RaidController", "0s Raid transition") -- [THÊM MỚI]
 				InvokeGameAction("RaidAction", "back") -- [THÊM MỚI]
 				local okCr, resCr = InvokeGameAction("RaidAction", "create", rp.DiffId, rp.BossKey) -- [THÊM MỚI] chuẩn thứ tự (diffId, bossKey)
@@ -3835,7 +4167,17 @@ local function HandleTutorialAndUrgentModals()
 			if failKind == "story" then -- [SỬA]
 				ScriptStorage.Stats.LastStoryFailClock = os.clock()
 			elseif failKind == "raid" then -- [SỬA]
-				ScriptStorage.Stats.LastRaidFailClock = os.clock()
+				if winName == "RaidResult" then -- [THÊM MỚI] khóa riêng bậc Raid vừa thua để nhịp kế tự lùi xuống độ khó thấp hơn
+					local fBk = ScriptStorage.Stats.ActiveRaidBossKey or (snap and snap.OptimalRaidPlan and snap.OptimalRaidPlan.BossKey) -- [THÊM MỚI]
+					local fDf = ScriptStorage.Stats.ActiveRaidDiffId or (snap and snap.OptimalRaidPlan and snap.OptimalRaidPlan.DiffId) -- [THÊM MỚI]
+					if fBk and fDf then -- [THÊM MỚI]
+						ScriptStorage.Stats.RaidFailBlocks[tostring(fBk) .. ":" .. tostring(fDf)] = { Clock = os.clock(), PowerAtFail = pd.Power } -- [THÊM MỚI]
+					else -- [THÊM MỚI]
+						ScriptStorage.Stats.LastRaidFailClock = os.clock() -- [THÊM MỚI]
+					end -- [THÊM MỚI]
+				else -- [THÊM MỚI]
+					ScriptStorage.Stats.LastRushFailClock = os.clock() -- [THÊM MỚI]
+				end -- [THÊM MỚI]
 			end
 			SetTask("Defeated on " .. winName .. " -> Returning to Infinite to farm Power", "Recovery", "Exiting " .. winName) -- [SỬA]
 		else -- [THÊM MỚI]
@@ -4100,10 +4442,10 @@ local function SummarizeRosterList(items, limit, formatter)
 end
 
 local function SendDiscordWebhook(reasonTitle, highlightColor, extraDropRecord)
-	if not Config.WebhookEnabled then
+	if type(Config.Webhook) ~= "table" or not Config.Webhook.Enabled then -- [SỬA] đọc từ bảng Config.Webhook
 		return false
 	end
-	local url = tostring(Config.WebhookUrl or "")
+	local url = tostring(Config.Webhook.URL or "") -- [SỬA]
 	if not string.match(url, "^https://discord%.com/api/webhooks/") and not string.match(url, "^https://discordapp%.com/api/webhooks/") then
 		return false
 	end
@@ -4114,9 +4456,7 @@ local function SendDiscordWebhook(reasonTitle, highlightColor, extraDropRecord)
 	local gemDelta = pd.Gems - (pd.StartGems or pd.Gems)
 	local gemPerHour = (sessSec > 30) and math.floor((gemDelta / sessSec) * 3600) or 0
 
-	local accDisplay = Config.WebhookHideAccountName
-		and ("||" .. tostring(LocalPlayer.Name) .. "||")
-		or string.format("%s (`%d`)", tostring(LocalPlayer.Name), LocalPlayer.UserId)
+	local accDisplay = "||" .. tostring(LocalPlayer.Name) .. "||" -- [SỬA] mặc định luôn che tên tài khoản bằng thẻ Spoiler
 
 	local teamSummary = SummarizeRosterList(
 		#ScriptStorage.EquippedTeam > 0 and ScriptStorage.EquippedTeam or ScriptStorage.OwnedHeroes,
@@ -4188,21 +4528,16 @@ local function SendDiscordWebhook(reasonTitle, highlightColor, extraDropRecord)
 		})
 	end
 
-	local contentPing = ""
-	if extraDropRecord and #tostring(Config.WebhookPingUserId or "") > 0 then
-		contentPing = "<@" .. tostring(Config.WebhookPingUserId) .. ">"
-	end
-
-	local body = {
+	local body = { -- [SỬA] bỏ WebhookPingUserId, hiển thị chu kỳ Interval theo giây
 		username = "LENNOX Hub • Anime Pixel Legends",
-		content = contentPing,
+		content = "", -- [SỬA]
 		embeds = {
 			{
 				title = reasonTitle or "LENNOX KAITUN — Account Progress Report",
 				color = highlightColor or 0x6EE262,
 				fields = fields,
 				footer = {
-					text = string.format("Lennox Hub • Auto Interval: %dm • %s", Config.WebhookIntervalMinutes, os.date("%Y-%m-%d %H:%M:%S")),
+					text = string.format("Lennox Hub • Auto Interval: %ds • %s", tonumber(Config.Webhook.Interval) or 300, os.date("%Y-%m-%d %H:%M:%S")), -- [SỬA]
 				},
 			},
 		},
@@ -4315,6 +4650,9 @@ local function SyncOptimalServerSettings(snap, now)
 		return
 	end
 	ScriptStorage.Stats.LastSettingsSync = now
+	if typeof(setfpscap) == "function" and Config.FpsCap then -- [THÊM MỚI] ghim lại FpsCap mỗi 30s tránh bị Roblox reset khi chuyển cửa sổ
+		pcall(setfpscap, Config.FpsCap) -- [THÊM MỚI]
+	end -- [THÊM MỚI]
 
 	if snap.Opts.cutin ~= false then -- [THÊM MỚI] cố định tắt Cut-In (0.75s dừng trận mỗi lần tung Ultimate) để tối đa hóa tốc độ đánh Server
 		InvokeGameAction("SettingEvent", "opt", "cutin", false) -- [THÊM MỚI]
@@ -4349,11 +4687,15 @@ local function SyncOptimalServerSettings(snap, now)
 	if snap.Opts.rushAuto == true then
 		InvokeGameAction("SettingEvent", "opt", "rushAuto", false)
 	end
-	local wantRaidAuto = (Config.Combat.Mode == "RaidOnly") -- [THÊM MỚI] bật nối trận trực tiếp trên Server khi chạy chuyên RaidOnly
+	local urgentBossPending = (Config.Combat.PrioritizeWorldBoss and snap.WorldBossUp and not ScriptStorage.Stats.WorldBossDead) -- [THÊM MỚI]
+		or ScriptStorage.Stats.GuildBossReady -- [THÊM MỚI]
+		or (Config.Combat.PrioritizeTailedBeastRush and (snap.RushRestLeft or 0) <= 0 and ScriptStorage.PlayerData.Power >= Config.Combat.MinPowerForBeastRush) -- [THÊM MỚI]
+		or (Config.Combat.AutoElementalRush and snap.ElemRushTarget ~= nil) -- [THÊM MỚI]
+	local wantRaidAuto = (Config.Combat.Mode == "Raid") and (not urgentBossPending) -- [SỬA] tắt tạm raidAuto khi có Boss/Event khẩn cấp để rẽ ra đánh
 	if snap.RaidAuto ~= wantRaidAuto then -- [THÊM MỚI]
 		InvokeGameAction("SettingEvent", "raidAuto", wantRaidAuto) -- [THÊM MỚI] khớp Client.RaidUI:424
 	end -- [THÊM MỚI]
-	local wantStoryAuto = (Config.Combat.Mode == "StoryOnly") and true or false -- [THÊM MỚI] bật tự đẩy màn trên Server khi chạy chuyên StoryOnly
+	local wantStoryAuto = (Config.Combat.Mode == "Story") and (not urgentBossPending) or false -- [SỬA] bật tự đẩy màn trên Server khi chạy chuyên Story
 	if (snap.StoryAuto == true or snap.StoryAuto == "repeat") ~= wantStoryAuto then -- [THÊM MỚI]
 		InvokeGameAction("SettingEvent", "storyAuto", wantStoryAuto) -- [THÊM MỚI] khớp Client.StoryUI:2838
 	end -- [THÊM MỚI]
@@ -4366,9 +4708,11 @@ local function SyncOptimalServerSettings(snap, now)
 		end
 	end
 	if Config.SummonAndRoll.AutoRollCrests then
+		local skipMax = tonumber(snap.DesiredCrestSkipMax) or 0 -- [SỬA] chỉ bật auto-skip các bậc thấp hơn hẳn tướng yếu nhất để không vứt mất Epic/Legendary khi leo nấc
 		for rIdx = 1, 3 do
-			if snap.CrestSkip[rIdx] ~= true then
-				InvokeGameAction("SettingEvent", "crestSkip", { rIdx, true }) -- [SỬA] truyền chuẩn bảng {rIdx, true} khớp Client.CrestsUI:2938
+			local wantSkip = (rIdx <= skipMax) -- [THÊM MỚI]
+			if (snap.CrestSkip[rIdx] == true) ~= wantSkip then -- [SỬA]
+				InvokeGameAction("SettingEvent", "crestSkip", { rIdx, wantSkip }) -- [SỬA] truyền chuẩn bảng {rIdx, wantSkip} khớp Client.CrestsUI:2156
 			end
 		end
 	end
@@ -4899,14 +5243,12 @@ local function ProcessPets(snap, now)
 	end
 	ScriptStorage.Stats.LastPetManageClock = now
 
-	if Config.SummonAndRoll.AutoLockBestPets and #snap.PetsToLock > 0 then
-		for i = 1, math.min(3, #snap.PetsToLock) do
+	if #snap.PetsToLock > 0 then -- [SỬA] luôn khóa toàn bộ Pet trong KeepList.Pets & Pet hiếm dự phòng trên Server TRƯỚC khi cho phép bán Extras
+		for i = 1, math.min(6, #snap.PetsToLock) do -- [SỬA]
 			InvokeGameAction("PetAction", "lock", snap.PetsToLock[i], true) -- [SỬA] truyền tham số true khớp Client.PetsUI:1474
-			task.wait(0.15)
+			task.wait(0.12) -- [SỬA]
 		end
-	end
-
-	if Config.SummonAndRoll.AutoSellExtraPets and snap.PetRoom <= 10 and (snap.PetExtrasCount or 0) > 0 then
+	elseif snap.PetRoom <= 10 and (snap.PetExtrasCount or 0) > 0 then -- [SỬA] chỉ gọi Pet('extras') khi không còn bất kỳ Pet xịn nào chưa khóa
 		SetTask("Clearing spare non-shiny Rare/Epic Pets to free Pet Bag room...", "PetManager", "Calling Pet('extras')")
 		InvokeGameAction("PetAction", "extras")
 		task.wait(0.3)
@@ -4979,14 +5321,45 @@ local function ProcessCrests(snap, now)
 		return
 	end
 
-	if snap.CrestRollTarget and snap.CrestTokens > Config.SummonAndRoll.MinCrestTokensReserve then
-		local reserve = math.max(0, tonumber(Config.SummonAndRoll.MinCrestTokensReserve) or 0) -- [THÊM MỚI]
-		local budget = math.max(1, snap.CrestTokens - reserve) -- [THÊM MỚI]
-		local hKey = snap.CrestRollTarget.HeroKey -- [THÊM MỚI]
-		-- [THÊM MỚI] Ưu tiên thử Crest('bulk') (nếu acc có Pass hoặc Server cho qua); nếu từ chối thì xả liên hoàn qua Crest('auto', {hKey, 4})
+	if snap.CrestRollTarget and snap.CrestTokens >= 1 then -- [SỬA] thực thi đúng 3 giai đoạn Crest (FillEmpty -> StepUp xoay vòng -> SecretBatch 1,000 Token)
+		local tgt = snap.CrestRollTarget -- [THÊM MỚI]
+		local hKey = tgt.HeroKey -- [THÊM MỚI]
+		local phase = tostring(tgt.Phase or "StepUp") -- [THÊM MỚI]
+		local teamCnt = math.max(1, tonumber(tgt.TeamCount) or 4) -- [THÊM MỚI]
+
+		if phase == "FillEmpty" then -- [THÊM MỚI] Giai đoạn 0: quay đúng 1 lần gắn ngay cho tướng chưa có Crest, lần lượt đủ 4 con
+			InvokeGameAction("RollCrest", "roll", hKey) -- [THÊM MỚI] khớp Client.CrestsUI:1304
+			ScriptStorage.Stats.CrestRoundRobinIdx = ((tonumber(tgt.SlotIdx) or 1) % teamCnt) + 1 -- [THÊM MỚI]
+			return -- [THÊM MỚI]
+		elseif phase == "StepUp" then -- [THÊM MỚI] Giai đoạn 1: xoay vòng 1 -> 2 -> 3 -> 4 nâng từng nấc lên Mythic đúng vai trò (tự skip con đã xong)
+			ScriptStorage.Stats.CrestRoundRobinIdx = ((tonumber(tgt.SlotIdx) or 1) % teamCnt) + 1 -- [THÊM MỚI] chuyển con trỏ sang tướng kế tiếp ngay sau lượt của tướng này
+			local curR = tonumber(tgt.CurR) or 1 -- [THÊM MỚI]
+			if curR < 3 then -- [THÊM MỚI] đang đeo Common/Epic -> quay lẻ để bắt cả viên cùng bậc hợp hệ hơn lẫn Epic/Legendary/Mythic mới
+				local tries = (curR <= 1) and 1 or math.min(2, snap.CrestTokens) -- [THÊM MỚI]
+				for _ = 1, tries do -- [THÊM MỚI]
+					local okR, resR = InvokeGameAction("RollCrest", "roll", hKey) -- [THÊM MỚI]
+					if not okR or (type(resR) == "table" and (resR.pending or (type(resR.res) == "table" and resR.res.pending))) then -- [THÊM MỚI]
+						break -- [THÊM MỚI]
+					end -- [THÊM MỚI]
+					task.wait(0.12) -- [THÊM MỚI]
+				end -- [THÊM MỚI]
+			else -- [THÊM MỚI] đã đeo Legendary (r=3) hoặc Mythic lệch hệ (r=4) -> thử tối đa 4 lượt 'auto' săn Mythic+ rồi nhường lượt cho con kế
+				for _ = 1, math.min(4, snap.CrestTokens) do -- [THÊM MỚI]
+					local okA, resA = InvokeGameAction("RollCrest", "auto", { hKey, 4 }) -- [THÊM MỚI]
+					if not okA or type(resA) ~= "table" or not resA.ok or type(resA.res) ~= "table" or resA.res.hit or resA.res.out or resA.res.pending then -- [THÊM MỚI]
+						break -- [THÊM MỚI]
+					end -- [THÊM MỚI]
+					task.wait(0.12) -- [THÊM MỚI]
+				end -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+			return -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+
+		-- Giai đoạn 2 (SecretBatch >= 1,000 Token hoặc PityCarry sát 10,000): xả tốc độ tối đa săn Secret Crest (r=5)
+		local budget = math.max(1, snap.CrestTokens - 20) -- [SỬA]
 		if (snap.RawPassOwn and snap.RawPassOwn.instantcrest) or not ScriptStorage.Stats.ProbedBulkCrest then -- [THÊM MỚI]
 			ScriptStorage.Stats.ProbedBulkCrest = true -- [THÊM MỚI]
-			local okB, resB = InvokeGameAction("RollCrest", "bulk", { hKey, math.min(100, budget) }) -- [THÊM MỚI] khớp Client.CrestsUI:2805
+			local okB, resB = InvokeGameAction("RollCrest", "bulk", { hKey, math.min(100, budget) }) -- [THÊM MỚI] khớp Client.CrestsUI:2059
 			if okB and type(resB) == "table" and resB.ok == true then -- [THÊM MỚI]
 				ScriptStorage.Stats.BulkCrestSupported = true -- [THÊM MỚI]
 				return -- [THÊM MỚI]
@@ -4995,8 +5368,8 @@ local function ProcessCrests(snap, now)
 			InvokeGameAction("RollCrest", "bulk", { hKey, math.min(100, budget) }) -- [THÊM MỚI]
 			return -- [THÊM MỚI]
 		end -- [THÊM MỚI]
-		for _ = 1, math.min(6, budget) do -- [THÊM MỚI] xả nhanh 6 lượt/nhịp bằng endpoint 'auto' tìm Mythic/Secret (bậc >= 4) khớp Client.CrestsUI:2609
-			local okA, resA = InvokeGameAction("RollCrest", "auto", { hKey, 4 }) -- [THÊM MỚI]
+		for _ = 1, math.min(6, budget) do -- [SỬA] xả nhanh 6 lượt/nhịp qua endpoint 'auto' tìm thẳng Secret Crest (bậc 5)
+			local okA, resA = InvokeGameAction("RollCrest", "auto", { hKey, 5 }) -- [SỬA]
 			if not okA or type(resA) ~= "table" or not resA.ok or type(resA.res) ~= "table" or resA.res.hit or resA.res.out or resA.res.pending then -- [THÊM MỚI]
 				break -- [THÊM MỚI]
 			end -- [THÊM MỚI]
@@ -5143,8 +5516,10 @@ local function ProcessGearAndBlacksmith(snap, now)
 		end
 		keepSet["X"] = true
 		keepSet["S+"] = true
+		local mythicPlusNames = { Mythic = true, Limited = true, Secret = true, Divine = true } -- [THÊM MỚI] nhận diện chuẩn Mythic+ cả theo tên lẫn RarityIdx
 		for _, g in ipairs(ScriptStorage.OwnedGear) do
-			if g.Wearer and g.RarityIdx >= 4 and not g.KeepByUser and not keepSet[string.upper(g.Grade or "")] then -- [SỬA] không Reforge đè đồ trong KeepList.Gear
+			local isMythicPlus = (g.RarityIdx >= 5 or mythicPlusNames[tostring(g.Rarity or "")] == true) and (tostring(g.Rarity or "") ~= "Legendary") -- [THÊM MỚI] không tốn Ore tẩy đồ Legendary mặc tạm
+			if g.InMainTeam and isMythicPlus and not keepSet[string.upper(g.Grade or "")] then -- [SỬA] tự tẩy cả 8 món Mythic+ đang mặc trên đội chính (bao gồm cả 4 món đồ cuối trong KeepList.Gear)
 				local targetTier = Config.Blacksmith.KeepReforgeTiers[1] or "S"
 				InvokeGameAction("GearAction", "autoreforge", { g.Id, targetTier }) -- [SỬA] truyền dạng bảng {id, tier} khớp Client.BlacksmithUI:1511
 				task.wait(0.25)
@@ -5164,7 +5539,7 @@ local function ProcessPendingRareWebhooks()
 		table.insert(batch, table.remove(ScriptStorage.PendingRareAlerts, 1))
 	end
 	for _, rec in ipairs(batch) do
-		local color = (rec.Rarity == "Divine") and 0xFBBF24 or 0xA855F7
+		local color = (rec.Rarity == "Divine") and 0xFBBF24 or ((rec.Rarity == "Limited") and 0x38BDF8 or 0xA855F7) -- [SỬA] phân biệt màu vàng Divine, xanh Limited, tím Secret
 		task.spawn(function()
 			SendDiscordWebhook("LENNOX KAITUN — RARE DROP ALERT!", color, rec)
 		end)
@@ -5202,6 +5577,7 @@ local function RunKaitunTick()
 	-- [ƯU TIÊN 3..8] Summon, Nâng cấp đội hình, Pet, Crest, Nấu ăn & Trang bị Blacksmith
 	local mode = Config.Combat.Mode
 	local recentFailCooldown = (now - ScriptStorage.Stats.LastRaidFailClock) < 300
+	local recentRushFailCooldown = (now - ScriptStorage.Stats.LastRushFailClock) < 300 -- [THÊM MỚI]
 	local recentStoryFailCooldown = (now - ScriptStorage.Stats.LastStoryFailClock) < 90 -- [SỬA] giảm hồi chiêu thử lại màn Story mới xuống 90s
 	local canPivotRaid = (pd.Level >= Config.Combat.MinLevelForRaidPivot)
 		and (pd.Power >= Config.Combat.MinPowerForRaid)
@@ -5242,7 +5618,7 @@ local function RunKaitunTick()
 	end
 
 	-- 10.1 Global World Boss (mỗi 6 tiếng, mở 1 tiếng)
-	if Config.Combat.PrioritizeWorldBoss and snap and snap.WorldBossUp and not recentFailCooldown then
+	if Config.Combat.PrioritizeWorldBoss and snap and snap.WorldBossUp then -- [SỬA] luôn đánh World Boss kể cả khi vừa thua Raid/Rush
 		if ScriptStorage.Stats.WorldBossEpoch ~= snap.WorldBossEpoch then
 			ScriptStorage.Stats.WorldBossEpoch = snap.WorldBossEpoch
 			ScriptStorage.Stats.WorldBossDead = false
@@ -5263,7 +5639,7 @@ local function RunKaitunTick()
 	end
 
 	-- 10.1B Daily Guild Boss (3 lượt/ngày — kích hoạt ngay khi vừa thoát Story/Raid về Infinite nhờ cờ GuildBossReady)
-	if ScriptStorage.Stats.GuildBossReady and snap and #snap.GuildId > 0 and not recentFailCooldown then -- [THÊM MỚI]
+	if ScriptStorage.Stats.GuildBossReady and snap and #snap.GuildId > 0 then -- [SỬA] luôn đánh Guild Boss ngày không bị chặn bởi hồi chiêu thua Raid
 		ScriptStorage.Stats.GuildBossReady = false -- [THÊM MỚI]
 		ScriptStorage.Stats.LastCombatActionClock = now -- [THÊM MỚI]
 		ScriptStorage.Stats.LastGuildTavernCheck = now - 95 -- [THÊM MỚI]
@@ -5273,7 +5649,7 @@ local function RunKaitunTick()
 	end -- [THÊM MỚI]
 
 	-- 10.2 Hourly Tailed Beast Rush (khi hết hồi chiêu RestLeft & đủ Team Power >= 40K)
-	if Config.Combat.PrioritizeTailedBeastRush and not recentFailCooldown and pd.Power >= Config.Combat.MinPowerForBeastRush then
+	if Config.Combat.PrioritizeTailedBeastRush and not recentRushFailCooldown and pd.Power >= Config.Combat.MinPowerForBeastRush then -- [SỬA]
 		local rushReady = snap and ((snap.RushRestLeft or 0) <= 0) or ((now - ScriptStorage.Stats.LastBeastRushAttempt) >= 3600)
 		if rushReady and (now - ScriptStorage.Stats.LastBeastRushAttempt) >= 120 then
 			ScriptStorage.Stats.LastBeastRushAttempt = now
@@ -5289,7 +5665,7 @@ local function RunKaitunTick()
 	end
 
 	-- 10.3 Elemental Rush (Endgame Power >= 350K — tự lưu 4 tướng đơn hệ khắc Boss vào Slot phụ rồi vào trận)
-	if Config.Combat.AutoElementalRush and not recentFailCooldown and snap and snap.ElemRushTarget and pd.Power >= 350000 then
+	if Config.Combat.AutoElementalRush and not recentRushFailCooldown and snap and snap.ElemRushTarget and pd.Power >= 350000 then -- [SỬA]
 		local er = snap.ElemRushTarget -- [THÊM MỚI]
 		ScriptStorage.Stats.LastCombatActionClock = now
 		if er.AssignSlot and type(er.AssignTeam) == "table" and #er.AssignTeam == 4 then -- [THÊM MỚI]
@@ -5312,8 +5688,10 @@ local function RunKaitunTick()
 		return
 	end
 
+	local raidNeedsPowerFarm = (mode == "Raid") and (not snap or snap.OptimalRaidPlan == nil) -- [THÊM MỚI] khi bật Raid nhưng chưa thắng nổi Raid nào thì tự đi farm Story nâng Power
+
 	-- 10.4 Story Mode 1..65 — Tầng 2: Ưu tiên đẩy màn mới đủ Rec. Power & cày 3 sao chương nhận Pet Egg
-	if (mode == "StoryOnly" or mode == "SmartKaitun") and not recentStoryFailCooldown and snap and snap.NextStoryTarget then -- [SỬA]
+	if (mode == "Story" or mode == "All" or raidNeedsPowerFarm) and not recentStoryFailCooldown and snap and snap.NextStoryTarget then -- [SỬA]
 		local st = snap.NextStoryTarget
 		ScriptStorage.Stats.LastCombatActionClock = now
 		ScriptStorage.Stats.HybridPhaseRuns = 0 -- [THÊM MỚI]
@@ -5332,15 +5710,17 @@ local function RunKaitunTick()
 		return
 	end
 
-	-- 10.5 Tầng 3A: Solo Raid 24/7 (ưu tiên ngay khi tướng Lv.60 cần Medal, hoặc xoay vòng 3 ván Raid <-> 3 ván Story Replay trong SmartKaitun)
+	-- 10.5 Tầng 3A: Solo Raid 24/7 (tự đánh bậc cao nhất thắng được; thua tự lùi bậc hoặc đi farm nâng Power)
 	local shouldRunRaidPhase = snap and snap.OptimalRaidPlan ~= nil and (
-		mode == "RaidOnly"
-		or (mode == "SmartKaitun" and canPivotRaid and (snap.OptimalRaidPlan.UrgentMedal or snap.BestReplayStoryTarget == nil or ScriptStorage.Stats.HybridModePhase == "Raid"))
+		mode == "Raid" -- [SỬA]
+		or (mode == "All" and canPivotRaid and (snap.OptimalRaidPlan.UrgentMedal or snap.BestReplayStoryTarget == nil or ScriptStorage.Stats.HybridModePhase == "Raid")) -- [SỬA]
 	) -- [THÊM MỚI]
 	if shouldRunRaidPhase then -- [SỬA]
 		local rp = snap.OptimalRaidPlan -- [THÊM MỚI]
 		ScriptStorage.Stats.LastCombatActionClock = now
 		ScriptStorage.Stats.HybridModePhase = "Raid" -- [THÊM MỚI]
+		ScriptStorage.Stats.ActiveRaidBossKey = rp.BossKey -- [THÊM MỚI]
+		ScriptStorage.Stats.ActiveRaidDiffId = rp.DiffId -- [THÊM MỚI]
 		SetTask(
 			string.format("Starting Solo Raid: %s [%s] • Power: %s (Rec: %s)", rp.BossName, rp.DiffName, FormatNumber(pd.Power), FormatNumber(rp.RecPower)), -- [SỬA]
 			"RaidController",
@@ -5354,8 +5734,8 @@ local function RunKaitunTick()
 		return
 	end
 
-	-- 10.5B Tầng 3B: Farm lặp lại màn Story cao nhất đã thắng (thay thế hoàn toàn cho Infinite khi đã qua ít nhất 1 màn Story!)
-	if (mode == "StoryOnly" or mode == "SmartKaitun") and snap and snap.BestReplayStoryTarget then -- [THÊM MỚI]
+	-- 10.5B Tầng 3B: Farm lặp lại màn Story cao nhất đã thắng (kể cả khi Mode == "Raid" đang cần đi farm nâng sức mạnh!)
+	if (mode == "Story" or mode == "All" or raidNeedsPowerFarm) and snap and snap.BestReplayStoryTarget then -- [SỬA]
 		local rpSt = snap.BestReplayStoryTarget -- [THÊM MỚI]
 		ScriptStorage.Stats.LastCombatActionClock = now -- [THÊM MỚI]
 		ScriptStorage.Stats.HybridModePhase = "Story" -- [THÊM MỚI]
@@ -5558,13 +5938,13 @@ local function BuildRuntimeUI()
 		Size = 0,
 	})
 
-	-- [SỬA] Màn đen BoostFps giống Kaitun Blox Fruits (chỉ bật khi Config.BoostFps = true, false thì tắt hoàn toàn)
+	-- [SỬA] Màn đen tách riêng sang Config.BlackScreen (BoostFps không còn bật màn đen nữa)
 	local BoostFpsBackdrop = NewUI("Frame", {
 		Name = "BoostFpsBackdrop",
 		Parent = ScreenGui,
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = Color3.fromRGB(7, 9, 15),
-		Visible = (Config.BoostFps == true),
+		Visible = (Config.BlackScreen == true), -- [SỬA] chỉ bật màn đen khi BlackScreen = true
 		ZIndex = 5,
 	})
 	NewUI("TextLabel", {
@@ -5576,7 +5956,7 @@ local function BuildRuntimeUI()
 		Font = Theme.FontBody,
 		TextSize = 13,
 		TextColor3 = Theme.TextDim,
-		Text = "LENNOX BoostFps Active (Black Screen & Low Graphics Enabled)",
+		Text = "LENNOX BlackScreen Active (3D & Background Rendering Disabled)", -- [SỬA]
 		ZIndex = 6,
 	})
 
@@ -6201,18 +6581,19 @@ local function BuildRuntimeUI()
 		TweenObj(LogoToggleGradient, { Offset = Vector2.new(0.6, 0) }, TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut))
 	end
 
-	-- [THÊM MỚI] Tối ưu giảm lag & tăng FPS khi bảng to mở (làm mờ 3D+2D xung quanh, tắt dựng hình 3D & lớp CutLayer nặng; đóng bảng thì trả lại theo Config.BoostFps)
+	-- [SỬA] Tách riêng: chỉ tắt dựng hình 3D khi đang mở bảng Dashboard hoặc bật BlackScreen; còn CutLayer tắt cả khi bật BoostFps
 	local function ApplyOpenVisualOptimization(dashboardOpen)
-		local shouldCutRender = dashboardOpen or (Config.BoostFps == true)
+		local shouldCut3D = dashboardOpen or (Config.BlackScreen == true) -- [SỬA] BoostFps không làm đen/đứng khung hình 3D khi đóng bảng
+		local shouldCutLayer = shouldCut3D or (Config.BoostFps == true) -- [THÊM MỚI]
 		pcall(function()
-			RunService:Set3dRenderingEnabled(not shouldCutRender)
+			RunService:Set3dRenderingEnabled(not shouldCut3D) -- [SỬA]
 		end)
 		pcall(function()
 			local pgui = LocalPlayer:FindFirstChild("PlayerGui")
 			local rb = pgui and pgui:FindFirstChild("RollBrawl")
 			local cutLayer = rb and rb:FindFirstChild("CutLayer")
 			if cutLayer and cutLayer:IsA("GuiObject") then
-				cutLayer.Visible = not shouldCutRender
+				cutLayer.Visible = not shouldCutLayer -- [SỬA]
 			end
 		end)
 	end
@@ -6491,35 +6872,62 @@ local function BuildRuntimeUI()
 	}
 end
 
--- [THÊM MỚI] Bộ tối ưu FPS chuẩn Kaitun Blox Fruits (chỉ chạy khi Config.BoostFps = true hoặc Config.RemoveSFX = true)
-local function ApplyBloxStyleBoostFps()
-	if Config.RemoveSFX then
-		pcall(function()
-			local audioFolder = ReplicatedStorage:FindFirstChild("Audio")
-			if audioFolder then
-				for _, inst in ipairs(audioFolder:GetDescendants()) do
-					if inst:IsA("Sound") then
-						inst.Volume = 0
-						inst:Stop()
-					end
-				end
-			end
-		end)
+-- [SỬA] Bộ tối ưu CPU/GPU toàn diện: BoostFps tắt sạch hiệu ứng 2D/3D, hạt nổ, bóng đổ, chất liệu, cắt cảnh & âm thanh (KHÔNG màn đen); BlackScreen tắt dựng hình 3D + phủ màn đen
+local function ApplyBloxStyleBoostFps(connBucket) -- [SỬA]
+	if Config.BlackScreen then -- [THÊM MỚI]
+		pcall(function() -- [THÊM MỚI]
+			RunService:Set3dRenderingEnabled(false) -- [THÊM MỚI]
+		end) -- [THÊM MỚI]
+	end -- [THÊM MỚI]
+
+	local muteAllAudio = (Config.BoostFps == true) or (Config._LegacyMuteSFX == true) -- [SỬA] BoostFps tự tắt toàn bộ âm thanh gây lag ở tốc độ 50x
+	local function silenceSoundInst(inst) -- [THÊM MỚI]
+		if inst:IsA("Sound") then -- [THÊM MỚI]
+			pcall(function() -- [THÊM MỚI]
+				inst.Volume = 0 -- [THÊM MỚI]
+				inst.Playing = false -- [THÊM MỚI]
+				inst:Stop() -- [THÊM MỚI]
+			end) -- [THÊM MỚI]
+		elseif inst:IsA("SoundGroup") then -- [THÊM MỚI]
+			pcall(function() -- [THÊM MỚI]
+				inst.Volume = 0 -- [THÊM MỚI]
+			end) -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+	end -- [THÊM MỚI]
+
+	if muteAllAudio then -- [SỬA]
+		for _, root in ipairs({ ReplicatedStorage, SoundService, workspace, LocalPlayer:FindFirstChild("PlayerGui") }) do -- [SỬA]
+			if root then -- [THÊM MỚI]
+				pcall(function() -- [THÊM MỚI]
+					for _, inst in ipairs(root:GetDescendants()) do -- [SỬA]
+						silenceSoundInst(inst) -- [SỬA]
+					end -- [SỬA]
+				end) -- [THÊM MỚI]
+				if type(connBucket) == "table" then -- [THÊM MỚI] chặn mọi Sound mới phát sinh trong trận
+					table.insert(connBucket, root.DescendantAdded:Connect(silenceSoundInst)) -- [THÊM MỚI]
+				end -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+		end -- [SỬA]
 	end
+
 	if not Config.BoostFps then
 		return
 	end
+
 	pcall(function()
-		RunService:Set3dRenderingEnabled(false)
 		Lighting.GlobalShadows = false
 		Lighting.FogEnd = 9000000000
 		Lighting.FogStart = 9000000000
-		Lighting.Brightness = 1
+		Lighting.Brightness = 0 -- [SỬA] tắt tính toán chiếu sáng động
 		Lighting.EnvironmentDiffuseScale = 0
 		Lighting.EnvironmentSpecularScale = 0
+		if typeof(sethiddenproperty) == "function" then -- [THÊM MỚI] hạ công nghệ ánh sáng xuống mức nhẹ nhất
+			pcall(sethiddenproperty, Lighting, "Technology", Enum.Technology.Compatibility) -- [THÊM MỚI]
+		end -- [THÊM MỚI]
 	end)
 	pcall(function()
 		settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+		settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level04 -- [THÊM MỚI] giảm chi tiết lưới 3D tối đa
 	end)
 	pcall(function()
 		local terrain = workspace.Terrain
@@ -6540,12 +6948,55 @@ local function ApplyBloxStyleBoostFps()
 				desc.Density = 0
 				desc.Glare = 0
 				desc.Haze = 0
-			elseif desc:IsA("Clouds") or desc:IsA("PostEffect") then
-				desc.Enabled = false
+			elseif desc:IsA("Clouds") or desc:IsA("PostEffect") or desc:IsA("Sky") then -- [SỬA]
+				if desc:IsA("Sky") then -- [THÊM MỚI]
+					desc.CelestialBodiesShown = false -- [THÊM MỚI]
+					desc.StarCount = 0 -- [THÊM MỚI]
+				else -- [THÊM MỚI]
+					desc.Enabled = false -- [SỬA]
+				end -- [THÊM MỚI]
 			end
 		end)
 	end
-	DebugLog("FPS", "BoostFps enabled (Black Screen + Low Graphics + 3D Off)")
+
+	local function strip3DLagInst(inst) -- [THÊM MỚI] tắt toàn bộ hạt nổ, tia sáng, bóng đổ, chất liệu & decal 3D gây tụt FPS
+		pcall(function() -- [THÊM MỚI]
+			if inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Beam") or inst:IsA("Sparkles") or inst:IsA("Smoke") or inst:IsA("Fire") then -- [THÊM MỚI]
+				inst.Enabled = false -- [THÊM MỚI]
+			elseif inst:IsA("Explosion") then -- [THÊM MỚI]
+				inst.BlastPressure = 1 -- [THÊM MỚI]
+				inst.BlastRadius = 1 -- [THÊM MỚI]
+				inst.Visible = false -- [THÊM MỚI]
+			elseif inst:IsA("BasePart") then -- [THÊM MỚI]
+				inst.CastShadow = false -- [THÊM MỚI]
+				inst.Reflectance = 0 -- [THÊM MỚI]
+				inst.Material = Enum.Material.SmoothPlastic -- [THÊM MỚI]
+			elseif inst:IsA("Decal") or inst:IsA("Texture") then -- [THÊM MỚI]
+				inst.Transparency = 1 -- [THÊM MỚI]
+			elseif inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight") then -- [THÊM MỚI]
+				inst.Enabled = false -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+		end) -- [THÊM MỚI]
+	end -- [THÊM MỚI]
+	pcall(function() -- [THÊM MỚI]
+		for _, inst in ipairs(workspace:GetDescendants()) do -- [THÊM MỚI]
+			strip3DLagInst(inst) -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+		if type(connBucket) == "table" then -- [THÊM MỚI] tự động chặn hiệu ứng 3D mới sinh ra trong suốt phiên treo máy
+			table.insert(connBucket, workspace.DescendantAdded:Connect(strip3DLagInst)) -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+	end) -- [THÊM MỚI]
+
+	pcall(function() -- [THÊM MỚI] ẩn lớp cắt cảnh CutLayer 2D nặng ngay từ đầu
+		local pgui = LocalPlayer:FindFirstChild("PlayerGui") -- [THÊM MỚI]
+		local rb = pgui and pgui:FindFirstChild("RollBrawl") -- [THÊM MỚI]
+		local cutLayer = rb and rb:FindFirstChild("CutLayer") -- [THÊM MỚI]
+		if cutLayer and cutLayer:IsA("GuiObject") then -- [THÊM MỚI]
+			cutLayer.Visible = false -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+	end) -- [THÊM MỚI]
+
+	DebugLog("FPS", "BoostFps enabled (All Effects, Particles, Shadows, Cutscenes & Audio Disabled - Normal Screen)") -- [SỬA]
 end
 
 -- ============================================================================
@@ -6586,7 +7037,7 @@ if typeof(setfpscap) == "function" and Config.FpsCap then -- [SỬA] dùng Confi
 	pcall(setfpscap, Config.FpsCap)
 end
 
-ApplyBloxStyleBoostFps() -- [THÊM MỚI] áp dụng BoostFps / RemoveSFX theo Config ngay khi khởi chạy
+ApplyBloxStyleBoostFps(Connections) -- [SỬA] áp dụng BoostFps / BlackScreen và gắn bộ lọc chặn hiệu ứng & âm thanh mới phát sinh
 
 TimeTracker:Init()
 if not VerifyLicenseKey() then
@@ -6683,6 +7134,54 @@ task.spawn(function()
 			end -- [THÊM MỚI]
 		end)) -- [THÊM MỚI]
 	end -- [THÊM MỚI]
+	-- [THÊM MỚI] Bắt tức thì 0ms ngay khi Secret Boss Golden Sky Emperor xuất hiện (qua Remote hoặc tín hiệu mở HUD.SecretOffer)
+	local lastInstantSbClock = 0 -- [THÊM MỚI]
+	local function engageSecretBossNow() -- [THÊM MỚI]
+		if not ScriptStorage.Running or not Config.General.AutoFarm then -- [THÊM MỚI]
+			return -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+		local nowClk = os.clock() -- [THÊM MỚI]
+		if (nowClk - lastInstantSbClock) < 0.8 then -- [THÊM MỚI]
+			return -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+		lastInstantSbClock = nowClk -- [THÊM MỚI]
+		ScriptStorage.PlayerData.SecretBossModalOpen = true -- [THÊM MỚI]
+		ScriptStorage.Stats.SecretBossActive = true -- [THÊM MỚI] đánh dấu phiên đánh Secret Boss ngay từ 0ms
+		ScriptStorage.Stats.LastSecretBossEngageClock = nowClk -- [THÊM MỚI]
+		ScriptStorage.Stats.LastSecretBossHpRatio = 1.0 -- [THÊM MỚI]
+		ScriptStorage.Stats.SecretBossFights = ScriptStorage.Stats.SecretBossFights + 1 -- [THÊM MỚI]
+		SetTask("Secret Boss Golden Sky Emperor appeared -> Instant FIGHT (0ms)!", "SecretBoss", "Drops: Golden Dragon Cannon (Divine) & Mantle") -- [THÊM MỚI]
+		task.spawn(function() -- [THÊM MỚI]
+			InvokeGameAction("SecretBossAction", "fight") -- [THÊM MỚI]
+		end) -- [THÊM MỚI]
+	end -- [THÊM MỚI]
+	local secretRemote = ResolvedRemotes.SecretBossAction -- [THÊM MỚI]
+	if secretRemote and secretRemote:IsA("RemoteEvent") then -- [THÊM MỚI]
+		table.insert(Connections, secretRemote.OnClientEvent:Connect(function() -- [THÊM MỚI]
+			engageSecretBossNow() -- [THÊM MỚI]
+		end)) -- [THÊM MỚI]
+	end -- [THÊM MỚI]
+	pcall(function() -- [THÊM MỚI]
+		local pgui = LocalPlayer:FindFirstChild("PlayerGui") -- [THÊM MỚI]
+		local rb = pgui and pgui:FindFirstChild("RollBrawl") -- [THÊM MỚI]
+		local hud = rb and rb:FindFirstChild("HUD") -- [THÊM MỚI]
+		local function bindSecretOfferFrame(inst) -- [THÊM MỚI]
+			if inst and inst.Name == "SecretOffer" and inst:IsA("GuiObject") then -- [THÊM MỚI]
+				table.insert(Connections, inst:GetPropertyChangedSignal("Visible"):Connect(function() -- [THÊM MỚI]
+					if IsGuiVisible(inst) then -- [THÊM MỚI]
+						engageSecretBossNow() -- [THÊM MỚI]
+					end -- [THÊM MỚI]
+				end)) -- [THÊM MỚI]
+				if IsGuiVisible(inst) then -- [THÊM MỚI]
+					engageSecretBossNow() -- [THÊM MỚI]
+				end -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+		if hud then -- [THÊM MỚI]
+			bindSecretOfferFrame(hud:FindFirstChild("SecretOffer")) -- [THÊM MỚI]
+			table.insert(Connections, hud.ChildAdded:Connect(bindSecretOfferFrame)) -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+	end) -- [THÊM MỚI]
 	LastWebhookSentClock = os.clock()
 
 	while ScriptStorage.Running do
@@ -6703,7 +7202,7 @@ task.spawn(function()
 				SetTask("Auto-Farm paused by user (Click 'Paused' pill on Dashboard to resume)", "Paused", "Idle")
 			end
 
-			if Config.WebhookEnabled and (os.clock() - LastWebhookSentClock) >= (Config.WebhookIntervalMinutes * 60) then
+			if Config.Webhook.Enabled and #tostring(Config.Webhook.URL or "") > 0 and (os.clock() - LastWebhookSentClock) >= Config.Webhook.Interval then -- [SỬA] tính trực tiếp theo giây (Interval)
 				LastWebhookSentClock = os.clock()
 				task.spawn(function()
 					SendDiscordWebhook("LENNOX KAITUN — Periodic Account Status", 0x6EE262, nil)
