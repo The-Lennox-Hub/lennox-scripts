@@ -1073,6 +1073,10 @@ end
 local function InvokeGameAction(actionKey, ...)
 	local remote = ResolvedRemotes[actionKey]
 	if not remote then
+		BuildRemoteIndex() -- [THÊM MỚI] tự thử quét lại Remotes 1 lần nếu bị thiếu lúc autoexec nạp sớm
+		remote = ResolvedRemotes[actionKey] -- [THÊM MỚI]
+	end
+	if not remote then
 		return false, "Missing remote " .. tostring(actionKey)
 	end
 	local args = { ... }
@@ -1081,6 +1085,13 @@ local function InvokeGameAction(actionKey, ...)
 		local ok, res = pcall(function()
 			return remote:InvokeServer(table.unpack(args, 1, argCount)) -- [SỬA]
 		end)
+		if ok and type(res) == "table" and res.ok == false and res.msg ~= nil then -- [THÊM MỚI] ghi log lỗi từ chối từ Server (nếu Remote đổi tham số ở bản update mới) để bắt bệnh ngay trong Copy Bug
+			local subCmd = tostring(args[1] or "") -- [THÊM MỚI]
+			local msgLow = string.lower(tostring(res.msg)) -- [THÊM MỚI]
+			if subCmd ~= "group" and not msgLow:find("already", 1, true) and not msgLow:find("cooldown", 1, true) and not msgLow:find("wait", 1, true) then -- [THÊM MỚI]
+				DebugLogEvery("rem." .. tostring(actionKey) .. "." .. subCmd, "WARN", string.format("Remote %s(%s) refused: %s", tostring(actionKey), subCmd, tostring(res.msg)), 30) -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+		end -- [THÊM MỚI]
 		return ok, res
 	elseif remote:IsA("RemoteEvent") then
 		local ok, err = pcall(function()
@@ -1166,26 +1177,41 @@ local function SafeFnCall(fn, ...)
 	end)
 end
 
+local function SafeFnResult(fn, ...) -- [THÊM MỚI] chỉ trả giá trị khi pcall thành công (tuyệt đối không trả chuỗi lỗi làm giá trị truthy như select(2, SafeFnCall(...)))
+	local ok, res = SafeFnCall(fn, ...) -- [THÊM MỚI]
+	if ok then -- [THÊM MỚI]
+		return res -- [THÊM MỚI]
+	end -- [THÊM MỚI]
+	return nil -- [THÊM MỚI]
+end -- [THÊM MỚI]
+
+local BypassPassHook = false -- [THÊM MỚI] cờ tạm tắt hook HasPass khi đo sức chứa túi thật (Pets.Cap / Meta.BagCap) trên Server
+
 local function InitDataBridgeModules()
 	DataBridgeModules = DataBridgeModules or {} -- [SỬA] nạp bổ sung từng Module còn nil thay vì khóa cứng bảng thiếu khi autoexec chạy sớm
 	local mods = DataBridgeModules -- [THÊM MỚI]
 	local pkgs = ReplicatedStorage:FindFirstChild("Packages")
 	local shared = ReplicatedStorage:FindFirstChild("Shared")
 	local client = ReplicatedStorage:FindFirstChild("Client") -- [THÊM MỚI]
+	local screens = client and client:FindFirstChild("Screens") or nil -- [THÊM MỚI] Update 4 chuyển nhiều UI module vào Client.Screens
 	local function ensureMod(key, folder, childName) -- [THÊM MỚI] tự thử require lại ở các nhịp sau nếu Module chưa tải xong lúc 0.0s
 		if mods[key] == nil and folder then -- [THÊM MỚI]
-			mods[key] = SafeRequireModule(folder:FindFirstChild(childName)) -- [THÊM MỚI]
+			local target = folder:FindFirstChild(childName) -- [SỬA]
+			if not target and folder == client and screens then -- [THÊM MỚI] dò thêm trong Client.Screens của Update 4
+				target = screens:FindFirstChild(childName) -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+			mods[key] = SafeRequireModule(target) -- [SỬA]
 		end -- [THÊM MỚI]
 	end -- [THÊM MỚI]
 	ensureMod("ReplicatorClient", pkgs, "ReplicatorClient") -- [SỬA]
 	ensureMod("Assets", client, "Assets") -- [SỬA] lấy ảnh/khung cắt Atlas thật cho Hero, Pet, Gear
 	ensureMod("BattleClock", client, "BattleClock") -- [SỬA] đồng hồ tốc độ hoạt ảnh chiến đấu 50x phía Client
 	ensureMod("ClientPlayerData", client, "PlayerData") -- [SỬA] bản sao hiển thị u21 tách biệt với dữ liệu gốc Replicator
-	ensureMod("MoreUI", client, "MoreUI") -- [SỬA] cổng chuẩn gửi SendSetting / SendSpeed
-	ensureMod("BannerUI", client, "BannerUI") -- [SỬA] tắt cắt cảnh Summon & TeamUpBand 2.5s
+	ensureMod("MoreUI", client, "MoreUI") -- [SỬA] cổng chuẩn gửi SendSetting / SendSpeed (hỗ trợ cả Client.Screens)
+	ensureMod("BannerUI", client, "BannerUI") -- [SỬA] tắt cắt cảnh Summon & TeamUpBand 2.5s (hỗ trợ cả Client.Screens)
 	ensureMod("BannerScenes", client, "BannerScenes") -- [THÊM MỚI] tắt toàn bộ cắt cảnh Summon/Divine/Emperor/Clock mới của Update 4
 	ensureMod("PixelEffects", client, "PixelEffects") -- [SỬA] áp cấu hình fx=1 tắt hạt/chớp sáng trực tiếp
-	ensureMod("ShopUI", client, "ShopUI") -- [SỬA] đồng bộ trạng thái OWNED trên cửa hàng Gamepass
+	ensureMod("ShopUI", client, "ShopUI") -- [SỬA] đồng bộ trạng thái OWNED trên cửa hàng Gamepass (hỗ trợ cả Client.Screens)
 	ensureMod("ClientUI", client, "UI") -- [SỬA] đồng bộ nút SKIP ANIMATION: ON & tag VIP trên HUD
 	ensureMod("ClientField", client, "Field") -- [SỬA] đọc mục tiêu sống trong trận cho Smart Focus-Fire
 	ensureMod("Passives", shared, "Passives") -- [SỬA] đọc động đủ 25 tổ hợp kích duyên TeamUps thật
@@ -1208,6 +1234,7 @@ local function InitDataBridgeModules()
 	ensureMod("SkillTree", shared, "SkillTree") -- [SỬA]
 	ensureMod("Elements", shared, "Elements") -- [SỬA]
 	ensureMod("Guild", shared, "Guild") -- [SỬA]
+	ensureMod("CrownPerks", shared, "CrownPerks") -- [THÊM MỚI] đọc thêm ô túi Pet/Gear từ Crown Perks Update 4
 	ensureMod("Pixelmas", shared, "Pixelmas") -- [THÊM MỚI] dữ liệu sự kiện Update 4 Pixelmas
 	ensureMod("ServerClock", shared, "ServerClock") -- [THÊM MỚI] đồng hồ chuẩn Server cho curDay Pixelmas
 	return mods
@@ -1550,9 +1577,16 @@ local function RunDataBridgeSnapshot()
 		end -- [THÊM MỚI]
 	end) -- [THÊM MỚI]
 
-	local srvNow = (ServerClock and type(ServerClock.Now) == "function" and tonumber(select(2, SafeFnCall(ServerClock.Now)))) or 0 -- [THÊM MỚI] đồng bộ chuẩn đồng hồ Server cho curDay Pixelmas
+	local srvNow = (ServerClock and type(ServerClock.Now) == "function" and tonumber(SafeFnResult(ServerClock.Now))) or 0 -- [SỬA] dùng SafeFnResult an toàn
 	local now = math.max(srvNow, tonumber(data.now) or 0, os.time()) -- [SỬA]
 	local pd = ScriptStorage.PlayerData
+
+	local function RunBridgeSection(secName, fn) -- [THÊM MỚI] cách ly lỗi từng phân hệ trong DataBridge để lỗi ở 1 mục không bao giờ làm mất LiveSnapshot của 9 phân hệ còn lại!
+		local okSec, errSec = pcall(fn) -- [THÊM MỚI]
+		if not okSec then -- [THÊM MỚI]
+			DebugLogEvery("bridge." .. tostring(secName), "WARN", "DataBridge [" .. tostring(secName) .. "] error: " .. tostring(errSec), 30) -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+	end -- [THÊM MỚI]
 
 	local livePower = tonumber(LocalPlayer:GetAttribute("Power")) or 0
 	if Balance and type(Balance.TeamPower) == "function" then
@@ -1643,7 +1677,7 @@ local function RunDataBridgeSnapshot()
 				firstHook = true -- [THÊM MỚI]
 				local origHasPass = Defs.HasPass -- [THÊM MỚI]
 				Defs.HasPass = function(tbl, key) -- [THÊM MỚI]
-					if Config.General.UnlockAllGamepasses and tbl ~= nil and key ~= nil then -- [THÊM MỚI]
+					if Config.General.UnlockAllGamepasses and not BypassPassHook and tbl ~= nil and key ~= nil then -- [SỬA] tôn trọng BypassPassHook khi đo sức chứa túi thật của Server
 						return true -- [THÊM MỚI]
 					end -- [THÊM MỚI]
 					return origHasPass and origHasPass(tbl, key) or false -- [THÊM MỚI]
@@ -1739,6 +1773,7 @@ local function RunDataBridgeSnapshot()
 	pd.TutorialActive = (snap.Tut < 2)
 	pd.TutorialCompleted = (snap.Tut >= 2)
 
+	RunBridgeSection("EggsAndRewards", function() -- [THÊM MỚI]
 	-- Đọc Trứng & Capsule Spins bằng Shared.Pets.Eggs
 	local petEggs = tonumber(data.petEggs) or 0
 	local beastEggs = tonumber(data.beastEggs) or 0
@@ -1832,7 +1867,9 @@ local function RunDataBridgeSnapshot()
 		scanMilestoneList(Meta.Achievements)
 		scanMilestoneList(Meta.Milestones) -- [THÊM MỚI] quét đủ toàn bộ 61 mốc Milestones của game
 	end
+	end) -- [THÊM MỚI]
 
+	RunBridgeSection("Banners", function() -- [THÊM MỚI]
 	-- [SỬA] Quét Summon Free Pull, Standard Featured (xoay 20 phút), tất cả Limited Banners đang mở & bảng giá chuẩn từng Tier Luck
 	snap.BigPulls = (Defs and tonumber(Defs.BigPulls)) or 50
 	snap.FreePullLeft = 999999
@@ -1943,7 +1980,12 @@ local function RunDataBridgeSnapshot()
 		local okSN, sn = SafeFnCall(Pets.SecretNews, data)
 		snap.HasUnseenSecretNews = (okSN and sn ~= nil and sn ~= false)
 	end
+	end) -- [THÊM MỚI]
 
+	local ownedHeroesList = {} -- [SỬA] đưa ra ngoài phạm vi chung cho Pets/Crests/Gear/Raid/Tavern
+	local heroByKey = {} -- [SỬA]
+	local inTeamSet = {} -- [SỬA]
+	RunBridgeSection("HeroesAndTeam", function() -- [THÊM MỚI]
 	-- [SỬA] Tách bạch KeepList.Heroes đúng nghĩa danh sách giữ trong kho (chống tiêu thẻ Bag), KHÔNG gộp vào thứ tự ưu tiên đội hình!
 	local keepHeroMap = BuildPriorityLookup(type(Config.KeepList) == "table" and Config.KeepList.Heroes or nil) -- [THÊM MỚI]
 	local heroPrio = BuildPriorityLookup(Config.TeamAndHeroes.PriorityHeroes) -- [SỬA]
@@ -1954,7 +1996,6 @@ local function RunDataBridgeSnapshot()
 	local medalsMap = type(data.medals) == "table" and data.medals or {}
 	local rawTeam = type(data.team) == "table" and data.team or {}
 
-	local inTeamSet = {}
 	for i = 1, 4 do
 		local k = rawTeam[i]
 		if type(k) == "string" and #k > 0 then
@@ -1963,13 +2004,11 @@ local function RunDataBridgeSnapshot()
 		end
 	end
 
-	local ownedHeroesList = {}
-	local heroByKey = {}
 	local ownsDivine = false
-	local divineKeyMap = (Defs and type(Defs.DivineKeys) == "function" and select(2, SafeFnCall(Defs.DivineKeys)))
+	local divineKeyMap = (Defs and type(Defs.DivineKeys) == "function" and SafeFnResult(Defs.DivineKeys))
 		or (Defs and type(Defs.DivineKeys) == "table" and Defs.DivineKeys)
 		or (Defs and type(Defs.Divine) == "table" and type(Defs.Divine.keys) == "table" and Defs.Divine.keys)
-		or nil -- [THÊM MỚI] hỗ trợ đúng Defs.DivineKeys() dạng hàm theo Dump V5
+		or nil -- [SỬA] dùng SafeFnResult an toàn
 
 	-- [SỬA] Gom cả tướng trong data.owned (chú ý: trong APL, owned[key] == 0 là ĐÃ SỞ HỮU Grade +0, nil mới là chưa có!) và data.team
 	local allOwnedKeys = {}
@@ -2006,11 +2045,11 @@ local function RunDataBridgeSnapshot()
 
 			local isDivine = (type(cdef) == "table" and cdef.divine == true)
 				or (type(rInfo) == "table" and rInfo.divine == true)
-				or (type(divineKeyMap) == "table" and divineKeyMap[charKey] == true) -- [SỬA]
+				or (type(divineKeyMap) == "table" and (divineKeyMap[charKey] == true or table.find(divineKeyMap, charKey) ~= nil)) -- [SỬA] hỗ trợ cả dạng bảng từ điển lẫn mảng
 			local isSecret = (not isDivine)
 				and ((type(cdef) == "table" and cdef.secret == true)
 					or (type(rInfo) == "table" and rInfo.secret == true)
-					or (Defs and type(Defs.IsSecret) == "function" and select(2, SafeFnCall(Defs.IsSecret, charKey)) == true))
+					or (Defs and type(Defs.IsSecret) == "function" and SafeFnResult(Defs.IsSecret, charKey) == true)) -- [SỬA] dùng SafeFnResult an toàn
 
 			local baseRarityNum = (type(cdef) == "table" and tonumber(cdef.rarity)) or 1
 			local rarityRank = isDivine and 6 or (isSecret and 5 or math.clamp(baseRarityNum, 1, 4))
@@ -2517,7 +2556,8 @@ local function RunDataBridgeSnapshot()
 				local n = okCnt and math.floor(tonumber(cnt) or 0) or 0
 				if n > 0 then
 					local sName = tostring(stackDef.name or stackDef.key)
-					local isDiv = (stackDef.char == "soulking")
+					local scDef = (Defs and type(Defs.Chars) == "table" and stackDef.char) and Defs.Chars[stackDef.char] or nil -- [THÊM MỚI] nhận diện động mọi tướng Divine trong Bag
+					local isDiv = (stackDef.char == "soulking") or (type(scDef) == "table" and scDef.divine == true) -- [SỬA]
 					local rar = isDiv and "Divine" or "Secret"
 					table.insert(bagSecrets, {
 						StackKey = stackDef.key,
@@ -2562,9 +2602,9 @@ local function RunDataBridgeSnapshot()
 			if hObj and hObj.Level >= stUnlockLv then -- [THÊM MỚI]
 				local okFr, freePts = SafeFnCall(SkillTree.Free, data, tk)
 				if okFr and (tonumber(freePts) or 0) > 0 then -- [SỬA]
-					local tree = (type(SkillTree.TreeOf) == "function" and select(2, SafeFnCall(SkillTree.TreeOf, tk)))
+					local tree = (type(SkillTree.TreeOf) == "function" and SafeFnResult(SkillTree.TreeOf, tk))
 						or (type(SkillTree.Trees) == "table" and SkillTree.Trees[hObj.Class])
-						or nil -- [THÊM MỚI]
+						or nil -- [SỬA] dùng SafeFnResult an toàn
 					if type(tree) == "table" then -- [SỬA]
 						local spentHero = type(data.skill) == "table" and type(data.skill[tk]) == "table" and data.skill[tk] or {}
 						for bIdx, branch in ipairs(tree) do
@@ -2597,10 +2637,20 @@ local function RunDataBridgeSnapshot()
 			end -- [THÊM MỚI]
 		end
 	end
+	end) -- [THÊM MỚI]
 
-	-- [SỬA] Tính sức chứa túi Pet theo RawPassOwn thật của Server (100 hoặc 350) để luôn tự dọn/bán Pet dư trước khi chạm trần Server!
-	local realPetCap = ((Pets and tonumber(Pets.BagCap)) or 100) + (snap.RawPassOwn.petbag and ((Pets and tonumber(Pets.BagBonus)) or 250) or 0) -- [THÊM MỚI]
-	local curPetCount = (Pets and type(Pets.Count) == "function" and tonumber(select(2, SafeFnCall(Pets.Count, data)))) or 0 -- [THÊM MỚI]
+	RunBridgeSection("PetsAndCharms", function() -- [THÊM MỚI]
+	-- [SỬA] Tính sức chứa túi Pet thật của Server (gồm cả CrownPerks Update 4, tắt tạm HasPass hook để không bị phình ảo từ UnlockAllGamepasses!)
+	local realPetCap = ((Pets and tonumber(Pets.BagCap)) or 100) + (snap.RawPassOwn.petbag and ((Pets and tonumber(Pets.BagBonus)) or 100) or 0) -- [SỬA] BagBonus thật = 100
+	if Pets and type(Pets.Cap) == "function" then -- [THÊM MỚI] dùng trực tiếp Shared.Pets.Cap(data) khi tắt tạm BypassPassHook
+		BypassPassHook = true -- [THÊM MỚI]
+		local okCap, srvPetCap = SafeFnCall(Pets.Cap, data) -- [THÊM MỚI]
+		BypassPassHook = false -- [THÊM MỚI]
+		if okCap and tonumber(srvPetCap) and tonumber(srvPetCap) >= 50 then -- [THÊM MỚI]
+			realPetCap = math.floor(tonumber(srvPetCap)) -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+	end -- [THÊM MỚI]
+	local curPetCount = (Pets and type(Pets.Count) == "function" and tonumber(SafeFnResult(Pets.Count, data))) or 0 -- [SỬA]
 	snap.PetRoom = math.max(0, realPetCap - curPetCount) -- [SỬA]
 	snap.EquippedPetUid = tostring(data.petId or "")
 	local keepPetMap = BuildPriorityLookup(type(Config.KeepList) == "table" and Config.KeepList.Pets or nil) -- [SỬA] KeepList.Pets chỉ dùng để tự khóa & chặn Fuse/bán
@@ -2616,18 +2666,52 @@ local function RunDataBridgeSnapshot()
 			if type(p) == "table" and p.k then
 				local uidStr = tostring(uid)
 				local pKey = tostring(p.k)
-				local pDef = (Pets and type(Pets.Defs) == "table") and Pets.Defs[pKey] or nil
+				local pDef = ((Pets and type(Pets.Defs) == "table") and Pets.Defs[pKey])
+					or (Pets and type(Pets.Def) == "function" and SafeFnResult(Pets.Def, pKey))
+					or nil -- [SỬA] fallback qua Pets.Def(pKey)
 				local pName = (type(pDef) == "table" and pDef.name) or pKey
-				local rIdx = (Pets and type(Pets.Rarity) == "function" and select(2, SafeFnCall(Pets.Rarity, pKey)))
-					or (type(pDef) == "table" and tonumber(pDef.r))
-					or 1
-				local rInfo = (Pets and type(Pets.Rarities) == "table") and Pets.Rarities[rIdx] or nil
-				local rName = (type(rInfo) == "table" and tostring(rInfo.name))
-					or (rIdx >= 6 and "Divine" or rIdx == 5 and "Secret" or rIdx == 4 and "Mythic" or rIdx == 3 and "Legendary" or rIdx == 2 and "Epic" or "Rare")
-				local shiny = (Pets and type(Pets.IsShiny) == "function" and select(2, SafeFnCall(Pets.IsShiny, p)) == true) or (p.sh == true)
+				-- [SỬA] FIX LỖI CHẾT TOÀN BỘ 10 PHÂN HỆ: Shared.Pets.Rarity(pKey) trả về BẢNG RarityInfo (không phải số!), nên so sánh rIdx >= 6 gây crash "attempt to compare number <= table"!
+				local rIdx = 1 -- [SỬA]
+				local rInfo = nil -- [SỬA]
+				if type(pDef) == "table" then -- [THÊM MỚI] đọc đúng trường pDef.rarity (1..6) trong Shared.Pets.Defs
+					local rawDefR = tonumber(pDef.rarity) or tonumber(pDef.r) -- [THÊM MỚI]
+					if rawDefR then -- [THÊM MỚI]
+						rIdx = math.clamp(math.floor(rawDefR), 1, 6) -- [THÊM MỚI]
+					end -- [THÊM MỚI]
+				end -- [THÊM MỚI]
+				if Pets and type(Pets.Rarity) == "function" then -- [THÊM MỚI] xử lý an toàn mọi kiểu trả về (table / number / string)
+					local pr = SafeFnResult(Pets.Rarity, pKey) -- [THÊM MỚI]
+					if type(pr) == "table" then -- [THÊM MỚI]
+						rInfo = pr -- [THÊM MỚI]
+						local tblR = tonumber(pr.r) or tonumber(pr.rank) or tonumber(pr.tier) or tonumber(pr.id) -- [THÊM MỚI]
+						if tblR then -- [THÊM MỚI]
+							rIdx = math.clamp(math.floor(tblR), 1, 6) -- [THÊM MỚI]
+						elseif type(pr.name) == "string" then -- [THÊM MỚI]
+							local rnLow = string.lower(pr.name) -- [THÊM MỚI]
+							rIdx = (rnLow == "divine" and 6) or (rnLow == "secret" and 5) or (rnLow == "mythic" and 4) or (rnLow == "legendary" and 3) or (rnLow == "epic" and 2) or rIdx -- [THÊM MỚI]
+						end -- [THÊM MỚI]
+					elseif type(pr) == "number" then -- [THÊM MỚI]
+						rIdx = math.clamp(math.floor(pr), 1, 6) -- [THÊM MỚI]
+					elseif type(pr) == "string" then -- [THÊM MỚI]
+						local rnLow = string.lower(pr) -- [THÊM MỚI]
+						rIdx = (rnLow == "divine" and 6) or (rnLow == "secret" and 5) or (rnLow == "mythic" and 4) or (rnLow == "legendary" and 3) or (rnLow == "epic" and 2) or rIdx -- [THÊM MỚI]
+					end -- [THÊM MỚI]
+				end -- [THÊM MỚI]
+				if not rInfo and Pets and type(Pets.RarityInfo) == "function" then -- [THÊM MỚI]
+					local ri = SafeFnResult(Pets.RarityInfo, rIdx) -- [THÊM MỚI]
+					if type(ri) == "table" then -- [THÊM MỚI]
+						rInfo = ri -- [THÊM MỚI]
+					end -- [THÊM MỚI]
+				end -- [THÊM MỚI]
+				if not rInfo and Pets and type(Pets.Rarities) == "table" then -- [SỬA]
+					rInfo = Pets.Rarities[rIdx] -- [SỬA]
+				end -- [THÊM MỚI]
+				local rName = (type(rInfo) == "table" and type(rInfo.name) == "string" and rInfo.name)
+					or (rIdx >= 6 and "Divine" or rIdx == 5 and "Secret" or rIdx == 4 and "Mythic" or rIdx == 3 and "Legendary" or rIdx == 2 and "Epic" or "Rare") -- [SỬA]
+				local shiny = (Pets and type(Pets.IsShiny) == "function" and SafeFnResult(Pets.IsShiny, p) == true) or (p.sh == true) -- [SỬA]
 				local stars = math.floor(tonumber(p.st) or 0)
 				local locked = (p.lk == true)
-				local quality = (Pets and type(Pets.Quality) == "function" and tonumber(select(2, SafeFnCall(Pets.Quality, p)))) or 1
+				local quality = (Pets and type(Pets.Quality) == "function" and tonumber(SafeFnResult(Pets.Quality, p))) or 1 -- [SỬA]
 				local isEq = (uidStr == snap.EquippedPetUid)
 
 				local pPrioIdx = petPrio[string.lower(pName)]
@@ -2657,10 +2741,10 @@ local function RunDataBridgeSnapshot()
 				if isEq then
 					equippedPetLabel = string.format("%s%s%s", pName, shiny and " [S]" or "", stars > 0 and (" *" .. stars) or "")
 					-- [THÊM MỚI] Lấy ảnh pixel thật của Pet đang đeo qua Pets.Art / Pets.FormOfSh / Client.Assets
-					local petForm = (Pets and type(Pets.FormOfSh) == "function" and select(2, SafeFnCall(Pets.FormOfSh, p.sh)))
-						or (Pets and type(Pets.FormOf) == "function" and select(2, SafeFnCall(Pets.FormOf, p)))
-						or nil
-					local petArtKey = (Pets and type(Pets.Art) == "function" and select(2, SafeFnCall(Pets.Art, pKey, petForm))) or nil
+					local petForm = (Pets and type(Pets.FormOfSh) == "function" and SafeFnResult(Pets.FormOfSh, p.sh))
+						or (Pets and type(Pets.FormOf) == "function" and SafeFnResult(Pets.FormOf, p))
+						or nil -- [SỬA]
+					local petArtKey = (Pets and type(Pets.Art) == "function" and SafeFnResult(Pets.Art, pKey, petForm)) or nil -- [SỬA]
 					equippedPetSprite = ResolveSpriteDescriptor(Assets, { petArtKey, pKey })
 				end
 				local isLimitedPet = (rIdx < 5) and ((type(pDef) == "table" and pDef.limited == true) or string.lower(tostring(rName)) == "limited") -- [THÊM MỚI]
@@ -2801,11 +2885,11 @@ local function RunDataBridgeSnapshot()
 	-- [THÊM MỚI] Tìm Pet Charm (% HP & ATK) mạnh nhất đang có trong kho để tự động đeo lên Pet đang kích hoạt (khớp PetSkinUI:L0398)
 	local activeCharmKey = "" -- [THÊM MỚI]
 	if Pets and #snap.EquippedPetUid > 0 and type(Pets.SkinKeys) == "table" and type(Pets.Eggs) == "function" then -- [THÊM MỚI]
-		local curSkin = (type(Pets.SkinOn) == "function" and select(2, SafeFnCall(Pets.SkinOn, data, snap.EquippedPetUid))) or "" -- [THÊM MỚI]
+		local curSkin = (type(Pets.SkinOn) == "function" and SafeFnResult(Pets.SkinOn, data, snap.EquippedPetUid)) or "" -- [SỬA]
 		activeCharmKey = tostring(curSkin or "") -- [THÊM MỚI]
 		local function getCharmScore(sk) -- [THÊM MỚI]
 			if type(sk) ~= "string" or #sk == 0 then return 0, 0 end -- [THÊM MỚI]
-			local boost = (type(Pets.SkinBoostOf) == "function" and tonumber(select(2, SafeFnCall(Pets.SkinBoostOf, sk)))) or 0 -- [THÊM MỚI]
+			local boost = (type(Pets.SkinBoostOf) == "function" and tonumber(SafeFnResult(Pets.SkinBoostOf, sk))) or 0 -- [SỬA]
 			local sDef = (type(Pets.Skins) == "table") and Pets.Skins[sk] or nil -- [THÊM MỚI]
 			local rar = (type(sDef) == "table" and tonumber(sDef.r)) or 0 -- [THÊM MỚI]
 			if boost <= 0 and rar > 0 and type(Pets.SkinBoostBy) == "table" then -- [THÊM MỚI]
@@ -2847,7 +2931,9 @@ local function RunDataBridgeSnapshot()
 		snap.TeamSig = table.concat(sigParts, "|") -- [THÊM MỚI]
 		ScriptStorage.Stats.CurrentTeamSig = snap.TeamSig -- [THÊM MỚI]
 	end -- [THÊM MỚI]
+	end) -- [THÊM MỚI]
 
+	RunBridgeSection("Crests", function() -- [THÊM MỚI]
 	-- Quét Crests & crestPending (gộp KeepList.Crests + SummonAndRoll.KeepCrests)
 	local mergedKeepCrests = {}
 	if type(Config.KeepList) == "table" and type(Config.KeepList.Crests) == "table" then
@@ -3010,7 +3096,7 @@ local function RunDataBridgeSnapshot()
 			}
 		end
 	elseif #snap.CurrentTeam4 > 0 then -- [SỬA] bộ điều phối Crest 3 giai đoạn: (0) Lấp trống -> (1) Xoay vòng 1->2->3->4 lên Mythic đúng vai trò -> (2) Gom 1,000 Token xả săn Secret
-		local crestPityNow = (Crests and type(Crests.PityOf) == "function" and tonumber(select(2, SafeFnCall(Crests.PityOf, data)))) or tonumber(data.crestPity) or 0 -- [THÊM MỚI]
+		local crestPityNow = (Crests and type(Crests.PityOf) == "function" and tonumber(SafeFnResult(Crests.PityOf, data))) or tonumber(data.crestPity) or 0 -- [SỬA]
 		local crestPityMax = (Crests and tonumber(Crests.Pity)) or 10000 -- [THÊM MỚI]
 		local nearSecretPity = (crestPityNow >= (crestPityMax - 12)) -- [THÊM MỚI] sát mốc nổ Secret Crest 10,000 -> ưu tiên dồn thẳng cho tướng DPS chủ lực!
 		local teamN = #snap.CurrentTeam4 -- [THÊM MỚI]
@@ -3108,7 +3194,9 @@ local function RunDataBridgeSnapshot()
 			end -- [THÊM MỚI]
 		end -- [THÊM MỚI]
 	end
+	end) -- [THÊM MỚI]
 
+	RunBridgeSection("Kitchen", function() -- [THÊM MỚI]
 	-- Quét Kitchen / Ramen (món đang ăn, món trong túi & món đủ nguyên liệu nấu)
 	if Ramen then
 		if type(Ramen.Meal) == "function" then
@@ -3141,7 +3229,10 @@ local function RunDataBridgeSnapshot()
 			end
 		end
 	end
+	end) -- [THÊM MỚI]
 
+	local ownedGearList = {} -- [SỬA] đưa ra ngoài phạm vi chung để Raid kiểm tra Secret Gear đã sở hữu
+	RunBridgeSection("GearAndBlacksmith", function() -- [THÊM MỚI]
 	-- Quét Gear, trang bị đang đeo trên đội hình chính, đồ cần khóa/nâng/Limit Break/Reforge
 	local wearerByGear = {}
 	local heroSlots = {}
@@ -3162,7 +3253,6 @@ local function RunDataBridgeSnapshot()
 	end
 
 	local keepGearMap = BuildPriorityLookup(type(Config.KeepList) == "table" and Config.KeepList.Gear or nil) -- [THÊM MỚI]
-	local ownedGearList = {}
 	local gearById = {}
 	local gearByType = {}
 	if type(data.gear) == "table" then
@@ -3170,7 +3260,7 @@ local function RunDataBridgeSnapshot()
 			if type(g) == "table" and g.t then
 				local gIdStr = tostring(gearId)
 				local gType = tostring(g.t)
-				local gDef = (Equip and type(Equip.Def) == "function") and select(2, SafeFnCall(Equip.Def, gType)) or nil
+				local gDef = (Equip and type(Equip.Def) == "function") and SafeFnResult(Equip.Def, gType) or nil -- [SỬA]
 				local gName = (type(gDef) == "table" and gDef.name) or gType
 				local rIdx = tonumber(g.r) or 1
 				local gearRarities = (Meta and type(Meta.GearRarities) == "table" and Meta.GearRarities)
@@ -3436,7 +3526,15 @@ local function RunDataBridgeSnapshot()
 	end -- [THÊM MỚI]
 	snap.AutoKeepConfigured = akMatches -- [SỬA] nếu khác với DesiredAutoKeep (kể cả acc cũ lỡ bị tick common="") thì tự đồng bộ sửa lại ngay!
 
-	local realGearBagCap = 350 + (snap.RawPassOwn.bag and ((Meta and tonumber(Meta.BagBonus)) or 250) or 0) -- [THÊM MỚI] sức chứa túi Gear thật trên Server (350 hoặc 600)
+	local realGearBagCap = 350 + (snap.RawPassOwn.bag and ((Meta and tonumber(Meta.BagBonus)) or 250) or 0) -- [THÊM MỚI] sức chứa túi Gear thật trên Server (350 hoặc 600 + CrownPerks)
+	if Meta and type(Meta.BagCap) == "function" then -- [THÊM MỚI] dùng trực tiếp Shared.Meta.BagCap(data) khi tắt tạm BypassPassHook (khớp Update 4 Screens.Menus.Gear:L0139)
+		BypassPassHook = true -- [THÊM MỚI]
+		local okGCap, srvGearCap = SafeFnCall(Meta.BagCap, data) -- [THÊM MỚI]
+		BypassPassHook = false -- [THÊM MỚI]
+		if okGCap and tonumber(srvGearCap) and tonumber(srvGearCap) >= 100 then -- [THÊM MỚI]
+			realGearBagCap = math.floor(tonumber(srvGearCap)) -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+	end -- [THÊM MỚI]
 	local bagNearlyFull = (#ownedGearList >= (realGearBagCap - 12)) -- [THÊM MỚI]
 	local eighthBestScore = (ownedGearList[8] and ownedGearList[8].Score) or 0 -- [THÊM MỚI] ngưỡng bảo vệ top 8 món mạnh nhất khi chưa đủ 4 tướng
 
@@ -3511,7 +3609,9 @@ local function RunDataBridgeSnapshot()
 		local takeNew = GradeTierScore(newGrade) > GradeTierScore(curG and curG.Grade or "")
 		snap.GearSmithPending = { Action = takeNew and "take" or "keep" }
 	end -- [SỬA] đã đồng bộ snap.AutoKeepConfigured động theo DesiredAutoKeep ở khối trên
+	end) -- [THÊM MỚI]
 
+	RunBridgeSection("ModesAndStory", function() -- [THÊM MỚI]
 	-- Quét World Boss, Tailed Beast Rush, Elemental Rush, Story 1..65 & Tavern Quest Board
 	if WorldBoss then
 		local okUp, isUp = SafeFnCall(WorldBoss.Up, now)
@@ -3525,7 +3625,7 @@ local function RunDataBridgeSnapshot()
 		snap.RushRestLeft = (okRl and tonumber(rl)) or 0
 	end
 
-	local elemKeysCount = (Pets and type(Pets.Eggs) == "function" and tonumber(select(2, SafeFnCall(Pets.Eggs, data, "ekey")))) or snap.ElemKeys -- [THÊM MỚI] đọc đúng kho Elemental Key qua Pets.Eggs(data, "ekey")
+	local elemKeysCount = (Pets and type(Pets.Eggs) == "function" and tonumber(SafeFnResult(Pets.Eggs, data, "ekey"))) or snap.ElemKeys -- [SỬA] đọc đúng kho Elemental Key qua Pets.Eggs(data, "ekey")
 	snap.ElemKeys = math.floor(tonumber(elemKeysCount) or 0) -- [THÊM MỚI]
 	local elemMinPower = math.max(350000, (ElemRush and tonumber(ElemRush.Rec)) or 350000) -- [SỬA] thống nhất 1 ngưỡng Power duy nhất giữa DataBridge và RunKaitunTick
 	if ElemRush and type(ElemRush.Bosses) == "table" and snap.Power >= elemMinPower then -- [SỬA]
@@ -3539,7 +3639,7 @@ local function RunDataBridgeSnapshot()
 					winsLeft = (okWl and tonumber(wl)) or 0
 				end
 				if winsLeft > 0 or snap.ElemKeys > 0 then -- [SỬA] tự kiểm tra đội đơn hệ; nếu chưa gán hoặc chưa đủ 4 tướng khắc hệ thì tự gom 4 tướng mạnh nhất hệ bDef.weak lưu vào ô phụ!
-					local curErTeam = (type(ElemRush.TeamOf) == "function" and select(2, SafeFnCall(ElemRush.TeamOf, data, bossKey))) or nil -- [THÊM MỚI]
+					local curErTeam = (type(ElemRush.TeamOf) == "function" and SafeFnResult(ElemRush.TeamOf, data, bossKey)) or nil -- [SỬA]
 					local okTk, tkRes = false, false -- [THÊM MỚI]
 					if type(ElemRush.TeamOk) == "function" and Elements then -- [THÊM MỚI]
 						okTk, tkRes = SafeFnCall(ElemRush.TeamOk, data, bossKey, Elements, curErTeam) -- [THÊM MỚI] truyền đủ 4 tham số chuẩn Client.ElemRushUI:653
@@ -3570,7 +3670,7 @@ local function RunDataBridgeSnapshot()
 							local pickedKeys = { pickedMonoObjs[1].Key, pickedMonoObjs[2].Key, pickedMonoObjs[3].Key, pickedMonoObjs[4].Key } -- [THÊM MỚI]
 							local activeSlot = tonumber(data.teamSlot) or 1 -- [THÊM MỚI]
 							local erSlot = (activeSlot == 4) and 3 or 4 -- [THÊM MỚI] không bao giờ ghi đè vào Slot đội hình chính đang dùng
-							local curBoundSlot = (type(ElemRush.SlotOf) == "function" and tonumber(select(2, SafeFnCall(ElemRush.SlotOf, data, bossKey)))) or 0 -- [THÊM MỚI]
+							local curBoundSlot = (type(ElemRush.SlotOf) == "function" and tonumber(SafeFnResult(ElemRush.SlotOf, data, bossKey))) or 0 -- [SỬA]
 							local sameTeam = (monoTeamValid and curBoundSlot == erSlot and type(curErTeam) == "table" and #curErTeam == 4) -- [THÊM MỚI]
 							if sameTeam then -- [THÊM MỚI]
 								for idx = 1, 4 do -- [THÊM MỚI]
@@ -3620,10 +3720,13 @@ local function RunDataBridgeSnapshot()
 			if diffOk then
 				local diffObj = (type(Story.Diffs) == "table") and Story.Diffs[diffId] or nil
 				local diffName = (type(diffObj) == "table" and tostring(diffObj.name)) or ("DIFF " .. diffId)
-				local progTbl = (type(Story.Prog) == "function" and select(2, SafeFnCall(Story.Prog, data, diffId)))
+				local progTbl = (type(Story.Prog) == "function" and SafeFnResult(Story.Prog, data, diffId))
 					or (type(diffObj) == "table" and type(diffObj.key) == "string" and type(data[diffObj.key]) == "table" and data[diffObj.key])
 					or (diffId == 1 and type(data.story) == "table" and data.story)
-					or {} -- [THÊM MỚI] đọc trực tiếp bảng sao Story.Prog(data, diffId) theo Client.StoryUI:140
+					or {} -- [SỬA] dùng SafeFnResult an toàn
+				if type(progTbl) ~= "table" then -- [THÊM MỚI] đảm bảo luôn là bảng trước khi lập chỉ mục progTbl[st]
+					progTbl = {} -- [THÊM MỚI]
+				end -- [THÊM MỚI]
 				for st = 1, maxStage do
 					local stars = tonumber(progTbl[st]) or 0 -- [SỬA]
 					if stars == 0 and type(Story.StarsFor) == "function" then -- [THÊM MỚI] fallback
@@ -3667,9 +3770,11 @@ local function RunDataBridgeSnapshot()
 		snap.NextStoryTarget = bestPush or bestEggFarm
 		snap.BestReplayStoryTarget = bestReplay -- [THÊM MỚI]
 	end
+	end) -- [THÊM MỚI]
 
 	-- [THÊM MỚI] Quét toàn bộ sự kiện Pixelmas Update 4 (Quests, Shop Daily/Lifetime, Quỹ dự phòng 3,475 Shards cho ngày mai & Frost Crystal)
 	local pxInfo = nil -- [THÊM MỚI]
+	RunBridgeSection("Pixelmas", function() -- [THÊM MỚI]
 	if Pixelmas and type(Pixelmas.Active) == "function" then -- [THÊM MỚI]
 		local okAct, isAct = SafeFnCall(Pixelmas.Active, now) -- [THÊM MỚI] truyền đúng tham số now xác minh từ V6B/V6C
 		if okAct and isAct == true then -- [THÊM MỚI]
@@ -3778,7 +3883,7 @@ local function RunDataBridgeSnapshot()
 			end -- [THÊM MỚI]
 
 			-- 3. Quay Frost Crystal khi đã mua xong full Shop (DAILY hôm nay + LIFETIME) và dư Shards trên quỹ dự phòng ngày mai!
-			local crystalPrice = (type(Pixelmas.CrystalPrice) == "function" and tonumber(select(2, SafeFnCall(Pixelmas.CrystalPrice)))) or 200 -- [THÊM MỚI]
+			local crystalPrice = (type(Pixelmas.CrystalPrice) == "function" and tonumber(SafeFnResult(Pixelmas.CrystalPrice))) or 200 -- [SỬA]
 			local crystalOpenBatch = nil -- [THÊM MỚI]
 			if (not nextShopBuy) and dailyRemCost <= 0 and (lifetimeRemCost <= 0 or isFinalDay) and crystalPrice > 0 then -- [THÊM MỚI]
 				local surplus = shards - tomorrowReserve -- [THÊM MỚI]
@@ -3808,9 +3913,10 @@ local function RunDataBridgeSnapshot()
 		end -- [THÊM MỚI]
 	end -- [THÊM MỚI]
 	snap.Pixelmas = pxInfo -- [THÊM MỚI]
+	end) -- [THÊM MỚI]
 
 	-- [SỬA] Tính toán kế hoạch Solo Raid chuẩn xác từ Shared.Raid + Dự đoán khắc hệ/đội hình + Cổng Power (KHÔNG khóa cứng theo phút!) + Chiến lược Krampus Blizzard
-	do -- [THÊM MỚI]
+	RunBridgeSection("Raid", function() -- [THÊM MỚI]
 		local VERIFIED_RAID_REC = { -- [SỬA] cập nhật chuẩn Rec. Power Krampus từ 3 ảnh thực tế & Raid.Rec('krampus', 1..3)
 			krampus = { [1] = 35000, [2] = 81000, [3] = 158000 }, -- [SỬA] Normal 35,000 / Nightmare 81,000 / Blizzard 158,000
 			raid_gun = { [1] = 30000, [2] = 69000, [3] = 135000 }, -- [THÊM MỚI] Arsenal Horror
@@ -3843,7 +3949,7 @@ local function RunDataBridgeSnapshot()
 		local krampusLive = false -- [THÊM MỚI]
 		if Raid and type(Raid.Bosses) == "table" and Raid.Bosses.krampus ~= nil then -- [SỬA] truyền chuẩn now cho Pixelmas.Active(now)
 			local krFlag = Raid.KrampusEnabled -- [THÊM MỚI]
-			local krOn = (type(krFlag) == "table" and ((type(krFlag.Get) == "function" and select(2, SafeFnCall(krFlag.Get, krFlag)) == true) or krFlag.Value == true)) or (krFlag == true) -- [THÊM MỚI]
+			local krOn = (type(krFlag) == "table" and ((type(krFlag.Get) == "function" and SafeFnResult(krFlag.Get, krFlag) == true) or krFlag.Value == true)) or (krFlag == true) -- [SỬA]
 			local pxActiveNow = (pxInfo ~= nil and pxInfo.Active == true) -- [SỬA] không gọi thiếu tham số now như bản cũ!
 			if krOn and pxActiveNow then -- [THÊM MỚI]
 				liveSet["krampus"] = true -- [THÊM MỚI]
@@ -4022,11 +4128,12 @@ local function RunDataBridgeSnapshot()
 			chosenPlan.DiffName = getDiffLabel(chosenPlan.BossKey, chosenPlan.DiffId) -- [SỬA] hiển thị chuẩn "Blizzard" cho Krampus bậc 3
 			snap.OptimalRaidPlan = chosenPlan -- [THÊM MỚI]
 		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	end) -- [SỬA]
 
+	RunBridgeSection("Tavern", function() -- [THÊM MỚI]
 	-- [SỬA] Quét Tavern Quest Board chuẩn V10 (chỉ hoạt động khi đã vào Guild; tự thu hoạch, ghép đội dự bị tối ưu FULL LOOT & dùng NEW BOARD: FREE)
 	if Tavern and (#snap.GuildId > 0 or type(data.tav) == "table") then -- [SỬA]
-		local tavNow = (type(Tavern.Now) == "function" and tonumber(select(2, SafeFnCall(Tavern.Now)))) or now -- [THÊM MỚI]
+		local tavNow = (type(Tavern.Now) == "function" and tonumber(SafeFnResult(Tavern.Now))) or now -- [SỬA]
 		local slotCap = snap.RawPassOwn.vip and (tonumber(Tavern.VipSlots) or 4) or (tonumber(Tavern.Slots) or 3) -- [SỬA] dùng quyền VIP thật của Server
 		local questCap = snap.RawPassOwn.vip and (tonumber(Tavern.VipQuest) or 4) or ((tonumber(Tavern.VipQuest) or 4) - 1) -- [THÊM MỚI]
 		local activeRunCount = 0 -- [SỬA]
@@ -4106,7 +4213,7 @@ local function RunDataBridgeSnapshot()
 										local leftNeed = tonumber(req.n) or 1 -- [THÊM MỚI]
 										for _, ch in ipairs(cands) do -- [THÊM MỚI]
 											if leftNeed <= 0 or #party >= needSize then break end -- [THÊM MỚI]
-											if not used[ch.Key] and select(2, SafeFnCall(Tavern.Fits, req, ch.Key)) == true then -- [THÊM MỚI]
+											if not used[ch.Key] and SafeFnResult(Tavern.Fits, req, ch.Key) == true then -- [SỬA]
 												table.insert(party, ch.Key) -- [THÊM MỚI]
 												used[ch.Key] = true -- [THÊM MỚI]
 												leftNeed = leftNeed - 1 -- [THÊM MỚI]
@@ -4163,11 +4270,13 @@ local function RunDataBridgeSnapshot()
 			end -- [THÊM MỚI]
 		end -- [THÊM MỚI]
 	end
+	end) -- [THÊM MỚI]
 
+	RunBridgeSection("TokenShopMailField", function() -- [THÊM MỚI]
 	-- [THÊM MỚI] Quét Guild Shop & Arena Shop (Shared.TokenShop): tự lên danh sách đổi Mythic Token, Guild Loot Bag, Pet Egg, 5 Large Scrolls, Crest Tokens...
 	if TokenShop and type(TokenShop.Coins) == "function" and type(TokenShop.Left) == "function" and type(TokenShop.Item) == "function" then -- [THÊM MỚI]
-		local curDay = tonumber(data.day) or (Meta and type(Meta.Day) == "function" and tonumber(select(2, SafeFnCall(Meta.Day, now)))) or math.floor(now / 86400) -- [THÊM MỚI]
-		local curWeek = (Guild and type(Guild.Week) == "function" and tonumber(select(2, SafeFnCall(Guild.Week, curDay)))) or 0 -- [THÊM MỚI]
+		local curDay = tonumber(data.day) or (Meta and type(Meta.Day) == "function" and tonumber(SafeFnResult(Meta.Day, now))) or math.floor(now / 86400) -- [SỬA]
+		local curWeek = (Guild and type(Guild.Week) == "function" and tonumber(SafeFnResult(Guild.Week, curDay))) or 0 -- [SỬA]
 		local shopPlans = { -- [THÊM MỚI]
 			{ Shop = "guild", RequireGuild = true, Order = { "mtoken", "bag", "egg", "scroll", "crest", "ekey", "ore" } }, -- [THÊM MỚI]
 			{ Shop = "arena", RequireGuild = false, Order = { "mtoken", "gems", "egg", "scroll", "crest" } }, -- [THÊM MỚI]
@@ -4278,6 +4387,7 @@ local function RunDataBridgeSnapshot()
 			snap.FocusTargetId = chosenFoe.id -- [THÊM MỚI]
 		end -- [THÊM MỚI]
 	end -- [THÊM MỚI]
+	end) -- [THÊM MỚI]
 
 	ScriptStorage.LiveSnapshot = snap
 	ScriptStorage.BaselineSnapshotDone = true
@@ -6319,16 +6429,22 @@ local function ProcessPixelmasEvent(snap, now) -- [THÊM MỚI]
 	end
 end
 
-local function RunFastProgressionPass(snap, now) -- [THÊM MỚI] chạy nhận thưởng, Pixelmas Event, Summon, đổi Tướng, đeo Pet/Charm, roll Crest & mặc Gear TRƯỚC bước nối 0s StoryResult/RaidResult để không bao giờ bị đói luồng ở tốc độ 50x!
-	SyncOptimalServerSettings(snap, now) -- [THÊM MỚI]
-	ProcessClaimsAndCodes(snap, now) -- [THÊM MỚI]
-	ProcessPixelmasEvent(snap, now) -- [THÊM MỚI]
-	ProcessSummons(snap, now) -- [THÊM MỚI]
-	ProcessHeroProgression(snap, now) -- [THÊM MỚI]
-	ProcessPets(snap, now) -- [THÊM MỚI]
-	ProcessCrests(snap, now) -- [THÊM MỚI]
-	ProcessGearAndBlacksmith(snap, now) -- [THÊM MỚI]
-end -- [THÊM MỚI]
+local function RunFastProgressionPass(snap, now) -- [SỬA] cách ly pcall từng phân hệ để 1 lỗi cục bộ không bao giờ làm kẹt các phân hệ khác hoặc luồng chiến đấu!
+	local function runStep(stepName, fn) -- [THÊM MỚI]
+		local okSt, errSt = pcall(fn) -- [THÊM MỚI]
+		if not okSt then -- [THÊM MỚI]
+			DebugLogEvery("tick." .. stepName, "WARN", "Progression [" .. stepName .. "] error: " .. tostring(errSt), 30) -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+	end -- [THÊM MỚI]
+	runStep("Settings", function() SyncOptimalServerSettings(snap, now) end) -- [SỬA]
+	runStep("Claims", function() ProcessClaimsAndCodes(snap, now) end) -- [SỬA]
+	runStep("Pixelmas", function() ProcessPixelmasEvent(snap, now) end) -- [SỬA]
+	runStep("Summons", function() ProcessSummons(snap, now) end) -- [SỬA]
+	runStep("Heroes", function() ProcessHeroProgression(snap, now) end) -- [SỬA]
+	runStep("Pets", function() ProcessPets(snap, now) end) -- [SỬA]
+	runStep("Crests", function() ProcessCrests(snap, now) end) -- [SỬA]
+	runStep("Gear", function() ProcessGearAndBlacksmith(snap, now) end) -- [SỬA]
+end -- [SỬA]
 
 local function RunKaitunTick()
 	local pd = ScriptStorage.PlayerData
