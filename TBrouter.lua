@@ -75,20 +75,36 @@ loadstring(game:HttpGet(%q))()
 	pcall(queueTeleport, bootstrap)
 end
 
+-- Chống autoexec + queue_on_teleport gọi chồng 2 bản song song trong cùng 1 lần tải game
+local nowRouterClock = os.clock() -- [THÊM MỚI]
+if Env.__LENNOX_ROUTER_FETCHING or (type(Env.__LENNOX_ROUTER_LAST_BOOT) == "number" and (nowRouterClock - Env.__LENNOX_ROUTER_LAST_BOOT) < 6) then -- [THÊM MỚI]
+	return -- [THÊM MỚI]
+end -- [THÊM MỚI]
+Env.__LENNOX_ROUTER_FETCHING = true -- [THÊM MỚI]
+Env.__LENNOX_ROUTER_LAST_BOOT = nowRouterClock -- [THÊM MỚI]
+
 -- Tải mã nguồn chính
 local okFetch, sourceCode = pcall(function()
 	return game:HttpGet(sourceUrl)
 end)
 
 if not okFetch or type(sourceCode) ~= "string" or #sourceCode < 32 then
+	Env.__LENNOX_ROUTER_FETCHING = false -- [THÊM MỚI] mở khóa nếu tải mạng thất bại để có thể chạy thử lại ngay
+	Env.__LENNOX_ROUTER_LAST_BOOT = nil -- [THÊM MỚI]
 	warn("[LENNOX ROUTER] Failed to fetch source from: " .. tostring(sourceUrl))
 	return
 end
 
 local compiledFn, compileErr = loadstring(sourceCode, "LENNOX_" .. tostring(productKey))
 if not compiledFn then
+	Env.__LENNOX_ROUTER_FETCHING = false -- [THÊM MỚI]
+	Env.__LENNOX_ROUTER_LAST_BOOT = nil -- [THÊM MỚI]
 	warn("[LENNOX ROUTER] Syntax error while loading source: " .. tostring(compileErr))
 	return
 end
 
-compiledFn()
+local okRun, runErr = pcall(compiledFn) -- [SỬA] bọc pcall để luôn giải phóng cờ __LENNOX_ROUTER_FETCHING an toàn
+Env.__LENNOX_ROUTER_FETCHING = false -- [THÊM MỚI]
+if not okRun then -- [THÊM MỚI]
+	warn("[LENNOX ROUTER] Runtime startup error: " .. tostring(runErr)) -- [THÊM MỚI]
+end -- [THÊM MỚI]
