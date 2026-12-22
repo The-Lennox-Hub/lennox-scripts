@@ -567,7 +567,17 @@ Config.Combat.MinPowerForBeastRush = 41500 -- [THÊM MỚI]
 Config.General.LoopIntervalSeconds = 0.35 -- [SỬA] cố định chu kỳ quét nhanh 0.35s
 Config.FpsCap = math.clamp(tonumber(Config.FpsCap) or tonumber(Config.General.FpsCap) or 30, 10, 240)
 Config.General.FpsCap = Config.FpsCap
-Config.Webhook.Interval = math.clamp(tonumber(Config.Webhook.Interval) or 300, 10, 86400) -- [SỬA] tính theo giây (10s..24h)
+do -- [THÊM MỚI] để trống hoặc <= 0 = tắt báo cáo định kỳ, vẫn báo đồ rơi khi có gắn webhook
+	local hasWhTable = type(RawUserConfig) == "table" and type(RawUserConfig.Webhook) == "table" -- [THÊM MỚI]
+	local rawWhInt = hasWhTable and RawUserConfig.Webhook.Interval or nil -- [THÊM MỚI]
+	local isEmptyWhInt = (rawWhInt == nil) or (type(rawWhInt) == "string" and rawWhInt:match("^%s*$") ~= nil) -- [THÊM MỚI]
+	local hasLegacyInt = type(RawUserConfig) == "table" and (tonumber(RawUserConfig.WebhookIntervalMinutes) ~= nil or (hasWhTable and tonumber(RawUserConfig.Webhook.IntervalMinutes) ~= nil)) -- [THÊM MỚI]
+	if (hasWhTable and isEmptyWhInt and not hasLegacyInt) or (tonumber(rawWhInt) ~= nil and tonumber(rawWhInt) <= 0) then -- [THÊM MỚI]
+		Config.Webhook.Interval = 0 -- [THÊM MỚI]
+	else -- [THÊM MỚI]
+		Config.Webhook.Interval = math.clamp(tonumber(Config.Webhook.Interval) or 300, 10, 86400) -- [SỬA] tính theo giây (10s..24h)
+	end -- [THÊM MỚI]
+end -- [THÊM MỚI]
 
 -- ============================================================================
 -- 3. HỆ THỐNG KEY LENNOX (4 LOẠI KEY + CHẾ ĐỘ FREE TEST)
@@ -873,8 +883,25 @@ local RARE_RARITIES = {
 -- ============================================================================
 -- 6. KHO DỮ LIỆU CHUNG (ScriptStorage — Luồng UI chỉ đọc bảng này)
 -- ============================================================================
+-- [THÊM MỚI] Bộ 11 icon pixel gốc xác minh từ game Anime Pixel Legends (UI V14)
+local ICON_SPRITES = {
+	gems = { AssetId = "rbxassetid://124610969362884", RectOffsetX = 0, RectOffsetY = 120, RectSizeX = 96, RectSizeY = 96 }, -- HUD Gems.BlueGems.i_gem
+	ore = { AssetId = "rbxassetid://101598483048265", RectOffsetX = 198, RectOffsetY = 33, RectSizeX = 32, RectSizeY = 32 }, -- HUD Blacksmith.h_ore / UIIcon("h_ore")
+	crests = { AssetId = "rbxassetid://102192636377134", RectOffsetX = 0, RectOffsetY = 0, RectSizeX = 0, RectSizeY = 0 }, -- Images.crest_token
+	mythic = { AssetId = "rbxassetid://77068256854683", RectOffsetX = 0, RectOffsetY = 0, RectSizeX = 0, RectSizeY = 0 }, -- Images.mythic_token
+	scrolls = { AssetId = "rbxassetid://115387356502135", RectOffsetX = 194, RectOffsetY = 0, RectSizeX = 96, RectSizeY = 96 }, -- Bag Item_scroll_l.Art
+	eggs = { AssetId = "rbxassetid://102529259639265", RectOffsetX = 0, RectOffsetY = 0, RectSizeX = 0, RectSizeY = 0 }, -- Images.pet_egg
+	power = { AssetId = "rbxassetid://124610969362884", RectOffsetX = 68, RectOffsetY = 51, RectSizeX = 16, RectSizeY = 16 }, -- HUD panel.TeamPower.i_power
+	level = { AssetId = "rbxassetid://124610969362884", RectOffsetX = 119, RectOffsetY = 51, RectSizeX = 16, RectSizeY = 16 }, -- HUD Quests.i_up
+	story = { AssetId = "rbxassetid://119876249773268", RectOffsetX = 97, RectOffsetY = 97, RectSizeX = 96, RectSizeY = 96 }, -- HUD Quests.i_story
+	wave = { AssetId = "rbxassetid://119876249773268", RectOffsetX = 194, RectOffsetY = 97, RectSizeX = 96, RectSizeY = 96 }, -- [SỬA] UIIcon("h_infinite") = (194, 97) trên atlas 96x96 (stride 97)
+	bag = { AssetId = "rbxassetid://129369162524053", RectOffsetX = 0, RectOffsetY = 0, RectSizeX = 0, RectSizeY = 0 }, -- [THÊM MỚI] HUD Menu.Tab_bag.ic_bag xác minh từ log ScanIcons
+}
+
 local ScriptStorage = {
 	Running = true,
+	IconSprites = ICON_SPRITES, -- [THÊM MỚI] bảng Lua thuần 11 icon gốc cho UI V14
+	InventorySummary = { Heroes = {}, Pets = {}, Gear = {} }, -- [THÊM MỚI] bảng Lua thuần dùng chung cho BAG (UI V14) & Inventory (Webhook)
 	AdapterBound = false,
 	MappedRemoteCount = 0,
 	TotalRemoteTarget = 0,
@@ -890,6 +917,9 @@ local ScriptStorage = {
 		StartGems = nil,
 		Ore = 0,
 		CrestTokens = 0,
+		MythicTokens = 0, -- [THÊM MỚI] đồng bộ từ DataBridge cho UI V14
+		Scrolls = { l = 0, m = 0, s = 0 }, -- [THÊM MỚI] đồng bộ từ DataBridge cho UI V14
+		BestStoryText = "1-1", -- [THÊM MỚI] màn Story cao nhất đã qua (Ch-St) cho UI V14
 		InGamePlaytime = 0,
 		ActiveFood = "None",
 		WaveBanner = "Wave 1", -- [THÊM MỚI] sóng hiện tại hoặc chế độ đang đánh trên RollBrawl.HUD
@@ -921,6 +951,11 @@ local ScriptStorage = {
 	BaselineSnapshotDone = false,
 	Stats = {
 		SummonsDone = 0,
+		Wins = 0, -- [THÊM MỚI] đếm số trận thắng trong phiên cho footer UI V14
+		Losses = 0, -- [THÊM MỚI] đếm số trận thua trong phiên cho footer UI V14
+		LastWinClock = -9999, -- [THÊM MỚI] chống đếm trùng bảng kết quả thắng
+		LastLossClock = -9999, -- [THÊM MỚI] chống đếm trùng thua giữa Revive và Result
+		ActiveTaskLabel = nil, -- [THÊM MỚI] giữ nhãn TASK 1 dòng gọn khi đang trong trận
 		EggsHatched = 0,
 		SecretBossFights = 0,
 		SecretBossActive = false, -- [THÊM MỚI] cờ đánh dấu đang trong trận Secret Boss Golden Sky Emperor
@@ -975,6 +1010,11 @@ local ScriptStorage = {
 		ArenaSeasonOpened = false, -- [THÊM MỚI] cờ gọi ArenaSeason('open') 1 lần/phiên để nhận rương hạng mùa nếu có
 	},
 }
+
+local function FormatStoryStage(stageNum) -- [THÊM MỚI] đổi chỉ số màn (1..65) sang dạng Ch-St (VD 45 -> 9-5)
+	local s = math.max(1, math.floor(tonumber(stageNum) or 1)) -- [THÊM MỚI]
+	return string.format("%d-%d", math.floor((s - 1) / 5) + 1, ((s - 1) % 5) + 1) -- [THÊM MỚI]
+end -- [THÊM MỚI]
 
 local function SetTask(mainText, controllerName, subText)
 	if mainText and ScriptStorage.CurrentTask ~= mainText then
@@ -1775,6 +1815,8 @@ local function RunDataBridgeSnapshot()
 	end
 	pd.Ore = snap.Ore
 	pd.CrestTokens = snap.CrestTokens
+	pd.MythicTokens = snap.MythicTokens -- [THÊM MỚI]
+	pd.Scrolls = { l = snap.Scrolls.l, m = snap.Scrolls.m, s = snap.Scrolls.s } -- [THÊM MỚI]
 	pd.CurrentWave = snap.Wave
 	pd.BestWave = snap.BestWave
 	pd.TutorialStep = snap.Tut
@@ -3130,9 +3172,10 @@ local function RunDataBridgeSnapshot()
 			local hObj = heroByKey[tk] -- [THÊM MỚI]
 			local hClass = (hObj and hObj.Class) or "fighter" -- [THÊM MỚI]
 			local curR, curName, _, curCid = getCrestInfo(resolveCurrentCrestRaw(tk), hClass) -- [THÊM MỚI]
-			if curR >= 5 and curName ~= "" then -- [THÊM MỚI] báo Webhook khi tướng sở hữu Crest bậc Secret
-				RegisterRareFingerprint("crest:" .. tostring(tk) .. ":" .. tostring(curName), "Crest", curName, curR >= 6 and "Divine" or "Secret") -- [THÊM MỚI]
-			end -- [THÊM MỚI]
+			-- [SỬA] Bỏ thông báo Webhook nổ Crest hiếm theo yêu cầu (giữ nguyên số Crest Tokens)
+			-- if curR >= 5 and curName ~= "" then
+			-- 	RegisterRareFingerprint("crest:" .. tostring(tk) .. ":" .. tostring(curName), "Crest", curName, curR >= 6 and "Divine" or "Secret")
+			-- end
 			local hasRoleMythic = (curR >= 5) or (curR == 4 and isRoleMatchedMythicCrest(curCid, curName, hClass)) or (keepCrestMap[string.lower(curName)] ~= nil) -- [THÊM MỚI]
 			if curR <= 0 and not emptySlot then -- [THÊM MỚI]
 				emptySlot = { SlotIdx = idx, HeroKey = tk, Name = (hObj and hObj.Name) or tk, CurR = 0 } -- [THÊM MỚI]
@@ -3733,6 +3776,8 @@ local function RunDataBridgeSnapshot()
 		local bestPush = nil
 		local bestEggFarm = nil
 		local bestReplay = nil -- [THÊM MỚI]
+		local bestClearedScore = -1 -- [THÊM MỚI] theo dõi màn Story cao nhất đã qua cho ô STORY
+		local bestClearedStage = 0 -- [THÊM MỚI]
 		for diffId = 1, 4 do
 			local diffOk = (diffId == 1)
 			if diffId > 1 and type(Story.DiffUnlocked) == "function" then
@@ -3755,6 +3800,13 @@ local function RunDataBridgeSnapshot()
 						local okSf, sf = SafeFnCall(Story.StarsFor, data, st, diffId) -- [THÊM MỚI]
 						if okSf and tonumber(sf) then -- [THÊM MỚI]
 							stars = tonumber(sf) -- [THÊM MỚI]
+						end -- [THÊM MỚI]
+					end -- [THÊM MỚI]
+					if stars > 0 then -- [THÊM MỚI] cập nhật màn Story cao nhất đã qua
+						local clrScore = (diffId * 1000) + st -- [THÊM MỚI]
+						if clrScore > bestClearedScore then -- [THÊM MỚI]
+							bestClearedScore = clrScore -- [THÊM MỚI]
+							bestClearedStage = st -- [THÊM MỚI]
 						end -- [THÊM MỚI]
 					end -- [THÊM MỚI]
 					local un = (st == 1) or ((tonumber(progTbl[st - 1]) or 0) > 0) -- [THÊM MỚI] màn st mở khi màn st-1 cùng độ khó đã qua
@@ -3791,6 +3843,9 @@ local function RunDataBridgeSnapshot()
 		end
 		snap.NextStoryTarget = bestPush or bestEggFarm
 		snap.BestReplayStoryTarget = bestReplay -- [THÊM MỚI]
+		if bestClearedStage > 0 then -- [THÊM MỚI]
+			pd.BestStoryText = FormatStoryStage(bestClearedStage) -- [THÊM MỚI]
+		end -- [THÊM MỚI]
 	end
 	end) -- [THÊM MỚI]
 
@@ -4474,6 +4529,64 @@ local function RunDataBridgeSnapshot()
 	end -- [THÊM MỚI]
 	end) -- [THÊM MỚI]
 
+	RunBridgeSection("InventorySummary", function() -- [THÊM MỚI] tổng hợp Inventory hiếm (DIV/SEC/LIM) dạng bảng Lua thuần cho UI V14 & Webhook
+		local RAR_ORDER = { DIV = 1, SEC = 2, LIM = 3 } -- [THÊM MỚI]
+		local function toRareTag(rar, isLim) -- [THÊM MỚI]
+			if isLim then return "LIM" end -- [THÊM MỚI]
+			local up = string.upper(tostring(rar or "")) -- [THÊM MỚI]
+			if up == "DIVINE" or up == "DIV" then return "DIV" end -- [THÊM MỚI]
+			if up == "SECRET" or up == "SEC" then return "SEC" end -- [THÊM MỚI]
+			if up == "LIMITED" or up == "LIM" then return "LIM" end -- [THÊM MỚI]
+			return nil -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+		local function pushGrouped(bucketMap, tag, name, qty) -- [THÊM MỚI]
+			if not tag or type(name) ~= "string" or #name == 0 then return end -- [THÊM MỚI]
+			local k = tag .. "\0" .. name -- [THÊM MỚI]
+			local cur = bucketMap[k] -- [THÊM MỚI]
+			if cur then -- [THÊM MỚI]
+				cur.Count = cur.Count + qty -- [THÊM MỚI]
+			else -- [THÊM MỚI]
+				bucketMap[k] = { Rarity = tag, Name = name, Count = qty } -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+		local function finalizeGroup(bucketMap) -- [THÊM MỚI]
+			local out = {} -- [THÊM MỚI]
+			for _, v in pairs(bucketMap) do -- [THÊM MỚI]
+				table.insert(out, v) -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+			table.sort(out, function(a, b) -- [THÊM MỚI]
+				local oa, ob = RAR_ORDER[a.Rarity] or 9, RAR_ORDER[b.Rarity] or 9 -- [THÊM MỚI]
+				if oa ~= ob then return oa < ob end -- [THÊM MỚI]
+				return a.Name < b.Name -- [THÊM MỚI]
+			end) -- [THÊM MỚI]
+			return out -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+		local heroMap, petMap, gearMap = {}, {}, {} -- [THÊM MỚI]
+		-- Chỉ đếm thẻ Hero giao dịch được trong túi (BagHeroItems), bỏ tướng đã mở khóa & Bag Cards
+		for _, bh in ipairs(ScriptStorage.BagHeroItems or {}) do -- [THÊM MỚI]
+			local cnt = math.max(1, math.floor(tonumber(bh.Count) or 1)) -- [THÊM MỚI]
+			pushGrouped(heroMap, toRareTag(bh.Rarity, bh.IsLimited == true), tostring(bh.Name or bh.StackKey or ""), cnt) -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+		for _, p in ipairs(ScriptStorage.OwnedPets or {}) do -- [THÊM MỚI]
+			local pTag = toRareTag(p.Rarity, p.IsLimited == true) -- [THÊM MỚI]
+			if pTag then -- [THÊM MỚI]
+				local pLabel = p.Shiny and (tostring(p.Name) .. " (Shiny)") or tostring(p.Name) -- [THÊM MỚI]
+				pushGrouped(petMap, pTag, pLabel, 1) -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+		for _, g in ipairs(ScriptStorage.OwnedGear or {}) do -- [THÊM MỚI]
+			local gTag = toRareTag(g.Rarity, g.RarityIdx == 6) -- [THÊM MỚI]
+			if gTag then -- [THÊM MỚI]
+				pushGrouped(gearMap, gTag, tostring(g.Name), 1) -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+		ScriptStorage.InventorySummary = { -- [THÊM MỚI]
+			Heroes = finalizeGroup(heroMap), -- [THÊM MỚI]
+			Pets = finalizeGroup(petMap), -- [THÊM MỚI]
+			Gear = finalizeGroup(gearMap), -- [THÊM MỚI]
+		} -- [THÊM MỚI]
+	end) -- [THÊM MỚI]
+
 	ScriptStorage.LiveSnapshot = snap
 	ScriptStorage.BaselineSnapshotDone = true
 	return true
@@ -4797,6 +4910,13 @@ local function HandleTutorialAndUrgentModals()
 			return true -- [THÊM MỚI]
 		end -- [THÊM MỚI]
 
+		do -- [THÊM MỚI] tăng Losses khi Revive (chống đếm trùng 2s với bảng Result)
+			local nowLoss = os.clock() -- [THÊM MỚI]
+			if (nowLoss - (ScriptStorage.Stats.LastLossClock or -9999)) >= 2.0 then -- [THÊM MỚI]
+				ScriptStorage.Stats.LastLossClock = nowLoss -- [THÊM MỚI]
+				ScriptStorage.Stats.Losses = (ScriptStorage.Stats.Losses or 0) + 1 -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+		end -- [THÊM MỚI]
 		local fellInst = pd.ActiveInstance -- [THÊM MỚI] phân loại đúng chế độ vừa thua để đặt Cổng Power chính xác (KHÔNG khóa cứng theo phút!)
 		local bossHpLeft = (snap and type(snap.BossHpRatio) == "number" and snap.BossHpRatio) or ScriptStorage.Stats.LastActiveBossHpRatio -- [THÊM MỚI]
 		local curSig = (snap and snap.TeamSig) or ScriptStorage.Stats.CurrentTeamSig -- [THÊM MỚI]
@@ -4930,7 +5050,12 @@ local function HandleTutorialAndUrgentModals()
 		if winName == "GuildBossResult" then -- [THÊM MỚI] vừa xong 1 lượt Guild Boss -> quét lại view ngay để đánh nốt lượt còn lại trong ngày
 			ScriptStorage.Stats.LastGuildTavernCheck = 0 -- [THÊM MỚI]
 		end -- [THÊM MỚI]
-		if not isDefeat then -- [THÊM MỚI] xóa Cổng Power ngay khi đánh thắng thực tế
+		if not isDefeat then -- [THÊM MỚI] xóa Cổng Power & tăng Wins ngay khi đánh thắng thực tế
+			local nowWin = os.clock() -- [THÊM MỚI]
+			if (nowWin - (ScriptStorage.Stats.LastWinClock or -9999)) >= 0.8 then -- [THÊM MỚI]
+				ScriptStorage.Stats.LastWinClock = nowWin -- [THÊM MỚI]
+				ScriptStorage.Stats.Wins = (ScriptStorage.Stats.Wins or 0) + 1 -- [THÊM MỚI]
+			end -- [THÊM MỚI]
 			if winName == "RaidResult" and ScriptStorage.Stats.ActiveRaidBossKey and ScriptStorage.Stats.ActiveRaidDiffId then -- [THÊM MỚI]
 				local clearedKey = tostring(ScriptStorage.Stats.ActiveRaidBossKey) .. ":" .. tostring(ScriptStorage.Stats.ActiveRaidDiffId) -- [THÊM MỚI]
 				ScriptStorage.Stats.ClearedRaidTiers[clearedKey] = true -- [THÊM MỚI]
@@ -4942,7 +5067,13 @@ local function HandleTutorialAndUrgentModals()
 			elseif winName == "RushResult" then -- [THÊM MỚI]
 				ClearTargetPowerGate("rush:bijuu") -- [THÊM MỚI]
 			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		else -- [THÊM MỚI] tăng Losses (chống đếm trùng 2s với Revive)
+			local nowLoss = os.clock() -- [THÊM MỚI]
+			if (nowLoss - (ScriptStorage.Stats.LastLossClock or -9999)) >= 2.0 then -- [THÊM MỚI]
+				ScriptStorage.Stats.LastLossClock = nowLoss -- [THÊM MỚI]
+				ScriptStorage.Stats.Losses = (ScriptStorage.Stats.Losses or 0) + 1 -- [THÊM MỚI]
+			end -- [THÊM MỚI]
+		end -- [SỬA]
 		local rushGated = IsTargetPowerGated("rush:bijuu", pd.Power, curSig) -- [THÊM MỚI]
 		local hasUrgentEvent = snap and ( -- [SỬA] dùng Cổng Power độc lập cho từng mục tiêu thay vì khóa cứng 5 phút; chỉ rẽ ra khi đã XONG ván hiện tại (không bao giờ cắt ngang trận!)
 			(Config.Combat.PrioritizeWorldBoss and snap.WorldBossUp and not ScriptStorage.Stats.WorldBossDead)
@@ -4964,7 +5095,8 @@ local function HandleTutorialAndUrgentModals()
 				local fb = snap.BestReplayStoryTarget -- [THÊM MỚI]
 				if fb and (modeNow ~= "Raid" or not raidEligible) and (not urgentKrampusNow) then -- [SỬA]
 					ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(fb.Stage) .. ":" .. tostring(fb.DiffId) -- [THÊM MỚI]
-					SetTask(string.format("Story Defeated -> Instant Fallback Farm Stage %d [%s] (0s wait)", fb.Stage, fb.DiffName), "StoryController", "PowerGate set on failed stage") -- [SỬA]
+					ScriptStorage.Stats.ActiveTaskLabel = string.format("Story • %s [%s]", FormatStoryStage(fb.Stage), fb.DiffName) -- [THÊM MỚI]
+					SetTask(ScriptStorage.Stats.ActiveTaskLabel, "StoryController", "PowerGate set on failed stage") -- [SỬA]
 					local okFb, resFb = InvokeGameAction("StoryAction", "start", fb.Stage, fb.DiffId) -- [THÊM MỚI]
 					if okFb and type(resFb) == "table" and resFb.ok == true then -- [THÊM MỚI]
 						pcall(function() win.Visible = false end) -- [THÊM MỚI]
@@ -4987,7 +5119,8 @@ local function HandleTutorialAndUrgentModals()
 							ScriptStorage.Stats.HybridPhaseRuns = 0 -- [THÊM MỚI]
 						end -- [THÊM MỚI]
 						ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(stNext.Stage) .. ":" .. tostring(stNext.DiffId) -- [THÊM MỚI]
-						SetTask(string.format("Story Cleared -> Instant %s Stage %d [%s] (0s wait)", stNext.IsReplay and "Replay Farm" or "Next", stNext.Stage, stNext.DiffName), "StoryController", "0s Story transition") -- [THÊM MỚI]
+						ScriptStorage.Stats.ActiveTaskLabel = string.format("Story • %s [%s]", FormatStoryStage(stNext.Stage), stNext.DiffName) -- [THÊM MỚI]
+						SetTask(ScriptStorage.Stats.ActiveTaskLabel, "StoryController", "0s Story transition") -- [SỬA]
 						local okSt, resSt = InvokeGameAction("StoryAction", "start", stNext.Stage, stNext.DiffId) -- [THÊM MỚI]
 						if okSt and type(resSt) == "table" and resSt.ok == true then -- [THÊM MỚI]
 							pcall(function() win.Visible = false end) -- [THÊM MỚI]
@@ -5010,7 +5143,8 @@ local function HandleTutorialAndUrgentModals()
 				ScriptStorage.Stats.HybridPhaseRuns = (ScriptStorage.Stats.HybridPhaseRuns or 0) + 1 -- [THÊM MỚI]
 				ScriptStorage.Stats.ActiveRaidBossKey = rp.BossKey -- [THÊM MỚI]
 				ScriptStorage.Stats.ActiveRaidDiffId = rp.DiffId -- [THÊM MỚI]
-				SetTask(string.format("Raid Cleared -> Instant Re-entry: %s [%s] (0s wait)", rp.BossName, rp.DiffName), "RaidController", "0s Raid transition") -- [THÊM MỚI]
+				ScriptStorage.Stats.ActiveTaskLabel = string.format("%s • %s [%s]", (rp.BossKey == "krampus") and "Pixelmas Raid" or "Raid Boss", rp.BossName, rp.DiffName) -- [THÊM MỚI]
+				SetTask(ScriptStorage.Stats.ActiveTaskLabel, "RaidController", "0s Raid transition") -- [SỬA]
 				InvokeGameAction("RaidAction", "back") -- [THÊM MỚI]
 				if startSoloRaidQuick(rp.BossKey, rp.DiffId) then -- [SỬA]
 					pcall(function() win.Visible = false end) -- [THÊM MỚI]
@@ -5306,140 +5440,209 @@ end
 -- ============================================================================
 local LastWebhookSentClock = 0
 
-local function SummarizeRosterList(items, limit, formatter)
-	if #items == 0 then
-		return "None detected yet"
-	end
-	local out = {}
-	for i = 1, math.min(limit, #items) do
-		table.insert(out, formatter(items[i]))
-	end
-	if #items > limit then
-		table.insert(out, string.format("... (+%d more)", #items - limit))
-	end
-	return table.concat(out, "\n")
-end
+local WEBHOOK_AVATAR_URL = "https://placehold.co/150x150/0e2e1c/6ee262/png?text=AVATAR" -- [THÊM MỚI] placeholder vì Discord không đọc rbxthumb://
+local WEBHOOK_FOOTER_ICON = "https://placehold.co/32x32/0a0d14/6ee262/png?text=L" -- [THÊM MỚI] placeholder vì Discord không đọc rbxassetid://
 
-local function SendDiscordWebhook(reasonTitle, highlightColor, extraDropRecord)
-	if type(Config.Webhook) ~= "table" or not Config.Webhook.Enabled then -- [SỬA] đọc từ bảng Config.Webhook
+local function IsValidDiscordWebhook(url) -- [THÊM MỚI] kiểm tra 4 domain Discord Webhook hợp lệ
+	if type(url) ~= "string" or #url == 0 then
 		return false
 	end
-	local url = tostring(Config.Webhook.URL or "") -- [SỬA]
-	if not string.match(url, "^https://discord%.com/api/webhooks/")
-		and not string.match(url, "^https://discordapp%.com/api/webhooks/")
-		and not string.match(url, "^https://ptb%.discord%.com/api/webhooks/")
-		and not string.match(url, "^https://canary%.discord%.com/api/webhooks/") then -- [SỬA] hỗ trợ thêm link Discord PTB & Canary
-		return false
+	return string.match(url, "^https://discord%.com/api/webhooks/") ~= nil
+		or string.match(url, "^https://discordapp%.com/api/webhooks/") ~= nil
+		or string.match(url, "^https://ptb%.discord%.com/api/webhooks/") ~= nil
+		or string.match(url, "^https://canary%.discord%.com/api/webhooks/") ~= nil
+end -- [THÊM MỚI]
+
+local function GetSharedWebhookUrl() -- [THÊM MỚI] lấy 1 URL webhook dùng chung cho cả Status & Item Drop
+	if type(Config.Webhook) ~= "table" or not Config.Webhook.Enabled then
+		return nil
 	end
+	local url = string.gsub(tostring(Config.Webhook.URL or ""), "^%s*(.-)%s*$", "%1")
+	if not IsValidDiscordWebhook(url) then
+		return nil
+	end
+	return url
+end -- [THÊM MỚI]
 
-	local pd = ScriptStorage.PlayerData
-	local sessSec = TimeTracker:GetSessionSeconds()
-	local totalSec = TimeTracker:GetTotalAccountSeconds(pd.InGamePlaytime)
-	local gemDelta = pd.Gems - (pd.StartGems or pd.Gems)
-	local gemPerHour = (sessSec > 30) and math.floor((gemDelta / sessSec) * 3600) or 0
-
-	local accDisplay = "||" .. tostring(LocalPlayer.Name) .. "||" -- [SỬA] mặc định luôn che tên tài khoản bằng thẻ Spoiler
-
-	local teamSummary = SummarizeRosterList(
-		#ScriptStorage.EquippedTeam > 0 and ScriptStorage.EquippedTeam or ScriptStorage.OwnedHeroes,
-		4,
-		function(h)
-			return string.format("• [%s] **%s** (Lv.%d)", tostring(h.Rarity or "Active"), tostring(h.Name), tonumber(h.Level) or 1)
+local function BuildInventoryField() -- [THÊM MỚI] helper dùng chung cho cả 2 webhook (đọc ScriptStorage.InventorySummary, bỏ nhóm trống)
+	local inv = ScriptStorage.InventorySummary
+	if type(inv) ~= "table" then
+		return nil
+	end
+	local groups = {
+		{ Key = "Heroes", Header = "⚔️ **HEROES (%s)**" },
+		{ Key = "Pets", Header = "🐾 **PETS (%s)**" },
+		{ Key = "Gear", Header = "🛡️ **GEAR (%s)**" },
+	}
+	local rarTags = { "DIV", "SEC", "LIM" }
+	local linesOut = {}
+	for _, spec in ipairs(groups) do
+		local entries = inv[spec.Key]
+		if type(entries) == "table" and #entries > 0 then
+			local total = 0
+			local buckets = { DIV = {}, SEC = {}, LIM = {} }
+			for _, it in ipairs(entries) do
+				if type(it) == "table" and it.Name then
+					local cnt = math.max(1, math.floor(tonumber(it.Count) or 1))
+					total = total + cnt
+					local tag = string.upper(tostring(it.Rarity or "SEC"))
+					if not buckets[tag] then
+						tag = "SEC"
+					end
+					local label = (cnt > 1) and string.format("%s x%d", tostring(it.Name), cnt) or tostring(it.Name)
+					table.insert(buckets[tag], label)
+				end
+			end
+			if total > 0 then
+				table.insert(linesOut, string.format(spec.Header, FormatNumber(total)))
+				for _, tag in ipairs(rarTags) do
+					if #buckets[tag] > 0 then
+						table.insert(linesOut, string.format("[%s] %s", tag, table.concat(buckets[tag], ", ")))
+					end
+				end
+			end
 		end
-	)
-
-	local petSummary = (#ScriptStorage.OwnedPets > 0)
-		and SummarizeRosterList(ScriptStorage.OwnedPets, 4, function(p)
-			return string.format("• [%s] **%s**%s", p.Rarity, p.Name, p.Equipped and " (Equipped)" or "")
-		end)
-		or ("Active Pet: `" .. tostring(ScriptStorage.EquippedPet) .. "`")
-
-	local gearSummary = SummarizeRosterList(ScriptStorage.OwnedGear, 5, function(g)
-		return string.format("• [%s] **%s** +%d", g.Rarity, g.Name, tonumber(g.UpgradeLevel) or 0)
-	end)
-
-	local fields = {
-		{
-			name = "Account & Runtime",
-			value = string.format(
-				"**Player:** %s\n**Level:** `%d` | **Power:** `%s`\n**Session:** `%s`\n**Total Time:** `%s`\n**Key Tier:** `%s`",
-				accDisplay,
-				pd.Level,
-				FormatNumber(pd.Power),
-				FormatClock(sessSec),
-				FormatClock(totalSec),
-				KeyState.TierLabel
-			),
-			inline = true,
-		},
-		{
-			name = "Currencies & Wave",
-			value = string.format(
-				"**Gems:** `%s` (`%+d` | `%s/hr`)\n**Ore:** `%s` | **Crests:** `%s`\n**Stage/Wave:** `%s`\n**Food Buff:** `%s`",
-				FormatNumber(pd.Gems),
-				gemDelta,
-				FormatNumber(gemPerHour),
-				FormatNumber(pd.Ore),
-				FormatNumber(pd.CrestTokens),
-				tostring(pd.WaveBanner),
-				tostring(pd.ActiveFood)
-			),
-			inline = true,
-		},
-		{
-			name = "Current Task",
-			value = string.format("**[%s]** %s\n*%s*", ScriptStorage.ControllerName, ScriptStorage.CurrentTask, ScriptStorage.SubTask),
-			inline = false,
-		},
-		{ name = "Equipped 4-Hero Squad", value = teamSummary, inline = true },
-		{ name = "Pets", value = petSummary, inline = true },
-		{ name = "Top Accessories / Gear", value = gearSummary, inline = false },
-	}
-
-	if extraDropRecord then
-		table.insert(fields, 1, {
-			name = "RARE DROP ALERT",
-			value = string.format(
-				"Obtained **%s** `%s` (%s) at `%s`!",
-				extraDropRecord.Rarity,
-				extraDropRecord.Name,
-				extraDropRecord.Category,
-				extraDropRecord.Timestamp
-			),
-			inline = false,
-		})
 	end
+	if #linesOut == 0 then
+		return nil
+	end
+	local val = table.concat(linesOut, "\n")
+	if #val > 1020 then
+		val = string.sub(val, 1, 1017) .. "..."
+	end
+	return { name = "🎒 Inventory", value = val, inline = false }
+end -- [THÊM MỚI]
 
-	local body = { -- [SỬA] bỏ WebhookPingUserId, hiển thị chu kỳ Interval theo giây
-		username = "LENNOX Hub • Anime Pixel Legends",
-		content = "", -- [SỬA]
-		embeds = {
-			{
-				title = reasonTitle or "LENNOX KAITUN — Account Progress Report",
-				color = highlightColor or 0x6EE262,
-				fields = fields,
-				footer = {
-					text = string.format("Lennox Hub • Auto Interval: %ds • %s", tonumber(Config.Webhook.Interval) or 300, os.date("%Y-%m-%d %H:%M:%S")), -- [SỬA]
-				},
-			},
-		},
+local function SendItemDropWebhook(dropRecord) -- [SỬA] webhook riêng báo nổ đồ hiếm (không phụ thuộc Interval, dùng chung URL)
+	if type(dropRecord) ~= "table" then
+		return false
+	end
+	local url = GetSharedWebhookUrl()
+	if not url then
+		return false
+	end
+	local catRaw = string.upper(tostring(dropRecord.Category or "ITEM"))
+	local typeUpper = (catRaw == "BAGHERO" and "HERO") or catRaw
+	local rarUpper = string.upper(tostring(dropRecord.Rarity or "SECRET"))
+	local itemName = tostring(dropRecord.Name or "Unknown")
+	local desc = string.format(
+		"👤 **Account:** ||%s||\n✨ **%s : %s • %s**",
+		tostring(LocalPlayer.Name),
+		typeUpper,
+		rarUpper,
+		itemName
+	)
+	local invField = BuildInventoryField()
+	local embed = {
+		color = 16753920,
+		title = "📦 ITEM DROP",
+		description = desc,
+		thumbnail = { url = WEBHOOK_AVATAR_URL },
+		footer = { text = "LENNOX HUB • THE BROS", icon_url = WEBHOOK_FOOTER_ICON },
+		timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
 	}
-
+	if invField then
+		embed.fields = { invField }
+	end
+	local body = {
+		username = "LENNOX Hub • Anime Pixel Legends",
+		embeds = { embed },
+	}
 	local res, err = HttpRequest({
 		Url = url,
 		Method = "POST",
 		Headers = { ["Content-Type"] = "application/json" },
 		Body = HttpService:JSONEncode(body),
 	})
-
 	if res and (tonumber(res.StatusCode) == 200 or tonumber(res.StatusCode) == 204) then
-		LastWebhookSentClock = os.clock()
-		DebugLog("WEBHOOK", "Auto webhook delivered (" .. tostring(reasonTitle) .. ")")
+		DebugLog("WEBHOOK", string.format("Item drop webhook delivered (%s : %s • %s)", typeUpper, rarUpper, itemName))
 		return true
 	end
-	DebugLogEvery("wh.err", "WARN", "Webhook delivery failed: " .. tostring(err or (res and res.StatusCode) or "unknown"), 120)
+	DebugLogEvery("wh.drop.err", "WARN", "Item drop webhook failed: " .. tostring(err or (res and res.StatusCode) or "unknown"), 120)
 	return false
-end
+end -- [SỬA]
+
+local function SendStatusWebhook() -- [SỬA] webhook báo cáo định kỳ (đã bỏ dòng item drop, dùng chung URL, giữ Crest Tokens)
+	local url = GetSharedWebhookUrl()
+	if not url then
+		return false
+	end
+	local pd = ScriptStorage.PlayerData
+	local sessSec = TimeTracker:GetSessionSeconds()
+	local gemDelta = pd.Gems - (pd.StartGems or pd.Gems)
+	local gemPerHour = (sessSec > 30) and math.floor((gemDelta / sessSec) * 3600) or 0
+	local modeRaw = tostring(pd.ActiveInstance or "Infinite")
+	local modeDisplay = (modeRaw == "WorldOrGuildBoss" and "WGBoss")
+		or (modeRaw == "PvP" and "Arena")
+		or modeRaw
+	local desc = string.format(
+		"👤 ||%s|| | ⭐ **Lv.%s** | ⚡ **%s Pow**",
+		tostring(LocalPlayer.Name),
+		FormatNumber(pd.Level),
+		FormatNumber(pd.Power)
+	)
+	local fields = {
+		{
+			name = "📊 Status",
+			value = string.format(
+				"💎 Gems: **%s** (`%s/h`)\n🪨 Ore: **%s**\n💠 Crests: **%s**",
+				FormatNumber(pd.Gems),
+				FormatNumber(gemPerHour),
+				FormatNumber(pd.Ore),
+				FormatNumber(pd.CrestTokens)
+			),
+			inline = true,
+		},
+		{
+			name = "\226\128\139",
+			value = string.format(
+				"🧭 Mode: **%s**\n🐉 Pet: **%s**\n🍖 Food: **%s**",
+				modeDisplay,
+				tostring(ScriptStorage.EquippedPet or "None"),
+				tostring(pd.ActiveFood or "None")
+			),
+			inline = true,
+		},
+	}
+	local invField = BuildInventoryField()
+	if invField then
+		table.insert(fields, invField)
+	end
+	local body = {
+		username = "LENNOX Hub • Anime Pixel Legends",
+		embeds = {
+			{
+				color = 7266914,
+				title = "LENNOX HUB • Anime Pixel Legends",
+				description = desc,
+				thumbnail = { url = WEBHOOK_AVATAR_URL },
+				fields = fields,
+				footer = { text = "LENNOX HUB • THE BROS", icon_url = WEBHOOK_FOOTER_ICON },
+				timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+			},
+		},
+	}
+	local res, err = HttpRequest({
+		Url = url,
+		Method = "POST",
+		Headers = { ["Content-Type"] = "application/json" },
+		Body = HttpService:JSONEncode(body),
+	})
+	if res and (tonumber(res.StatusCode) == 200 or tonumber(res.StatusCode) == 204) then
+		LastWebhookSentClock = os.clock()
+		DebugLog("WEBHOOK", "Status webhook delivered")
+		return true
+	end
+	DebugLogEvery("wh.err", "WARN", "Status webhook failed: " .. tostring(err or (res and res.StatusCode) or "unknown"), 120)
+	return false
+end -- [SỬA]
+
+local function SendDiscordWebhook(reasonTitle, highlightColor, extraDropRecord) -- [SỬA] giữ wrapper tương thích ngược
+	if extraDropRecord then
+		return SendItemDropWebhook(extraDropRecord)
+	end
+	return SendStatusWebhook()
+end -- [SỬA]
 
 -- ============================================================================
 -- 10. BỘ NÃO QUYẾT ĐỊNH LOGIC KAITUN ĐẦY ĐỦ 10 PHÂN HỆ (KaitunEngine V4)
@@ -5804,7 +6007,8 @@ local function ProcessGuildAndTavern(snap, now)
 	if shouldStartGuildBoss and ScriptStorage.PlayerData.ActiveInstance == "Infinite" then -- [THÊM MỚI] vào Guild Boss sau khi đã xử lý xong Tavern & TokenShop
 		ScriptStorage.Stats.GuildBossReady = false -- [THÊM MỚI]
 		ScriptStorage.Stats.LastGuildTavernCheck = now - 95 -- [THÊM MỚI] kiểm tra lại lượt tiếp theo sau khi trận kết thúc
-		SetTask("Entering Guild Boss Daily Attempt...", "GuildController", "Calling Remotes.Guild('bossstart')") -- [THÊM MỚI]
+		ScriptStorage.Stats.ActiveTaskLabel = "Guild Boss • Daily Attempt" -- [THÊM MỚI]
+		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "GuildController", "Calling Remotes.Guild('bossstart')") -- [SỬA]
 		InvokeGameAction("Guild", "bossstart") -- [THÊM MỚI]
 		return -- [THÊM MỚI]
 	end -- [THÊM MỚI]
@@ -6492,9 +6696,8 @@ local function ProcessPendingRareWebhooks()
 		table.insert(batch, table.remove(ScriptStorage.PendingRareAlerts, 1))
 	end
 	for _, rec in ipairs(batch) do
-		local color = (rec.Rarity == "Divine") and 0xFBBF24 or ((rec.Rarity == "Limited") and 0x38BDF8 or 0xA855F7) -- [SỬA] phân biệt màu vàng Divine, xanh Limited, tím Secret
 		task.spawn(function()
-			SendDiscordWebhook("LENNOX KAITUN — RARE DROP ALERT!", color, rec)
+			SendItemDropWebhook(rec) -- [SỬA] gọi thẳng webhook nổ đồ độc lập
 		end)
 	end
 end
@@ -6624,13 +6827,18 @@ local function RunKaitunTick()
 	)
 
 	if pd.ActiveInstance ~= "Infinite" then
-		SetTask(
-			string.format("In Active %s Battle (%s) • Power: %s", pd.ActiveInstance, tostring(pd.WaveBanner), FormatNumber(pd.Power)),
-			pd.ActiveInstance .. "Combat",
-			rateSubText
-		)
+		local activeLbl = ScriptStorage.Stats.ActiveTaskLabel -- [THÊM MỚI] giữ chuỗi TASK 1 dòng gọn chuẩn UI V14
+		if type(activeLbl) ~= "string" or #activeLbl == 0 then -- [THÊM MỚI]
+			activeLbl = (pd.ActiveInstance == "SecretBoss" and "Secret Boss • Golden Sky Emperor")
+				or (pd.ActiveInstance == "WorldOrGuildBoss" and "World Boss • Active")
+				or (pd.ActiveInstance == "BossRush" and "Boss Rush • Tailed Beasts")
+				or (pd.ActiveInstance == "PvP" and "Season Arena • Active")
+				or string.format("%s • %s", tostring(pd.ActiveInstance), tostring(pd.WaveBanner)) -- [THÊM MỚI]
+		end -- [THÊM MỚI]
+		SetTask(activeLbl, pd.ActiveInstance .. "Combat", rateSubText) -- [SỬA]
 		return
 	end
+	ScriptStorage.Stats.ActiveTaskLabel = nil -- [THÊM MỚI]
 
 	if (now - ScriptStorage.Stats.LastCombatActionClock) < 1.2 then -- [SỬA] giảm thời gian chờ chuyển chế độ từ 5.0s xuống 1.2s để nối trận nhanh nhất có thể
 		return
@@ -6651,7 +6859,8 @@ local function RunKaitunTick()
 		end
 		if not ScriptStorage.Stats.WorldBossDead then
 			ScriptStorage.Stats.LastCombatActionClock = now
-			SetTask("World Boss Abyssal Devil is UP -> Joining Fight!", "WorldBoss", "Drops: Abyssal Carapace (Secret) & World Boss Bags")
+			ScriptStorage.Stats.ActiveTaskLabel = "World Boss • Abyssal Devil" -- [THÊM MỚI]
+			SetTask(ScriptStorage.Stats.ActiveTaskLabel, "WorldBoss", "Drops: Abyssal Carapace (Secret) & World Boss Bags") -- [SỬA]
 			InvokeGameAction("WorldBossAction", "fight")
 			return
 		end
@@ -6662,7 +6871,8 @@ local function RunKaitunTick()
 		ScriptStorage.Stats.GuildBossReady = false -- [THÊM MỚI]
 		ScriptStorage.Stats.LastCombatActionClock = now -- [THÊM MỚI]
 		ScriptStorage.Stats.LastGuildTavernCheck = now - 95 -- [THÊM MỚI]
-		SetTask("Entering Guild Boss Daily Attempt...", "GuildController", "Calling Remotes.Guild('bossstart')") -- [THÊM MỚI]
+		ScriptStorage.Stats.ActiveTaskLabel = "Guild Boss • Daily Attempt" -- [THÊM MỚI]
+		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "GuildController", "Calling Remotes.Guild('bossstart')") -- [SỬA]
 		InvokeGameAction("Guild", "bossstart") -- [THÊM MỚI]
 		return -- [THÊM MỚI]
 	end -- [THÊM MỚI]
@@ -6747,11 +6957,8 @@ local function RunKaitunTick()
 				end -- [THÊM MỚI]
 			end -- [THÊM MỚI]
 			if bestOpp then -- [THÊM MỚI]
-				SetTask(
-					string.format("Season Arena vs %s (Pwr: %s | +%d PTS) • Tickets: %d • Tokens: %d/%d", bestOpp.Name, FormatNumber(bestOpp.Power), bestOpp.WinPts, ar.Tickets, ar.ArenaCoins, ar.ArenaNeedTokens), -- [THÊM MỚI]
-					"SeasonArena", -- [THÊM MỚI]
-					"Farming Arena Tokens for Weekly Arena Shop (stops automatically when full)" -- [THÊM MỚI]
-				) -- [THÊM MỚI]
+				ScriptStorage.Stats.ActiveTaskLabel = string.format("Season Arena • vs %s", tostring(bestOpp.Name)) -- [THÊM MỚI]
+				SetTask(ScriptStorage.Stats.ActiveTaskLabel, "SeasonArena", "Farming Arena Tokens for Weekly Arena Shop") -- [SỬA]
 				InvokeGameAction("ArenaSeason", "fight", bestOpp.UserId) -- [THÊM MỚI]
 				return -- [THÊM MỚI]
 			else -- [THÊM MỚI]
@@ -6768,17 +6975,8 @@ local function RunKaitunTick()
 		ScriptStorage.Stats.LastCombatActionClock = now
 		ScriptStorage.Stats.HybridPhaseRuns = 0 -- [THÊM MỚI]
 		ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(st.Stage) .. ":" .. tostring(st.DiffId) -- [THÊM MỚI]
-		SetTask(
-			string.format(
-				"%s Story Stage %d [%s] • Rec: %s",
-				st.IsEggFarm and "3-Star Egg Farming" or "Pushing New", -- [SỬA]
-				st.Stage,
-				st.DiffName,
-				FormatNumber(st.RecPower)
-			),
-			"StoryController",
-			rateSubText
-		)
+		ScriptStorage.Stats.ActiveTaskLabel = string.format("Story • %s [%s]", FormatStoryStage(st.Stage), st.DiffName) -- [THÊM MỚI]
+		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "StoryController", rateSubText) -- [SỬA]
 		InvokeGameAction("StoryAction", "start", st.Stage, st.DiffId)
 		return
 	end
@@ -6791,11 +6989,8 @@ local function RunKaitunTick()
 		ScriptStorage.Stats.HybridModePhase = "Raid" -- [THÊM MỚI]
 		ScriptStorage.Stats.ActiveRaidBossKey = rp.BossKey -- [THÊM MỚI]
 		ScriptStorage.Stats.ActiveRaidDiffId = rp.DiffId -- [THÊM MỚI]
-		SetTask(
-			string.format("Pixelmas Priority Raid: %s [%s] • Shards: %s (Power: %s / Rec: %s)", rp.BossName, rp.DiffName, FormatNumber(snap.Pixelmas and snap.Pixelmas.Shards or 0), FormatNumber(pd.Power), FormatNumber(rp.RecPower)), -- [THÊM MỚI]
-			"PixelmasRaid", -- [THÊM MỚI]
-			rateSubText -- [THÊM MỚI]
-		) -- [THÊM MỚI]
+		ScriptStorage.Stats.ActiveTaskLabel = string.format("Pixelmas Raid • %s [%s]", rp.BossName, rp.DiffName) -- [THÊM MỚI]
+		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "PixelmasRaid", rateSubText) -- [SỬA]
 		local okCr, resCr = InvokeGameAction("RaidAction", "soloWinter", rp.DiffId, "krampus") -- [THÊM MỚI] xác minh V6D RaidUI:L4603
 		if okCr and type(resCr) == "table" and resCr.ok == true then -- [THÊM MỚI]
 			task.wait(0.25) -- [THÊM MỚI]
@@ -6822,11 +7017,8 @@ local function RunKaitunTick()
 		if rushReady and (now - ScriptStorage.Stats.LastBeastRushAttempt) >= 120 then
 			ScriptStorage.Stats.LastBeastRushAttempt = now
 			ScriptStorage.Stats.LastCombatActionClock = now
-			SetTask(
-				string.format("Entering Tailed Beast Rush (Power: %s >= %s) for Beast Egg", FormatNumber(pd.Power), FormatNumber(Config.Combat.MinPowerForBeastRush)),
-				"BeastRush",
-				"Target: Ten-Tails (0.5%) & Mythic Tailed Beasts"
-			)
+			ScriptStorage.Stats.ActiveTaskLabel = "Boss Rush • Tailed Beasts" -- [THÊM MỚI]
+			SetTask(ScriptStorage.Stats.ActiveTaskLabel, "BeastRush", "Target: Ten-Tails (0.5%) & Mythic Tailed Beasts") -- [SỬA]
 			InvokeGameAction("RushAction", "start", "bijuu")
 			return
 		end
@@ -6848,11 +7040,8 @@ local function RunKaitunTick()
 			InvokeGameAction("ElemRushAction", "slot", er.BossKey, er.AssignSlot) -- [THÊM MỚI] khớp Client.ElemRushUI:61
 			task.wait(0.2) -- [THÊM MỚI]
 		end -- [THÊM MỚI]
-		SetTask(
-			string.format("Entering Elemental Rush: %s • Power: %s", er.Name, FormatNumber(pd.Power)), -- [SỬA]
-			"ElementalRush",
-			rateSubText
-		)
+		ScriptStorage.Stats.ActiveTaskLabel = string.format("Elemental Rush • %s", tostring(er.Name)) -- [THÊM MỚI]
+		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "ElementalRush", rateSubText) -- [SỬA]
 		InvokeGameAction("ElemRushAction", "start", er.BossKey) -- [SỬA]
 		return
 	end
@@ -6868,11 +7057,8 @@ local function RunKaitunTick()
 		ScriptStorage.Stats.HybridModePhase = "Raid" -- [THÊM MỚI]
 		ScriptStorage.Stats.ActiveRaidBossKey = rp.BossKey -- [THÊM MỚI]
 		ScriptStorage.Stats.ActiveRaidDiffId = rp.DiffId -- [THÊM MỚI]
-		SetTask(
-			string.format("Starting Solo Raid: %s [%s] • Power: %s (Rec: %s)", rp.BossName, rp.DiffName, FormatNumber(pd.Power), FormatNumber(rp.RecPower)), -- [SỬA]
-			"RaidController",
-			rateSubText
-		)
+		ScriptStorage.Stats.ActiveTaskLabel = string.format("%s • %s [%s]", (rp.BossKey == "krampus") and "Pixelmas Raid" or "Raid Boss", rp.BossName, rp.DiffName) -- [THÊM MỚI]
+		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "RaidController", rateSubText) -- [SỬA]
 		local raidCmd = (rp.BossKey == "krampus") and "soloWinter" or "create" -- [SỬA] Krampus dùng "soloWinter" theo V6D RaidUI:L4603; Raid thường dùng "create"
 		local okCr, resCr = InvokeGameAction("RaidAction", raidCmd, rp.DiffId, rp.BossKey) -- [SỬA]
 		if okCr and type(resCr) == "table" and resCr.ok == true then -- [SỬA]
@@ -6888,11 +7074,8 @@ local function RunKaitunTick()
 		ScriptStorage.Stats.LastCombatActionClock = now -- [THÊM MỚI]
 		ScriptStorage.Stats.HybridModePhase = "Story" -- [THÊM MỚI]
 		ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(rpSt.Stage) .. ":" .. tostring(rpSt.DiffId) -- [THÊM MỚI]
-		SetTask(
-			string.format("Farming Cleared Story Stage %d [%s] • Power: %s (Rec: %s)", rpSt.Stage, rpSt.DiffName, FormatNumber(pd.Power), FormatNumber(rpSt.RecPower)), -- [THÊM MỚI]
-			"StoryController", -- [THÊM MỚI]
-			rateSubText -- [THÊM MỚI]
-		) -- [THÊM MỚI]
+		ScriptStorage.Stats.ActiveTaskLabel = string.format("Story • %s [%s]", FormatStoryStage(rpSt.Stage), rpSt.DiffName) -- [THÊM MỚI]
+		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "StoryController", rateSubText) -- [SỬA]
 		InvokeGameAction("StoryAction", "start", rpSt.Stage, rpSt.DiffId) -- [THÊM MỚI]
 		return -- [THÊM MỚI]
 	end -- [THÊM MỚI]
@@ -6906,14 +7089,14 @@ local function RunKaitunTick()
 		or string.format("Building Team Power (%s / %s) for Raids", FormatNumber(pd.Power), FormatNumber(Config.Combat.MinPowerForRaid))
 
 	SetTask(
-		string.format("Auto-Battling Infinite Waves (Lv.%d • Wave %d)\n<font color=\"#7DD3FC\">Next Goal: %s</font>", pd.Level, tonumber(pd.CurrentWave) or 1, nextMilestone),
+		string.format("Infinite • Wave %d", tonumber(pd.CurrentWave) or 1), -- [SỬA] định dạng TASK 1 dòng gọn chuẩn UI V14
 		"InfiniteWaves",
-		rateSubText
+		"Next Goal: " .. tostring(nextMilestone) -- [SỬA]
 	)
 end
 
 -- ============================================================================
--- 11. GIAO DIỆN RUNTIME UI CHUẨN LENNOX BLOX FRUITS (Thiết kế riêng cho Anime Pixel Legends)
+-- 11. GIAO DIỆN RUNTIME UI V14 CHUẨN LENNOX (Thiết kế riêng cho Anime Pixel Legends) -- [SỬA]
 -- ============================================================================
 -- Giữ đúng 100% nhận diện thương hiệu LENNOX từ Lennox Kaitun.lua:
 --   - Bảng màu tbl7, font FredokaOne, logo LENNOX (99267143273659), chữ header LENNOX HUB (88430956731908)
@@ -6937,6 +7120,7 @@ local function GetSafeGuiParent()
 	return LocalPlayer:WaitForChild("PlayerGui")
 end
 
+-- [SỬA] Ghép giao diện UI V14 đã chốt từ Lennox_APL_UI_Preview_v14.lua (đã bỏ OnPreviewTaskClick)
 local function BuildRuntimeUI()
 	local guiParent = GetSafeGuiParent()
 
@@ -6986,9 +7170,9 @@ local function BuildRuntimeUI()
 		Orange = Color3.fromRGB(251, 146, 60),
 		Red = Color3.fromRGB(248, 113, 113),
 		Pink = Color3.fromRGB(244, 114, 182),
-		FontTitle = Enum.Font.FredokaOne,
-		FontBody = Enum.Font.FredokaOne,
-		FontNumbers = Enum.Font.FredokaOne,
+		FontTitle = Enum.Font.Arcade, -- [SỬA] chuyển sang font pixel đồng bộ Anime Pixel Legends
+		FontBody = Enum.Font.Arcade, -- [SỬA]
+		FontNumbers = Enum.Font.Arcade, -- [SỬA]
 		SpringExpand = TweenInfo.new(0.48, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
 		SpringCollapse = TweenInfo.new(0.44, Enum.EasingStyle.Back, Enum.EasingDirection.In),
 		SpringBouncy = TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
@@ -7040,12 +7224,13 @@ local function BuildRuntimeUI()
 		return inst
 	end
 
-	local function SetFittedText(label, text, maxSize, minSize)
+	local function SetFittedText(label, text, maxSize, minSize, overrideMaxW) -- [SỬA] hỗ trợ RichText (bỏ thẻ HTML khi đo bề rộng) & overrideMaxW khi UIScale < 1
 		local str = tostring(text or "")
 		label.Text = str
-		local maxW = math.max(24, label.AbsoluteSize.X > 0 and label.AbsoluteSize.X or label.Size.X.Offset)
+		local measureStr = label.RichText and str:gsub("<[^>]+>", "") or str -- [THÊM MỚI]
+		local maxW = math.max(24, tonumber(overrideMaxW) or (label.AbsoluteSize.X > 0 and label.AbsoluteSize.X or label.Size.X.Offset)) -- [SỬA]
 		for sz = maxSize, minSize, -1 do
-			if TextService:GetTextSize(str, sz, label.Font, Vector2.new(2000, 60)).X <= maxW then
+			if TextService:GetTextSize(measureStr, sz, label.Font, Vector2.new(2000, 60)).X <= maxW then -- [SỬA]
 				label.TextSize = sz
 				return
 			end
@@ -7162,7 +7347,7 @@ local function BuildRuntimeUI()
 		Parent = ScreenGui,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = dashboardOpenPos,
-		Size = UDim2.fromOffset(640, 470),
+		Size = UDim2.fromOffset(640, 470), -- [SỬA] khớp bố cục ảnh chỉnh sửa có khung Inventory 3 cột
 		BackgroundColor3 = Theme.DashboardBg,
 		BackgroundTransparency = 0,
 		Active = true,
@@ -7199,8 +7384,8 @@ local function BuildRuntimeUI()
 	local function UpdateViewportScale()
 		local cam = workspace.CurrentCamera
 		local vp = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
-		DashboardScale.Scale = math.clamp(math.min(vp.X / 700, vp.Y / 540), 0.5, 1)
-		LogoToggleScale.Scale = math.clamp(math.min(vp.X / 700, vp.Y / 540), 0.72, 1)
+		DashboardScale.Scale = math.clamp(math.min(vp.X / 700, vp.Y / 540), 0.5, 1) -- [SỬA] khớp chiều cao 470px
+		LogoToggleScale.Scale = math.clamp(math.min(vp.X / 700, vp.Y / 540), 0.72, 1) -- [SỬA]
 	end
 	if workspace.CurrentCamera then
 		table.insert(uiConns, workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(UpdateViewportScale)) -- [SỬA]
@@ -7265,9 +7450,10 @@ local function BuildRuntimeUI()
 		Font = Theme.FontTitle,
 		Text = "Kaitun",
 		TextColor3 = Theme.Green,
-		TextSize = 15,
+		TextSize = 15, -- [SỬA] tăng cỡ chữ (10 -> 15), giữ nguyên ô 104x30
 		ZIndex = 54,
 	})
+	SetFittedText(KaitunPillLabel, "Kaitun", 15, 9, 70) -- [THÊM MỚI]
 	-- [SỬA] Đã bỏ sự kiện bấm Pause trên ô "Kaitun" theo yêu cầu người dùng (tránh bấm nhầm dừng farm)
 
 	local MinimizeBtn = NewUI("TextButton", {
@@ -7388,40 +7574,42 @@ local function BuildRuntimeUI()
 		NewUI("UICorner", { CornerRadius = UDim.new(1, 0) }),
 		NewUI("UIStroke", { Color = Theme.ChampagneGold, Thickness = 1, Transparency = 0.5 }),
 	})
-	NewUI("TextLabel", {
+	local AccountNameLbl = NewUI("TextLabel", { -- [SỬA]
 		Parent = AccountRow,
 		Position = UDim2.fromOffset(40, 0),
-		Size = UDim2.new(0, 240, 1, 0),
+		Size = UDim2.new(0, 225, 1, 0), -- giữ nguyên chiều rộng V6
 		BackgroundTransparency = 1,
-		Font = Theme.FontTitle,
+		Font = Enum.Font.FredokaOne, -- [SỬA] đổi về font chữ thường gốc LENNOX (bỏ font pixel Arcade)
 		Text = tostring(LocalPlayer.DisplayName) .. " - @" .. tostring(LocalPlayer.Name),
 		TextColor3 = Theme.TextPure,
-		TextSize = 14,
+		TextSize = 14, -- [SỬA] cỡ gốc FredokaOne
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		ZIndex = 53,
 	})
+	SetFittedText(AccountNameLbl, AccountNameLbl.Text, 14, 9, 225) -- [SỬA]
 	local LiveTimeLabel = NewUI("TextLabel", {
 		Parent = AccountRow,
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -12, 0.5, 0),
-		Size = UDim2.new(0, 345, 1, 0),
+		Size = UDim2.new(0, 330, 1, 0), -- [SỬA]
 		BackgroundTransparency = 1,
 		Font = Theme.FontBody,
 		Text = "Session: 00h 00m 00s | Total: 00h 00m 00s",
 		TextColor3 = Theme.Green,
-		TextSize = 12,
+		TextSize = 14, -- [SỬA] tăng cỡ chữ (9 -> 14)
 		TextXAlignment = Enum.TextXAlignment.Right,
 		ZIndex = 53,
 	})
 
-	-- Cột trái: Ô MAIN TASK (360x126) + Ô SUB TASK (360x72)
-	-- [SỬA] đã xóa hẳn hàm MeasureControllerWidth & ô pill Controller góc dưới-phải ô MAIN TASK
-	local MainTaskCard = CreateGlassCard(Dashboard, UDim2.fromOffset(14, 112), UDim2.fromOffset(360, 126), Theme.Green, Theme.EmeraldMint)
+	-- ==================== BỐ CỤC V9 — LƯỚI 4 CỘT THẲNG HÀNG (640x470) ====================
+	-- [SỬA] Lưới 4 cột đều (x = 14, 169, 324, 479 | w = 147 | gap = 8): TASK chiếm cột 1+2 (w = 302) để thẳng mép với BEST WAVE & EGGS
+	local MainTaskCard = CreateGlassCard(Dashboard, UDim2.fromOffset(14, 112), UDim2.fromOffset(302, 62), Theme.Green, Theme.EmeraldMint) -- [SỬA]
+	local taskBadgeW = TextService:GetTextSize("TASK", 12, Theme.FontTitle, Vector2.new(200, 20)).X + 18 -- [SỬA]
 	local MainTaskBadge = NewUI("Frame", {
 		Parent = MainTaskCard,
-		Position = UDim2.fromOffset(10, 9),
-		Size = UDim2.fromOffset(TextService:GetTextSize("MAIN TASK", 12, Theme.FontTitle, Vector2.new(300, 20)).X + 22, 22),
+		Position = UDim2.fromOffset(10, 8),
+		Size = UDim2.fromOffset(taskBadgeW, 18), -- [SỬA]
 		BackgroundColor3 = Theme.GreenDeep,
 		BackgroundTransparency = 0.3,
 		ZIndex = 53,
@@ -7430,238 +7618,332 @@ local function BuildRuntimeUI()
 	})
 	NewUI("TextLabel", {
 		Parent = MainTaskBadge,
-		Position = UDim2.fromOffset(11, 3),
-		Size = UDim2.fromOffset(160, 16),
+		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
 		Font = Theme.FontTitle,
-		Text = "MAIN TASK",
+		Text = "TASK",
 		TextColor3 = Theme.Green,
-		TextSize = 12,
-		TextXAlignment = Enum.TextXAlignment.Left,
+		TextSize = 12, -- [SỬA] tăng cỡ chữ (9 -> 12)
+		TextXAlignment = Enum.TextXAlignment.Center,
 		ZIndex = 54,
 	})
+	local taskTextW = 282 -- [SỬA] khớp bề rộng TASK 302px (trừ lề 10px mỗi bên)
 	local MainTaskBodyLabel = NewUI("TextLabel", {
 		Parent = MainTaskCard,
-		Position = UDim2.fromOffset(12, 40),
-		Size = UDim2.fromOffset(336, 76), -- [SỬA] mở rộng chiều cao sau khi bỏ ô pill góc dưới-phải
+		Position = UDim2.fromOffset(10, 31), -- [SỬA] căn trong khung 62px để không cắt chữ to
+		Size = UDim2.fromOffset(taskTextW, 25), -- [SỬA]
 		BackgroundTransparency = 1,
 		Font = Theme.FontBody,
 		Text = "Initializing...",
 		TextColor3 = Theme.TextPure,
-		TextSize = 13,
-		TextWrapped = true,
+		TextSize = 16, -- [SỬA] tăng cỡ chữ (10 -> 16)
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		RichText = true,
 		TextXAlignment = Enum.TextXAlignment.Left,
-		TextYAlignment = Enum.TextYAlignment.Top,
+		TextYAlignment = Enum.TextYAlignment.Center,
 		ZIndex = 53,
 	})
-	-- [SỬA] Đã xóa hẳn ô pill tên Controller (Recovery / InfiniteWaves...) góc dưới-phải ô MAIN TASK theo yêu cầu!
+	MainTaskCard.MouseEnter:Connect(function()
+		TweenObj(MainTaskCard, { BackgroundTransparency = 0.28 }, Theme.Quick)
+	end)
+	MainTaskCard.MouseLeave:Connect(function()
+		TweenObj(MainTaskCard, { BackgroundTransparency = 0.4 }, Theme.Quick)
+	end)
 
-	local SubTaskCard = CreateGlassCard(Dashboard, UDim2.fromOffset(14, 246), UDim2.fromOffset(360, 72), Theme.Pink)
-	local SubTaskBadge = NewUI("Frame", {
-		Parent = SubTaskCard,
-		Position = UDim2.fromOffset(10, 8),
-		Size = UDim2.fromOffset(TextService:GetTextSize("SUB TASK", 12, Theme.FontTitle, Vector2.new(300, 20)).X + 22, 22),
-		BackgroundColor3 = Color3.fromRGB(42, 16, 32),
-		BackgroundTransparency = 0.3,
-		ZIndex = 53,
-		NewUI("UICorner", { CornerRadius = UDim.new(1, 0) }),
-		NewUI("UIStroke", { Color = Theme.Pink, Thickness = 1, Transparency = 0.4 }),
-	})
-	NewUI("TextLabel", {
-		Parent = SubTaskBadge,
-		Position = UDim2.fromOffset(11, 3),
-		Size = UDim2.fromOffset(160, 16),
-		BackgroundTransparency = 1,
-		Font = Theme.FontTitle,
-		Text = "SUB TASK",
-		TextColor3 = Theme.Pink,
-		TextSize = 12,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		ZIndex = 54,
-	})
-	local SubTaskBodyLabel = NewUI("TextLabel", {
-		Parent = SubTaskCard,
-		Position = UDim2.fromOffset(12, 35),
-		Size = UDim2.fromOffset(336, 33),
-		BackgroundTransparency = 1,
-		Font = Theme.FontBody,
-		Text = "None",
-		TextColor3 = Theme.TextSub,
-		TextSize = 12.5,
-		TextWrapped = true,
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextYAlignment = Enum.TextYAlignment.Top,
-		ZIndex = 53,
-	})
+	-- [SỬA] Hàm dựng ô chỉ số V9 đồng nhất cho cả 10 ô (147x62):
+	--   - Icon trần bên trái (KHÔNG khung nền, KHÔNG ô tròn), căn giữa dọc
+	--   - Đã bỏ hẳn nhãn +số màu xanh lá góc dưới-phải -> căn giữa dọc cụm Tên + Giá trị
+	local function CreateMetricCard(parent, pos, size, accentColor, titleText, initVal, badgeText, iconSlotName) -- [SỬA]
+		local box = CreateGlassCard(parent, pos, size, accentColor)
+		local w = size.X.Offset
+		local padX = 8 -- [SỬA] đồng nhất lề & cỡ icon cho cả 10 ô
+		local icSz = 26 -- [SỬA]
+		local gap = 7 -- [SỬA]
+		local textX = padX + icSz + gap
+		local baseW = math.max(36, w - textX - padX)
 
-	for _, hoverCard in ipairs({ MainTaskCard, SubTaskCard }) do
-		hoverCard.MouseEnter:Connect(function()
-			TweenObj(hoverCard, { BackgroundTransparency = 0.28 }, Theme.Quick)
-		end)
-		hoverCard.MouseLeave:Connect(function()
-			TweenObj(hoverCard, { BackgroundTransparency = 0.4 }, Theme.Quick)
-		end)
-	end
-
-	-- Cột phải (242x206): 6 ô chỉ số thiết kế riêng cho Anime Pixel Legends (LEVEL | POWER, GEMS | ORE, CRESTS | PET)
-	local RightGrid = NewUI("Frame", {
-		Parent = Dashboard,
-		Position = UDim2.fromOffset(384, 112),
-		Size = UDim2.fromOffset(242, 206),
-		BackgroundTransparency = 1,
-		ZIndex = 52,
-	})
-
-	local function CreateMetricBox(pos, size, accentColor, titleText, initVal)
-		local box = CreateGlassCard(RightGrid, pos, size, accentColor)
-		NewUI("TextLabel", {
-			Parent = box,
-			Position = UDim2.fromOffset(8, 7),
-			Size = UDim2.fromOffset(102, 16),
-			BackgroundTransparency = 1,
-			Font = Theme.FontTitle,
-			Text = titleText,
-			TextColor3 = accentColor,
-			TextSize = 12.5,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			ZIndex = 53,
-		})
-		local valLbl = NewUI("TextLabel", {
-			Parent = box,
-			Position = UDim2.fromOffset(8, (size.Y.Offset > 58) and 28 or 25),
-			Size = UDim2.fromOffset(102, (size.Y.Offset > 58) and 30 or 28),
-			BackgroundTransparency = 1,
-			Font = Theme.FontNumbers,
-			Text = initVal,
-			TextColor3 = Theme.TextPure,
-			TextSize = 19,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			ZIndex = 53,
-		})
-		return valLbl, box
-	end
-
-	local LevelValueLbl = CreateMetricBox(UDim2.fromOffset(0, 0), UDim2.fromOffset(117, 58), Theme.TextPure, "LEVEL", "1")
-	local PowerValueLbl = CreateMetricBox(UDim2.fromOffset(125, 0), UDim2.fromOffset(117, 58), Theme.Red, "POWER", "0")
-	local GemsValueLbl = CreateMetricBox(UDim2.fromOffset(0, 66), UDim2.fromOffset(117, 66), Theme.AmberGold, "GEMS", "0")
-	local OreValueLbl = CreateMetricBox(UDim2.fromOffset(125, 66), UDim2.fromOffset(117, 66), Theme.VividPurple, "ORE", "0")
-	local CrestsValueLbl = CreateMetricBox(UDim2.fromOffset(0, 140), UDim2.fromOffset(117, 66), Theme.CrystalCyan, "CRESTS", "0")
-	local PetValueLbl, PetMetricBox = CreateMetricBox(UDim2.fromOffset(125, 140), UDim2.fromOffset(117, 66), Theme.Orange, "ACTIVE PET", "None") -- [SỬA] trả về thêm khung PetMetricBox để gắn ảnh pixel Pet thật
-	PetValueLbl.TextSize = 14
-	PetValueLbl.TextColor3 = Theme.TextDim
-	-- [THÊM MỚI] Khung ảnh pixel thật của Pet đang đeo ngay trong ô ACTIVE PET (giống ô FRUIT của Kaitun Blox Fruits)
-	local PetSpriteImg = NewUI("ImageLabel", {
-		Parent = PetMetricBox,
-		Position = UDim2.fromOffset(8, 29),
-		Size = UDim2.fromOffset(28, 28),
-		BackgroundTransparency = 1,
-		Image = "",
-		ScaleType = Enum.ScaleType.Fit,
-		Visible = false,
-		ZIndex = 54,
-		NewUI("UICorner", { CornerRadius = UDim.new(0, 6) }),
-	})
-
-	-- Lưới 2 hàng x 3 ô dưới cùng (612x100): 4 ô Đội hình Tướng ra trận + 1 ô Gear/Bag Secrets + 1 ô Stage/Rare Drops
-	local BottomGrid = NewUI("Frame", {
-		Parent = Dashboard,
-		Position = UDim2.fromOffset(14, 328),
-		Size = UDim2.fromOffset(612, 100),
-		BackgroundTransparency = 1,
-		ZIndex = 52,
-	})
-
-	local SLOT_DEFS = {
-		{ Badge = "H1", Title = "Hero Slot 1", Sub = "Empty / Scanning", Accent = Theme.EmeraldMint },
-		{ Badge = "H2", Title = "Hero Slot 2", Sub = "Empty / Scanning", Accent = Theme.EmeraldMint },
-		{ Badge = "H3", Title = "Hero Slot 3", Sub = "Empty / Scanning", Accent = Theme.EmeraldMint },
-		{ Badge = "H4", Title = "Hero Slot 4", Sub = "Empty / Scanning", Accent = Theme.EmeraldMint },
-		{ Badge = "GR", Title = "Gear & Bag", Sub = "0 Gear • 0 Bag Secret", Accent = Theme.VividPurple },
-		{ Badge = "ST", Title = "Stage & Key", Sub = "Wave 1 • FREE TEST", Accent = Theme.AmberGold },
-	}
-	local BottomCards = {}
-
-	for idx, def in ipairs(SLOT_DEFS) do
-		local col = (idx - 1) % 3
-		local row = math.floor((idx - 1) / 3)
-		local box = CreateGlassCard(BottomGrid, UDim2.fromOffset(col * 206, row * 54), UDim2.fromOffset(200, 46), Theme.BorderGlass)
-		local iconBox = NewUI("Frame", {
-			Parent = box,
-			Position = UDim2.fromOffset(6, 5),
-			Size = UDim2.fromOffset(36, 36),
-			BackgroundColor3 = Theme.CardGlow,
-			BackgroundTransparency = 0.15,
-			ZIndex = 53,
-			NewUI("UICorner", { CornerRadius = UDim.new(0, 8) }),
-		})
-		local badgeLbl = NewUI("TextLabel", {
-			Parent = iconBox,
-			Size = UDim2.fromScale(1, 1),
-			BackgroundTransparency = 1,
-			Font = Theme.FontBody,
-			Text = def.Badge,
-			TextColor3 = def.Accent,
-			TextSize = 14,
-			ZIndex = 54,
-		})
+		-- Icon trần (không khung/ô tròn)
 		local spriteImg = NewUI("ImageLabel", {
-			Parent = iconBox,
-			Size = UDim2.fromScale(1, 1),
+			Parent = box,
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, padX, 0.5, 0),
+			Size = UDim2.fromOffset(icSz, icSz),
 			BackgroundTransparency = 1,
 			Image = "",
 			ScaleType = Enum.ScaleType.Fit,
 			Visible = false,
-			ZIndex = 55,
-			NewUI("UICorner", { CornerRadius = UDim.new(0, 8) }),
+			ZIndex = 54,
 		})
+		-- Nhãn chữ dự phòng nếu chưa tải được sprite
+		local badgeLbl = NewUI("TextLabel", {
+			Parent = box,
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, padX, 0.5, 0),
+			Size = UDim2.fromOffset(icSz, icSz),
+			BackgroundTransparency = 1,
+			Font = Theme.FontTitle,
+			Text = badgeText or "",
+			TextColor3 = accentColor,
+			TextSize = 12, -- [SỬA]
+			ZIndex = 53,
+		})
+
+		-- Tên nằm bên phải icon, căn giữa dọc cùng giá trị số
+		local titleMax = 14 -- [SỬA]
 		local titleLbl = NewUI("TextLabel", {
 			Parent = box,
-			Position = UDim2.fromOffset(48, 4),
-			Size = UDim2.fromOffset(146, 20),
+			Position = UDim2.fromOffset(textX, 11), -- [SỬA] căn giữa dọc ô 62px sau khi bỏ +delta
+			Size = UDim2.fromOffset(baseW, 15), -- [SỬA]
 			BackgroundTransparency = 1,
-			Font = Theme.FontBody,
-			Text = def.Title,
-			TextColor3 = Theme.TextPure,
-			TextSize = 13.5,
+			Font = Theme.FontTitle,
+			Text = titleText,
+			TextColor3 = accentColor,
+			TextSize = titleMax, -- [SỬA]
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Center,
 			ZIndex = 53,
 		})
-		local subLbl = NewUI("TextLabel", {
+		SetFittedText(titleLbl, titleText, titleMax, 8, baseW) -- [SỬA]
+
+		-- Giá trị số nằm ngay dưới tên
+		local valMax = 21 -- [SỬA]
+		local valLbl = NewUI("TextLabel", {
 			Parent = box,
-			Position = UDim2.fromOffset(48, 24),
-			Size = UDim2.fromOffset(146, 16),
+			Position = UDim2.fromOffset(textX, 29), -- [SỬA]
+			Size = UDim2.fromOffset(baseW, 22), -- [SỬA]
 			BackgroundTransparency = 1,
-			Font = Theme.FontBody,
-			Text = def.Sub,
-			TextColor3 = Theme.TextDim,
-			TextSize = 11.5,
+			Font = Theme.FontNumbers,
+			Text = initVal,
+			TextColor3 = Theme.TextPure,
+			TextSize = valMax, -- [SỬA]
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Center,
 			ZIndex = 53,
 		})
-		BottomCards[idx] = {
+
+		box.MouseEnter:Connect(function()
+			TweenObj(box, { BackgroundTransparency = 0.28 }, Theme.Quick)
+		end)
+		box.MouseLeave:Connect(function()
+			TweenObj(box, { BackgroundTransparency = 0.4 }, Theme.Quick)
+		end)
+
+		return {
+			Box = box,
 			Title = titleLbl,
-			Sub = subLbl,
+			Value = valLbl,
 			Badge = badgeLbl,
 			Sprite = spriteImg,
-			IconBox = iconBox,
+			IconSlot = iconSlotName,
+			BaseW = baseW,
+			ValMax = valMax, -- [SỬA]
+			ValMin = 9, -- [SỬA]
 		}
 	end
 
-	-- [SỬA] Chân bảng (Footer): ĐÃ BỎ NÚT LOW CPU (chuyển sang Config.BoostFps), giữ gọn đúng 2 bên chuẩn Kaitun Blox Fruits
-	NewUI("TextLabel", {
-		Parent = Dashboard,
-		Position = UDim2.fromOffset(18, 438),
-		Size = UDim2.fromOffset(210, 22),
+	-- [SỬA] Cả 10 ô chỉ số cùng kích thước 147x62 trên lưới 4 cột thẳng hàng (x = 14, 169, 324, 479 | gap = 8)
+	local SilverOre = Color3.fromRGB(186, 200, 220)
+	-- Hàng 1 phải (cột 3 & 4): LEVEL | TEAM POWER
+	local LevelMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(324, 112), UDim2.fromOffset(147, 62), Theme.Green, "LEVEL", "1", "LV", "level") -- [SỬA]
+	local PowerMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(479, 112), UDim2.fromOffset(147, 62), Theme.Orange, "TEAM POWER", "0", "PW", "power") -- [SỬA]
+	-- Hàng 2 (cột 1..4): GEMS | ORE | STORY | BEST WAVE -- [SỬA] đảo cặp STORY/BEST WAVE qua phải, GEMS/ORE qua trái
+	local GemsMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(14, 182), UDim2.fromOffset(147, 62), Theme.CrystalCyan, "GEMS", "0", "GM", "gems") -- [SỬA]
+	local OreMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(169, 182), UDim2.fromOffset(147, 62), SilverOre, "ORE", "0", "OR", "ore") -- [SỬA]
+	local StoryMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(324, 182), UDim2.fromOffset(147, 62), Theme.ErrorRed, "STORY", "1-1", "ST", "story") -- [SỬA]
+	local WaveMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(479, 182), UDim2.fromOffset(147, 62), Theme.VividPurple, "BEST WAVE", "0", "WV", "wave") -- [SỬA]
+	-- Hàng 3 (cột 1..4): SCROLLS | EGGS | MYTHIC TOKENS | CREST TOKENS
+	local ScrollsMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(14, 252), UDim2.fromOffset(147, 62), Theme.Orange, "SCROLLS L/M/S", "0/0/0", "SC", "scrolls") -- [SỬA]
+	local EggsMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(169, 252), UDim2.fromOffset(147, 62), Theme.ChampagneGold, "EGGS P/B/W", "0/0/0", "EG", "eggs") -- [SỬA]
+	local MythicMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(324, 252), UDim2.fromOffset(147, 62), Theme.Red, "MYTHIC TOKENS", "0", "MT", "mythic") -- [SỬA]
+	local CrestsMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(479, 252), UDim2.fromOffset(147, 62), Theme.AmberGold, "CREST TOKENS", "0", "CR", "crests") -- [SỬA]
+
+	-- [SỬA] Đổi INVENTORY -> BAG và thêm icon bag gốc game phía trước (căn giữa trong khung 612x108)
+	local InventoryCard = CreateGlassCard(Dashboard, UDim2.fromOffset(14, 322), UDim2.fromOffset(612, 108), Theme.BorderGlass)
+	InventoryCard.ClipsDescendants = true
+	local bagTextW = TextService:GetTextSize("BAG", 15, Theme.FontTitle, Vector2.new(200, 24)).X -- [THÊM MỚI]
+	local bagIconSz = 18 -- [THÊM MỚI]
+	local bagHdrGap = 6 -- [THÊM MỚI]
+	local bagHdrGroup = NewUI("Frame", { -- [THÊM MỚI]
+		Parent = InventoryCard,
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 4),
+		Size = UDim2.fromOffset(bagIconSz + bagHdrGap + bagTextW, 19),
 		BackgroundTransparency = 1,
-		Font = Theme.FontBody,
-		Text = "Lennox Hub • The Bros",
-		TextColor3 = Theme.TextSub,
-		TextSize = 12,
+		ZIndex = 53,
+	})
+	local BagHeaderIcon = NewUI("ImageLabel", { -- [THÊM MỚI]
+		Parent = bagHdrGroup,
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 0, 0.5, 0),
+		Size = UDim2.fromOffset(bagIconSz, bagIconSz),
+		BackgroundTransparency = 1,
+		Image = ICON_SPRITES.bag.AssetId,
+		ScaleType = Enum.ScaleType.Fit,
+		ZIndex = 54,
+	})
+	pcall(function() -- [THÊM MỚI]
+		BagHeaderIcon.ResampleMode = Enum.ResamplerMode.Pixelated
+	end)
+	NewUI("TextLabel", {
+		Parent = bagHdrGroup, -- [SỬA]
+		Position = UDim2.fromOffset(bagIconSz + bagHdrGap, 0), -- [SỬA]
+		Size = UDim2.fromOffset(bagTextW, 19), -- [SỬA]
+		BackgroundTransparency = 1,
+		Font = Theme.FontTitle,
+		Text = "BAG", -- [SỬA]
+		TextColor3 = Theme.TextPure,
+		TextSize = 15,
+		TextXAlignment = Enum.TextXAlignment.Left, -- [SỬA]
+		TextYAlignment = Enum.TextYAlignment.Center,
+		ZIndex = 54,
+	})
+	-- Đường kẻ ngang mảnh dưới tiêu đề BAG
+	NewUI("Frame", {
+		Parent = InventoryCard,
+		Position = UDim2.fromOffset(12, 25),
+		Size = UDim2.fromOffset(588, 1),
+		BackgroundColor3 = Theme.BorderGlass,
+		BackgroundTransparency = 0.5,
+		BorderSizePixel = 0,
+		ZIndex = 53,
+	})
+
+	local function CreateInventoryColumn(colX, colW, headerColor, initHeader)
+		local colFrame = NewUI("Frame", {
+			Parent = InventoryCard,
+			Position = UDim2.fromOffset(colX, 30),
+			Size = UDim2.fromOffset(colW, 72),
+			BackgroundTransparency = 1,
+			ClipsDescendants = true, -- chặn chữ tràn sang cột bên cạnh
+			ZIndex = 53,
+		})
+		local hdrLbl = NewUI("TextLabel", {
+			Parent = colFrame,
+			Position = UDim2.fromOffset(0, 0),
+			Size = UDim2.fromOffset(colW, 16), -- [SỬA]
+			BackgroundTransparency = 1,
+			Font = Theme.FontTitle,
+			Text = initHeader,
+			TextColor3 = headerColor,
+			TextSize = 14, -- [SỬA] tăng cỡ chữ (9 -> 14)
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			ZIndex = 54,
+		})
+		local bodyLbl = NewUI("TextLabel", {
+			Parent = colFrame,
+			Position = UDim2.fromOffset(0, 17), -- [SỬA]
+			Size = UDim2.fromOffset(colW, 55), -- [SỬA]
+			BackgroundTransparency = 1,
+			Font = Theme.FontBody,
+			Text = "None",
+			TextColor3 = Theme.TextSub,
+			TextSize = 12, -- [SỬA] tăng cỡ chữ (7 -> 12)
+			LineHeight = 1.18, -- [SỬA]
+			RichText = true,
+			TextWrapped = true,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Top,
+			ZIndex = 54,
+		})
+		return { Header = hdrLbl, Body = bodyLbl, Width = colW } -- [SỬA]
+	end
+
+	local InvHeroesCol = CreateInventoryColumn(12, 188, Theme.EmeraldMint, "HEROES (0)") -- [SỬA] căn đối xứng 3 cột (12 | 212 | 412, w=188)
+	local InvPetsCol = CreateInventoryColumn(212, 188, Theme.AmberGold, "PETS (0)") -- [SỬA]
+	local InvGearCol = CreateInventoryColumn(412, 188, Theme.VividPurple, "GEAR (0)") -- [SỬA]
+
+	-- Hai đường kẻ dọc mảnh ngăn cách 3 cột BAG (giữa đúng khe 200..212 và 400..412)
+	for _, divX in ipairs({ 206, 406 }) do -- [SỬA]
+		NewUI("Frame", {
+			Parent = InventoryCard,
+			Position = UDim2.fromOffset(divX, 31),
+			Size = UDim2.fromOffset(1, 68),
+			BackgroundColor3 = Theme.BorderGlass,
+			BackgroundTransparency = 0.55,
+			BorderSizePixel = 0,
+			ZIndex = 53,
+		})
+	end
+
+	-- [SỬA] Chân bảng (Footer) theo đúng ảnh chỉnh sửa (y=438): Trái = Lennox Hub • The Bros | Giữa = Thanh đếm phiên | Phải = Press me to copy bug
+	-- [SỬA] "Lennox Hub" & "The Bros" phóng to (18) đúng vị trí ảnh mẫu + ombre 100% xanh lá liền mạch từ chữ đầu Lennox đến hết The Bros (dải chung 139px)
+	local FooterLeftBox = NewUI("Frame", { -- [THÊM MỚI]
+		Parent = Dashboard,
+		Position = UDim2.fromOffset(8, 431), -- [SỬA] dịch trái (14 -> 8) & căn dọc (433 -> 431) khớp ảnh mẫu
+		Size = UDim2.fromOffset(140, 35), -- [SỬA] vừa khít vùng trái SessionStatsBar (8 + 140 = 148)
+		BackgroundTransparency = 1,
+		ZIndex = 53,
+	})
+	local FooterBrandTop = NewUI("TextLabel", { -- [THÊM MỚI]
+		Parent = FooterLeftBox,
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.fromOffset(104, 18), -- [SỬA] đủ rộng cho TextSize 18 không bị co
+		BackgroundTransparency = 1,
+		Font = Enum.Font.FredokaOne,
+		Text = "Lennox Hub",
+		TextColor3 = Color3.new(1, 1, 1),
+		TextStrokeColor3 = Color3.fromRGB(10, 48, 24), -- [SỬA] viền bóng xanh lá đậm đồng bộ cả 2 dòng
+		TextStrokeTransparency = 0.55,
+		TextSize = 18, -- [SỬA] tăng cỡ chữ 16 -> 18 theo ảnh mẫu
 		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		ZIndex = 53,
+		NewUI("UIGradient", { -- [SỬA] đoạn t=0.00..0.75 của dải ombre xanh lá chung (lá non sáng -> lá chuẩn LENNOX -> lá đậm vừa)
+			Rotation = 0, -- [SỬA] trục ngang để khớp màu liền mạch với dòng The Bros ở vùng giao nhau
+			Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(174, 255, 126)), -- [SỬA]
+				ColorSequenceKeypoint.new(0.5, Color3.fromRGB(121, 231, 103)), -- [SỬA]
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(46, 200, 94)), -- [SỬA]
+			}),
+		}),
+	})
+	local FooterBrandBottom = NewUI("TextLabel", { -- [THÊM MỚI]
+		Parent = FooterLeftBox,
+		Position = UDim2.fromOffset(63, 15), -- [SỬA] tọa độ thực trên Dashboard = 71 (8 + 63), khớp ảnh mẫu
+		Size = UDim2.fromOffset(76, 19), -- [SỬA] đủ rộng cho TextSize 18 (63 + 76 = 139 <= 140)
+		BackgroundTransparency = 1,
+		Font = Enum.Font.FredokaOne,
+		Text = "The Bros",
+		TextColor3 = Color3.new(1, 1, 1),
+		TextStrokeColor3 = Color3.fromRGB(10, 48, 24), -- [SỬA] bỏ viền xanh dương, dùng viền xanh lá đậm đồng bộ
+		TextStrokeTransparency = 0.55, -- [SỬA]
+		TextSize = 18, -- [SỬA] tăng cỡ chữ 16 -> 18 theo ảnh mẫu
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		ZIndex = 53,
+		NewUI("UIGradient", { -- [SỬA] đoạn t=0.45..1.00 nối liền từ giữa Lennox Hub sang hết The Bros (lá chuẩn -> lá đậm)
+			Rotation = 0, -- [SỬA]
+			Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(109, 226, 98)), -- [SỬA]
+				ColorSequenceKeypoint.new(0.5, Color3.fromRGB(51, 202, 94)), -- [SỬA]
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 162, 74)), -- [SỬA]
+			}),
+		}),
+	})
+	SetFittedText(FooterBrandTop, "Lennox Hub", 18, 10, 104) -- [SỬA]
+	SetFittedText(FooterBrandBottom, "The Bros", 18, 10, 76) -- [SỬA]
+
+	local SessionStatsBar = CreateGlassCard(Dashboard, UDim2.fromOffset(148, 438), UDim2.fromOffset(344, 24), Theme.BorderGlass) -- [SỬA] đặt chính giữa footer
+	local statsCorner = SessionStatsBar:FindFirstChildOfClass("UICorner")
+	if statsCorner then
+		statsCorner.CornerRadius = UDim.new(0, 7)
+	end
+	local SessionStatsLabel = NewUI("TextLabel", {
+		Parent = SessionStatsBar,
+		Position = UDim2.fromOffset(6, 0),
+		Size = UDim2.fromOffset(332, 24), -- [SỬA]
+		BackgroundTransparency = 1,
+		Font = Theme.FontTitle,
+		Text = "SUMMONS 0 • WINS 0 • LOSSES 0 • DROPS 0", -- [SỬA] bỏ TEAM CHANGES
+		TextColor3 = Theme.TextDim,
+		TextSize = 8,
+		RichText = true,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextXAlignment = Enum.TextXAlignment.Center,
 		ZIndex = 53,
 	})
 
@@ -7669,23 +7951,24 @@ local function BuildRuntimeUI()
 	local CopyLogBtn = NewUI("TextButton", {
 		Parent = Dashboard,
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -18, 0, 438),
-		Size = UDim2.fromOffset(TextService:GetTextSize(copyTextDefault, 12, Theme.FontTitle, Vector2.new(400, 30)).X + 10, 22),
+		Position = UDim2.new(1, -14, 0, 439), -- [SỬA]
+		Size = UDim2.fromOffset(128, 22), -- [SỬA]
 		BackgroundTransparency = 1,
 		AutoButtonColor = false,
-		Font = Theme.FontTitle,
+		Font = Enum.Font.FredokaOne, -- [SỬA] đổi về font chữ thường gốc LENNOX (bỏ font pixel Arcade)
 		Text = copyTextDefault,
 		TextColor3 = Theme.Green,
-		TextSize = 12,
+		TextSize = 12, -- [SỬA] cỡ gốc FredokaOne
 		TextXAlignment = Enum.TextXAlignment.Right,
 		ZIndex = 54,
 	})
+	SetFittedText(CopyLogBtn, copyTextDefault, 12, 8, 128) -- [SỬA]
 	CopyLogBtn.MouseButton1Click:Connect(function()
 		local ok = CopyLogsToClipboard()
-		CopyLogBtn.Text = ok and "Copied!" or "Copy failed"
+		SetFittedText(CopyLogBtn, ok and "Copied!" or "Copy failed", 12, 8, 128) -- [SỬA]
 		task.delay(1.5, function()
 			if CopyLogBtn and CopyLogBtn.Parent then
-				CopyLogBtn.Text = copyTextDefault
+				SetFittedText(CopyLogBtn, copyTextDefault, 12, 8, 128) -- [SỬA]
 			end
 		end)
 	end)
@@ -7737,7 +8020,7 @@ local function BuildRuntimeUI()
 
 			PulseStatusDot(Theme.Button)
 			-- Chạy song song toàn bộ pha mở bảng + làm mờ nền xung quanh + tối ưu FPS
-			TweenObj(Dashboard, { Position = dashboardOpenPos, Size = UDim2.fromOffset(640, 470) }, smoothInfo)
+			TweenObj(Dashboard, { Position = dashboardOpenPos, Size = UDim2.fromOffset(640, 470) }, smoothInfo) -- [SỬA] khớp chiều cao 470px
 			TweenObj(DashboardCorner, { CornerRadius = UDim.new(0, 24) }, smoothInfo)
 			TweenObj(BlurEffect, { Size = 22 }, smoothInfo)
 			TweenObj(BlurDimOverlay, { BackgroundTransparency = 0.34 }, smoothInfo)
@@ -7859,37 +8142,101 @@ local function BuildRuntimeUI()
 		return false
 	end
 
+	-- [SỬA] Cập nhật 1 ô chỉ số (đã bỏ hiển thị +delta xanh lá góc dưới-phải)
+	local function UpdateMetricCard(card, textVal)
+		SetFittedText(card.Value, textVal, card.ValMax, card.ValMin, card.BaseW)
+
+		local sp = ScriptStorage.IconSprites and ScriptStorage.IconSprites[card.IconSlot] or nil
+		if sp and ApplySpriteInfo(card.Sprite, sp, nil) then
+			card.Sprite.Visible = true
+			card.Badge.Visible = false
+		else
+			card.Sprite.Visible = false
+			card.Badge.Visible = true
+		end
+	end
+
+	-- [THÊM MỚI] Định dạng 1 cột Inventory theo nhóm [DIV] / [SEC] / [LIM] kèm số lượng xN
+	local INV_RARITY_ORDER = {
+		{ Tag = "DIV", Color = "#FFD740" },
+		{ Tag = "SEC", Color = "#F472B6" },
+		{ Tag = "LIM", Color = "#38BDF8" },
+	}
+	local function UpdateInventoryColumn(colUI, titlePrefix, entries)
+		local total = 0
+		local buckets = { DIV = {}, SEC = {}, LIM = {} }
+		if type(entries) == "table" then
+			for _, it in ipairs(entries) do
+				if type(it) == "table" and it.Name then
+					local cnt = math.max(1, math.floor(tonumber(it.Count) or 1))
+					total = total + cnt
+					local tag = string.upper(tostring(it.Rarity or "SEC"))
+					if not buckets[tag] then
+						tag = "SEC"
+					end
+					local label = (cnt > 1) and string.format("%s x%d", tostring(it.Name), cnt) or tostring(it.Name)
+					table.insert(buckets[tag], label)
+				end
+			end
+		end
+		SetFittedText(colUI.Header, string.format("%s (%s)", titlePrefix, FormatNumber(total)), 14, 9, colUI.Width or 190) -- [SỬA]
+		if total == 0 then
+			colUI.Body.Text = "<font color=\"#64748B\">None</font>"
+			return
+		end
+		local linesOut = {}
+		for _, spec in ipairs(INV_RARITY_ORDER) do
+			local list = buckets[spec.Tag]
+			if #list > 0 then
+				table.insert(linesOut, string.format("<font color=\"%s\">[%s]</font> %s", spec.Color, spec.Tag, table.concat(list, ", ")))
+			end
+		end
+		colUI.Body.Text = table.concat(linesOut, "\n")
+	end
+
 	-- Đồng bộ dữ liệu từ ScriptStorage lên giao diện mỗi giây
 	local function SyncRuntimeUI()
 		local pd = ScriptStorage.PlayerData
+		local st = ScriptStorage.Stats or {}
+		local snap = ScriptStorage.LiveSnapshot
 		local sessSec = TimeTracker:GetSessionSeconds()
 		local totalSec = TimeTracker:GetTotalAccountSeconds(pd.InGamePlaytime)
 
-		LiveTimeLabel.Text = string.format("Session: %s | Total: %s", FormatClock(sessSec), FormatClock(totalSec))
+		SetFittedText(LiveTimeLabel, string.format("Session: %s | Total: %s", FormatClock(sessSec), FormatClock(totalSec)), 14, 8, 330) -- [SỬA]
 
-		SetFittedText(LevelValueLbl, FormatNumber(pd.Level), 19, 11)
-		SetFittedText(PowerValueLbl, FormatNumber(pd.Power), 19, 11)
-		SetFittedText(GemsValueLbl, FormatNumber(pd.Gems), 19, 11)
-		SetFittedText(OreValueLbl, FormatNumber(pd.Ore), 19, 11)
-		SetFittedText(CrestsValueLbl, FormatNumber(pd.CrestTokens), 19, 11)
+		-- TASK chỉ giữ đúng 1 dòng trạng thái chính gọn gàng
+		local rawTask = tostring(ScriptStorage.CurrentTask or "Idle")
+		local firstLine = rawTask:gsub("<[^>]+>", ""):match("^[^\n]+") or rawTask
+		SetFittedText(MainTaskBodyLabel, firstLine, 17, 9, taskTextW) -- [SỬA]
 
-		local petText = tostring(ScriptStorage.EquippedPet or "None")
-		local hasPetImg = (petText ~= "None") and ApplySpriteInfo(PetSpriteImg, ScriptStorage.EquippedPetSprite, nil)
-		PetSpriteImg.Visible = hasPetImg
-		if hasPetImg then
-			PetValueLbl.Position = UDim2.fromOffset(40, 28)
-			PetValueLbl.Size = UDim2.fromOffset(70, 30)
-		else
-			PetValueLbl.Position = UDim2.fromOffset(8, 28)
-			PetValueLbl.Size = UDim2.fromOffset(102, 30)
-		end
-		SetFittedText(PetValueLbl, petText, 15, 10)
-		PetValueLbl.TextColor3 = (petText ~= "None") and Theme.TextPure or Theme.TextDim
+		-- Cập nhật toàn bộ 10 ô chỉ số
+		local gemsNow = tonumber(pd.Gems) or 0
+		local oreNow = tonumber(pd.Ore) or 0
+		local crestsNow = tonumber(pd.CrestTokens) or 0
+		local mythicNow = tonumber(pd.MythicTokens or (snap and snap.MythicTokens)) or 0
+		local powerNow = tonumber(pd.Power) or 0
+		local levelNow = tonumber(pd.Level) or 1
+		local bestWaveNow = tonumber(pd.BestWave) or 0
+		local scrollsTbl = pd.Scrolls or (snap and snap.Scrolls) or {}
 
-		MainTaskBodyLabel.Text = tostring(ScriptStorage.CurrentTask)
-		SubTaskBodyLabel.Text = tostring(ScriptStorage.SubTask)
+		UpdateMetricCard(StoryMetric, tostring(pd.BestStoryText or "1-1")) -- [SỬA]
+		UpdateMetricCard(WaveMetric, FormatNumber(bestWaveNow)) -- [SỬA]
+		UpdateMetricCard(LevelMetric, FormatNumber(levelNow)) -- [SỬA]
+		UpdateMetricCard(PowerMetric, FormatNumber(powerNow)) -- [SỬA]
+		UpdateMetricCard(GemsMetric, FormatNumber(gemsNow)) -- [SỬA]
+		UpdateMetricCard(OreMetric, FormatNumber(oreNow)) -- [SỬA]
+		UpdateMetricCard(ScrollsMetric, string.format("%d/%d/%d", tonumber(scrollsTbl.l) or 0, tonumber(scrollsTbl.m) or 0, tonumber(scrollsTbl.s) or 0)) -- [SỬA]
+		UpdateMetricCard(EggsMetric, string.format("%d/%d/%d", tonumber(ScriptStorage.PetEggsCount) or 0, tonumber(ScriptStorage.BeastEggsCount) or 0, tonumber(ScriptStorage.WinterEggsCount) or 0)) -- [SỬA]
+		UpdateMetricCard(MythicMetric, FormatNumber(mythicNow)) -- [SỬA]
+		UpdateMetricCard(CrestsMetric, FormatNumber(crestsNow)) -- [SỬA]
 
-		local firstLine = tostring(ScriptStorage.CurrentTask):gsub("<[^>]+>", ""):match("^[^\n]+") or "Active"
+		-- Cập nhật khung Inventory 3 cột
+		local inv = ScriptStorage.InventorySummary or {}
+		UpdateInventoryColumn(InvHeroesCol, "HEROES", inv.Heroes)
+		UpdateInventoryColumn(InvPetsCol, "PETS", inv.Pets)
+		UpdateInventoryColumn(InvGearCol, "GEAR", inv.Gear)
+
+		-- Đồng bộ màu chấm trạng thái
 		local low = firstLine:lower()
 		local accent = Theme.Green
 		if low:find("fell") or low:find("error") or low:find("paused") or low:find("defeat") then
@@ -7899,68 +8246,17 @@ local function BuildRuntimeUI()
 		elseif low:find("tutorial") or low:find("summon") or low:find("code") then
 			accent = Theme.AmberGold
 		end
-		StatusDot.BackgroundColor3 = accent -- [SỬA] đồng bộ trực tiếp chấm trạng thái trên Dashboard (đã bỏ thanh DynamicIsland & ô pill Controller)
+		StatusDot.BackgroundColor3 = accent
 
-		-- Cập nhật 4 ô Tướng đang ra trận (ô 1..4 — cố định tên + ảnh pixel thật)
-		local squad = (#ScriptStorage.EquippedTeam > 0) and ScriptStorage.EquippedTeam or ScriptStorage.OwnedHeroes
-		for slotIdx = 1, 4 do
-			local cardUI = BottomCards[slotIdx]
-			local hero = squad[slotIdx]
-			if hero then
-				cardUI.Title.Text = tostring(hero.Name)
-				local gradeSuffix = (tonumber(hero.Grade) or 0) > 0 and (" +" .. tostring(hero.Grade)) or "" -- [THÊM MỚI]
-				local evoTag = hero.Awakened and " [EVO]" or "" -- [THÊM MỚI]
-				cardUI.Sub.Text = string.format("Lv.%d%s%s • %s", tonumber(hero.Level) or 1, gradeSuffix, evoTag, tostring(hero.Rarity or "Squad")) -- [SỬA]
-				cardUI.Sub.TextColor3 = Theme.EmeraldMint
-				if ApplySpriteInfo(cardUI.Sprite, hero.SpriteInfo, hero.IconKey) then -- [SỬA] hiển thị ảnh pixel thật từ Client.Assets / Images
-					cardUI.Sprite.Visible = true
-					cardUI.Badge.Visible = false
-					cardUI.IconBox.BackgroundTransparency = 1
-				else
-					cardUI.Sprite.Visible = false
-					cardUI.Badge.Visible = true
-					cardUI.IconBox.BackgroundTransparency = 0.15
-				end
-			else
-				cardUI.Title.Text = "Hero Slot " .. tostring(slotIdx)
-				cardUI.Sub.Text = pd.TutorialActive and "Tutorial Pending..." or "Empty Slot"
-				cardUI.Sub.TextColor3 = Theme.TextDim
-				cardUI.Sprite.Visible = false
-				cardUI.Badge.Visible = true
-				cardUI.IconBox.BackgroundTransparency = 0.15
-			end
-		end
-
-		-- Ô 5: Gear (kèm ảnh trang bị thật), Eggs & Food Buff từ DataBridge
-		local card5 = BottomCards[5]
-		if #ScriptStorage.OwnedGear > 0 then
-			local topG = ScriptStorage.OwnedGear[1]
-			card5.Title.Text = topG.Name
-			card5.Sub.Text = string.format("[%s] +%d • %dP/%dB • %s", topG.Rarity, topG.UpgradeLevel, ScriptStorage.PetEggsCount, ScriptStorage.BeastEggsCount, tostring(pd.ActiveFood)) -- [SỬA]
-			card5.Sub.TextColor3 = Theme.VividPurple
-			if ApplySpriteInfo(card5.Sprite, topG.SpriteInfo, topG.IconKey) then -- [THÊM MỚI] hiển thị ảnh thật của trang bị mạnh nhất (VD Wisteria Ward)
-				card5.Sprite.Visible = true
-				card5.Badge.Visible = false
-				card5.IconBox.BackgroundTransparency = 1
-			else
-				card5.Sprite.Visible = false
-				card5.Badge.Visible = true
-				card5.IconBox.BackgroundTransparency = 0.15
-			end
-		else
-			card5.Title.Text = "Gear & Bag"
-			card5.Sub.Text = string.format("Eggs: %dP/%dB • Food: %s", ScriptStorage.PetEggsCount, ScriptStorage.BeastEggsCount, tostring(pd.ActiveFood)) -- [SỬA]
-			card5.Sub.TextColor3 = Theme.TextDim
-			card5.Sprite.Visible = false
-			card5.Badge.Visible = true
-			card5.IconBox.BackgroundTransparency = 0.15
-		end
-
-		-- Ô 6: Stage / Wave / Best Wave / Rare Drops & Key Tier
-		local card6 = BottomCards[6]
-		card6.Title.Text = string.format("%s • Best W%d", tostring(pd.ActiveInstance == "Infinite" and pd.WaveBanner or pd.ActiveInstance), tonumber(pd.BestWave) or 0) -- [SỬA]
-		card6.Sub.Text = string.format("Drops: %d • %s", #ScriptStorage.RareDropsSession, KeyState.TierLabel)
-		card6.Sub.TextColor3 = (#ScriptStorage.RareDropsSession > 0) and Theme.ChampagneGold or Theme.Green
+		-- Cập nhật thanh đếm phiên ở giữa footer
+		local statsRich = string.format( -- [SỬA] bỏ TEAM CHANGES
+			"SUMMONS <font color=\"#FFFFFF\">%s</font> • WINS <font color=\"#6EE262\">%s</font> • LOSSES <font color=\"#F87171\">%s</font> • DROPS <font color=\"#FFD740\">%s</font>",
+			FormatNumber(st.SummonsDone or 0),
+			FormatNumber(st.Wins or 0),
+			FormatNumber(st.Losses or 0),
+			FormatNumber(#ScriptStorage.RareDropsSession)
+		)
+		SetFittedText(SessionStatsLabel, statsRich, 13, 6, 332) -- [SỬA] giữ nguyên khung 344x24, cho chữ tự to tối đa vừa khung
 	end
 
 	return {
@@ -8405,10 +8701,10 @@ task.spawn(function()
 				SetTask("Auto-Farm paused by user (Click 'Paused' pill on Dashboard to resume)", "Paused", "Idle")
 			end
 
-			if Config.Webhook.Enabled and #tostring(Config.Webhook.URL or "") > 0 and (os.clock() - LastWebhookSentClock) >= Config.Webhook.Interval then -- [SỬA] tính trực tiếp theo giây (Interval)
+			if Config.Webhook.Enabled and Config.Webhook.Interval > 0 and #tostring(Config.Webhook.URL or "") > 0 and (os.clock() - LastWebhookSentClock) >= Config.Webhook.Interval then -- [SỬA] chỉ gửi định kỳ khi Interval > 0
 				LastWebhookSentClock = os.clock()
 				task.spawn(function()
-					SendDiscordWebhook("LENNOX KAITUN — Periodic Account Status", 0x6EE262, nil)
+					SendStatusWebhook() -- [SỬA] gọi thẳng webhook báo cáo định kỳ
 				end)
 			end
 
