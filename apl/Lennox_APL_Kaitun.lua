@@ -5440,8 +5440,8 @@ end
 -- ============================================================================
 local LastWebhookSentClock = 0
 
-local WEBHOOK_AVATAR_URL = "https://placehold.co/150x150/0e2e1c/6ee262/png?text=AVATAR" -- [THÊM MỚI] placeholder vì Discord không đọc rbxthumb://
-local WEBHOOK_FOOTER_ICON = "https://placehold.co/32x32/0a0d14/6ee262/png?text=L" -- [THÊM MỚI] placeholder vì Discord không đọc rbxassetid://
+local WEBHOOK_AVATAR_URL = "https://i.pinimg.com/736x/63/ad/05/63ad0508f678db63b54ba2b49e52699f.jpg" -- [THÊM MỚI] placeholder vì Discord không đọc rbxthumb://
+local WEBHOOK_FOOTER_ICON = "https://i.pinimg.com/736x/63/ad/05/63ad0508f678db63b54ba2b49e52699f.jpg" -- [THÊM MỚI] placeholder vì Discord không đọc rbxassetid://
 
 local function IsValidDiscordWebhook(url) -- [THÊM MỚI] kiểm tra 4 domain Discord Webhook hợp lệ
 	if type(url) ~= "string" or #url == 0 then
