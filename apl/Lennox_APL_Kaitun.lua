@@ -486,9 +486,47 @@ if type(RawUserConfig) == "table" then
 		if type(rawAt.Enabled) == "boolean" then
 			Config.AutoTrade.Enabled = rawAt.Enabled
 		end
+		if type(rawAt.Holders) == "table" then
+			local hCopy = {}
+			for i = 1, #rawAt.Holders do
+				local hv = rawAt.Holders[i]
+				if type(hv) == "string" then
+					hv = hv:match("^%s*(.-)%s*$")
+					if hv and #hv > 0 then
+						table.insert(hCopy, hv)
+					end
+				elseif type(hv) == "number" then
+					table.insert(hCopy, hv)
+				end
+			end
+			Config.AutoTrade.Holders = hCopy
+		end
 		if type(rawAt.Role) == "string" and #rawAt.Role > 0 then
-			local rl = string.lower(rawAt.Role)
-			if rl == "holder" or rl == "receiver" then
+			local rl = string.lower(rawAt.Role:match("^%s*(.-)%s*$") or "")
+			if rl == "auto" then
+				if #Config.AutoTrade.Holders == 0 then
+					Config.AutoTrade.Role = "Off"
+					Config.AutoTrade.Enabled = false
+				else
+					local myNameLow = string.lower(tostring(LocalPlayer and LocalPlayer.Name or ""))
+					local myUid = tonumber(LocalPlayer and LocalPlayer.UserId) or 0
+					local isHolderAcc = false
+					for _, hv in ipairs(Config.AutoTrade.Holders) do
+						if type(hv) == "number" then
+							if hv == myUid then
+								isHolderAcc = true
+								break
+							end
+						elseif type(hv) == "string" then
+							if string.lower(hv) == myNameLow or (myUid > 0 and tonumber(hv) == myUid) then
+								isHolderAcc = true
+								break
+							end
+						end
+					end
+					Config.AutoTrade.Role = isHolderAcc and "Holder" or "Sender"
+				end
+			elseif rl == "holder" or rl == "receiver" then
 				Config.AutoTrade.Role = "Holder"
 			elseif rl == "off" or rl == "none" then
 				Config.AutoTrade.Role = "Off"
@@ -496,16 +534,6 @@ if type(RawUserConfig) == "table" then
 			else
 				Config.AutoTrade.Role = "Sender"
 			end
-		end
-		if type(rawAt.Holders) == "table" then
-			local hCopy = {}
-			for i = 1, #rawAt.Holders do
-				local hv = rawAt.Holders[i]
-				if (type(hv) == "string" and #hv > 0) or type(hv) == "number" then
-					table.insert(hCopy, hv)
-				end
-			end
-			Config.AutoTrade.Holders = hCopy
 		end
 		if type(rawAt.Items) == "table" then
 			local itCopy = {}
@@ -6481,28 +6509,28 @@ local function HandleTutorialAndUrgentModals()
 				end
 			end
 		end
-		local safeToContinue = (nextRecPower > 0 and pd.Power >= (nextRecPower * 0.88))
-			or (nextRecPower == 0 and pd.Power >= math.max(55000, Config.Combat.MinPowerForBeastRush))
+		local safeToContinue = (nextRecPower > 0 and pd.Power >= nextRecPower)
+			or (nextRecPower == 0 and pd.Power >= 100000)
 		local rushCmd = safeToContinue and "continue" or "quit"
 		if safeToContinue then
 			SetTask("Beast Rush Choice -> Team Power sufficient, continuing to next Beast!", "BeastRush", "Calling Remotes.Rush('continue')")
 		else
+			RecordTargetPowerGate("rush:bijuu", pd.Power, 0.15, (snap and snap.TeamSig) or ScriptStorage.Stats.CurrentTeamSig)
 			SetTask("Beast Rush Choice -> Next Beast too strong, banking 100% Gems!", "BeastRush", "Calling Remotes.Rush('quit')")
 		end
 		ScriptStorage.Stats.LastBeastRushAttempt = os.clock()
 		local okRc, resRc = InvokeGameAction("RushAction", rushCmd)
-		task.wait(0.25)
+		task.wait(0.10)
 		if IsGuiVisible(rushFrame) then
 			local rushBtn = FindVisibleButtonByKeywords(rushFrame, { rushCmd })
 			if rushBtn then
 				TriggerGuiButton(rushBtn)
-				task.wait(0.35)
+				task.wait(0.15)
 			end
 			if okRc and type(resRc) == "table" and resRc.ok == true and IsGuiVisible(rushFrame) then
 				pcall(function() rushFrame.Visible = false end)
 			end
 		end
-		task.wait(0.2)
 		return true
 	end
 
@@ -6532,6 +6560,7 @@ local function HandleTutorialAndUrgentModals()
 			or (string.find(titleLow, "failed", 1, true) ~= nil)
 			or (winName ~= "GuildBossResult" and string.find(titleLow, "fell", 1, true) ~= nil)
 			or (string.find(titleLow, "thất bại", 1, true) ~= nil)
+			or (winName == "RushResult" and #titleLow > 0 and (string.find(titleLow, "cleared", 1, true) == nil) and (string.find(titleLow, "victory", 1, true) == nil))
 		local bossHpLeft = ScriptStorage.Stats.LastActiveBossHpRatio
 		if isDefeat and bossHpLeft == nil then
 			for _, desc in ipairs(win:GetDescendants()) do
@@ -6586,9 +6615,6 @@ local function HandleTutorialAndUrgentModals()
 				ScriptStorage.Stats.LastLossClock = nowLoss
 				ScriptStorage.Stats.Losses = (ScriptStorage.Stats.Losses or 0) + 1
 			end
-		end
-		if pd.Power >= 87500 then
-			ClearTargetPowerGate("rush:bijuu")
 		end
 		local rushGated = IsTargetPowerGated("rush:bijuu", pd.Power, curSig)
 		local hasUrgentEvent = snap and (
@@ -7609,15 +7635,6 @@ local function ProcessGuildAndTavern(snap, now)
 			task.wait(0.25)
 		end
 	end
-
-	if shouldStartGuildBoss and ScriptStorage.PlayerData.ActiveInstance == "Infinite" then
-		ScriptStorage.Stats.GuildBossReady = false
-		ScriptStorage.Stats.LastGuildTavernCheck = now - 95
-		ScriptStorage.Stats.ActiveTaskLabel = "Guild Boss • Daily Attempt"
-		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "GuildController", "Calling Remotes.Guild('bossstart')")
-		InvokeGameAction("Guild", "bossstart")
-		return
-	end
 end
 
 local function MatchesBannerFilter(filterList, candidateNames)
@@ -8316,9 +8333,13 @@ local function ProcessGearAndBlacksmith(snap, now)
 		for _ = 1, upSteps do
 			local okUp, resUp = InvokeGameAction("GearAction", "upgrade", snap.GearUpgradeId)
 			if not okUp or (type(resUp) == "table" and resUp.ok == false) then
-				break
+				task.wait(0.25)
+				okUp, resUp = InvokeGameAction("GearAction", "upgrade", snap.GearUpgradeId)
+				if not okUp or (type(resUp) == "table" and resUp.ok == false) then
+					break
+				end
 			end
-			task.wait(0.05)
+			task.wait(0.22)
 		end
 	end
 
@@ -8630,7 +8651,6 @@ local function RunFastProgressionPass(snap, now)
 	runStep("Pets", function() ProcessPets(snap, now) end)
 	runStep("Crests", function() ProcessCrests(snap, now) end)
 	runStep("Gear", function() ProcessGearAndBlacksmith(snap, now) end)
-	runStep("Exchange", function() ProcessExchangeAutoBuy(snap, now) end)
 end
 
 local function RunKaitunTick()
@@ -8638,15 +8658,10 @@ local function RunKaitunTick()
 	local snap = ScriptStorage.LiveSnapshot
 	local now = os.clock()
 
-	if not snap or (tonumber(snap.Tut) or 2) >= 2 then
-		RunFastProgressionPass(snap, now)
-	end
-
 	if HandleTutorialAndUrgentModals() then
 		return
 	end
 
-	SyncOptimalServerSettings(snap, now)
 	if Config.Combat.AutoBattleAndSpecial and snap then
 		if snap.FocusTargetId and snap.FocusTargetId ~= ScriptStorage.Stats.LastFocusedFoeId then
 			ScriptStorage.Stats.LastFocusedFoeId = snap.FocusTargetId
@@ -8659,22 +8674,11 @@ local function RunKaitunTick()
 		end
 	end
 
-	if snap and (tonumber(snap.Tut) or 2) < 2 then
-		ProcessClaimsAndCodes(snap, now)
-	end
-	ProcessGuildAndTavern(snap, now)
-
 	local mode = Config.Combat.Mode
 	local curSig = (snap and snap.TeamSig) or ScriptStorage.Stats.CurrentTeamSig
-	if pd.Power >= 87500 then
-		ClearTargetPowerGate("rush:bijuu")
-	end
 	local rushGated = IsTargetPowerGated("rush:bijuu", pd.Power, curSig)
 	local canPivotRaid = (pd.Level >= Config.Combat.MinLevelForRaidPivot)
 		and (pd.Power >= Config.Combat.MinPowerForRaid)
-	local isBossContext = (pd.ActiveInstance == "Raid" or pd.ActiveInstance == "WorldOrGuildBoss" or pd.ActiveInstance == "BossRush" or canPivotRaid)
-
-	ProcessCooking(snap, now, isBossContext)
 
 	local sessSec = math.max(1, TimeTracker:GetSessionSeconds())
 	local gemDelta = math.max(0, tonumber(pd.SessionGemsEarned) or 0)
@@ -10488,6 +10492,47 @@ task.spawn(function()
 	end)
 	LastWebhookSentClock = os.clock()
 
+	task.spawn(function()
+		while IsInstanceAlive() do
+			if KeyState.Valid and Config.General.AutoFarm then
+				local snapP = ScriptStorage.LiveSnapshot
+				local nowP = os.clock()
+				if snapP then
+					if (tonumber(snapP.Tut) or 2) >= 2 then
+						RunFastProgressionPass(snapP, nowP)
+						local pdP = ScriptStorage.PlayerData
+						local canPivotP = (pdP.Level >= Config.Combat.MinLevelForRaidPivot) and (pdP.Power >= Config.Combat.MinPowerForRaid)
+						local isBossP = (pdP.ActiveInstance == "Raid" or pdP.ActiveInstance == "WorldOrGuildBoss" or pdP.ActiveInstance == "BossRush" or canPivotP)
+						pcall(ProcessCooking, snapP, nowP, isBossP)
+					else
+						pcall(ProcessClaimsAndCodes, snapP, nowP)
+					end
+				end
+			end
+			task.wait(0.50)
+		end
+	end)
+
+	task.spawn(function()
+		while IsInstanceAlive() do
+			if KeyState.Valid and Config.General.AutoFarm then
+				local snapH = ScriptStorage.LiveSnapshot
+				local nowH = os.clock()
+				if snapH and (tonumber(snapH.Tut) or 2) >= 2 then
+					local okEx, errEx = pcall(ProcessExchangeAutoBuy, snapH, nowH)
+					if not okEx then
+						DebugLogEvery("tick.Exchange", "WARN", "Progression [Exchange] error: " .. tostring(errEx), 30)
+					end
+					local okGt, errGt = pcall(ProcessGuildAndTavern, snapH, nowH)
+					if not okGt then
+						DebugLogEvery("tick.GuildTavern", "WARN", "Progression [GuildTavern] error: " .. tostring(errGt), 30)
+					end
+				end
+			end
+			task.wait(1.5)
+		end
+	end)
+
 	while IsInstanceAlive() do
 		if not KeyState.Valid then
 			SetTask("License session expired or revoked: " .. tostring(KeyState.Message), "KeyGuard", "Paused until valid key")
@@ -10513,7 +10558,7 @@ task.spawn(function()
 				end)
 			end
 
-			task.wait(Config.General.LoopIntervalSeconds)
+			task.wait(math.min(0.20, tonumber(Config.General.LoopIntervalSeconds) or 0.20))
 		end
 	end
 end)
@@ -10579,8 +10624,8 @@ local function FindHolderInCurrentServer()
 end
 
 local function IsSafeToTeleportForTrade(snap)
-	local instNow = tostring((ScriptStorage.PlayerData and ScriptStorage.PlayerData.CurrentInstance) or "")
-	if instNow == "Raid" or instNow == "WorldOrGuildBoss" or instNow == "BossRush" or instNow == "ElemRush" or instNow == "SecretBoss" or instNow == "Arena" then
+	local instNow = tostring((ScriptStorage.PlayerData and ScriptStorage.PlayerData.ActiveInstance) or "")
+	if instNow == "Raid" or instNow == "WorldOrGuildBoss" or instNow == "BossRush" or instNow == "ElemRush" or instNow == "SecretBoss" or instNow == "Arena" or instNow == "PvP" then
 		return false
 	end
 	if ScriptStorage.Stats.SecretBossActive or (snap and snap.FieldHasSecretBoss) then
@@ -11021,7 +11066,7 @@ local function RunAutoTradeHolderStep()
 	if (now - AutoTradeState.LastHeartbeatAt) >= TRADE_COORDINATOR.HolderHeartbeatSeconds or AutoTradeState.LastHeartbeatJobId ~= game.JobId then
 		AutoTradeState.LastHeartbeatAt = now
 		AutoTradeState.LastHeartbeatJobId = game.JobId
-		TradeCoordinatorRequest("POST", "/trade/holder/heartbeat", {
+		local okHb, _, errHb = TradeCoordinatorRequest("POST", "/trade/holder/heartbeat", {
 			userId = LocalPlayer.UserId,
 			username = LocalPlayer.Name,
 			placeId = game.PlaceId,
@@ -11034,11 +11079,14 @@ local function RunAutoTradeHolderStep()
 			tradeOk = snap.TradeOk == true,
 			verifyBlocked = snap.TradeVerifyBlocked == true,
 		})
+		if not okHb then
+			DebugLogEvery("trade.hb.err", "WARN", "AutoTrade Holder heartbeat failed: " .. tostring(errHb), 45)
+		end
 	end
 
 	if (now - AutoTradeState.LastHolderPollAt) >= TRADE_COORDINATOR.HolderPollSeconds then
 		AutoTradeState.LastHolderPollAt = now
-		local okP, resP = TradeCoordinatorRequest("POST", "/trade/holder/poll", {
+		local okP, resP, errP = TradeCoordinatorRequest("POST", "/trade/holder/poll", {
 			userId = LocalPlayer.UserId,
 			username = LocalPlayer.Name,
 			placeId = game.PlaceId,
@@ -11049,7 +11097,9 @@ local function RunAutoTradeHolderStep()
 			freePets = snap.PetBagFree or 0,
 			busy = AutoTradeState.Active == true,
 		})
-		if okP and type(resP) == "table" then
+		if not okP then
+			DebugLogEvery("trade.hpoll.err", "WARN", "AutoTrade Holder poll failed: " .. tostring(errP), 45)
+		elseif type(resP) == "table" then
 			if type(resP.lease) == "table" and tonumber(resP.lease.senderUserId) then
 				AutoTradeState.ExpectedSenderId = tonumber(resP.lease.senderUserId)
 				AutoTradeState.ExpectedSenderName = tostring(resP.lease.senderUsername or "")
@@ -11084,7 +11134,13 @@ local function RunAutoTradeSenderStep()
 	local snap = ScriptStorage.LiveSnapshot
 	if not snap or AutoTradeState.Teleporting or AutoTradeState.InSession then return end
 	local plan = snap.TradePlan
-	if not plan or not plan.ShouldTrade then return end
+	if not plan then return end
+	if not plan.ShouldTrade then
+		if plan.TotalEntries > 0 and not plan.Eligible then
+			DebugLogEvery("trade.ineligible", "WARN", string.format("AutoTrade blocked (Lv=%d, TradeOk=%s, VerifyBlocked=%s) with %d pending item(s)", tonumber(snap.Level) or 0, tostring(snap.TradeOk), tostring(snap.TradeVerifyBlocked), plan.TotalEntries), 120)
+		end
+		return
+	end
 	local now = os.clock()
 	if (now - AutoTradeState.LastSenderActionAt) < TRADE_COORDINATOR.SenderPollSeconds then
 		return
@@ -11101,7 +11157,7 @@ local function RunAutoTradeSenderStep()
 		return
 	end
 
-	local okC, resC = TradeCoordinatorRequest("POST", "/trade/sender/claim", {
+	local okC, resC, errC = TradeCoordinatorRequest("POST", "/trade/sender/claim", {
 		userId = LocalPlayer.UserId,
 		username = LocalPlayer.Name,
 		placeId = game.PlaceId,
@@ -11113,6 +11169,7 @@ local function RunAutoTradeSenderStep()
 		needPetSlots = #plan.Pets,
 	})
 	if not okC or type(resC) ~= "table" then
+		DebugLogEvery("trade.claim.err", "WARN", "AutoTrade Sender claim failed: " .. tostring(errC or "invalid_response"), 45)
 		if sameServerHolder then
 			ExecuteSenderTradeSession(sameServerHolder, nil)
 		end
@@ -11140,7 +11197,13 @@ local function RunAutoTradeSenderStep()
 			if hPlr then ExecuteSenderTradeSession(hPlr, leaseId) end
 		elseif IsSafeToTeleportForTrade(snap) then
 			SafeTeleportToJob(resC.targetJobId, "sender_to_holder")
+		else
+			DebugLogEvery("trade.wait.safe", "TRADE", "Waiting for current combat instance to end before hopping to Holder " .. tostring(resC.holderUsername or "?"), 20)
 		end
+	elseif action == "NO_HOLDER" then
+		DebugLogEvery("trade.noholder", "TRADE", "No online AutoTrade Holder found on coordinator (waiting for Holder heartbeat)", 60)
+	elseif action == "BUSY" then
+		DebugLogEvery("trade.busy", "TRADE", "All online AutoTrade Holders are busy with another Sender -> retrying", 30)
 	elseif action == "WAIT_HOLDER_HOP" then
 		DebugLogEvery("trade.wait.holder", "TRADE", string.format("Holder %s server full -> waiting for Holder to hop into our server", tostring(resC.holderUsername or "?")), 20)
 	elseif action == "WAIT_QUIET_SERVER" then
@@ -11164,12 +11227,19 @@ if Config.AutoTrade.Enabled and (Config.AutoTrade.Role == "Sender" or Config.Aut
 			task.wait(0.5)
 		end
 		BindTradeEventListener()
+		DebugLog("TRADE", string.format("AutoTrade started | Role=%s | Coord=%s | Holders=%d", tostring(Config.AutoTrade.Role), (#tostring(TRADE_COORDINATOR.BaseUrl or "") > 0) and "ON" or "LOCAL", #Config.AutoTrade.Holders))
 		while IsInstanceAlive() do
 			if KeyState.Valid then
 				if Config.AutoTrade.Role == "Holder" then
-					pcall(RunAutoTradeHolderStep)
+					local okH, errH = pcall(RunAutoTradeHolderStep)
+					if not okH then
+						DebugLogEvery("trade.holder.err", "WARN", "AutoTrade Holder error: " .. tostring(errH), 30)
+					end
 				elseif Config.AutoTrade.Role == "Sender" then
-					pcall(RunAutoTradeSenderStep)
+					local okS, errS = pcall(RunAutoTradeSenderStep)
+					if not okS then
+						DebugLogEvery("trade.sender.err", "WARN", "AutoTrade Sender error: " .. tostring(errS), 30)
+					end
 				end
 			end
 			task.wait(1.0)
