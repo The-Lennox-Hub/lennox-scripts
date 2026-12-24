@@ -214,19 +214,16 @@ local function TriggerGuiButton(btn)
 end
 
 local DEFAULT_CONFIG = {
-	-- [SỬA] Tách riêng BoostFps (tắt toàn bộ hiệu ứng, đồ họa, âm thanh gây lag/nóng, KHÔNG màn đen) và BlackScreen (bật màn đen)
-	BoostFps = false, -- [SỬA]
+	BoostFps = false,
 	FpsCap = 30,
-	BlackScreen = false, -- [SỬA] thay RemoveSFX thành BlackScreen
+	BlackScreen = false,
 
-	-- [SỬA] Cấu hình Webhook dạng bảng tính theo giây (mặc định tự báo khi nổ Limited / Secret / Divine và tự che username)
-	Webhook = { -- [SỬA]
-		Enabled = false, -- [SỬA]
-		URL = "", -- [SỬA]
-		Interval = 300, -- [SỬA] tính theo giây
-	}, -- [SỬA]
+	Webhook = {
+		Enabled = false,
+		URL = "",
+		Interval = 300,
+	},
 
-	-- [SỬA] Danh sách khóa & giữ lại trong kho (chỉ bảo vệ chống bán / rã / fuse / tiêu thẻ / roll đè, KHÔNG ép mang đồ/tướng yếu ra trận)
 	KeepList = {
 		Heroes = {
 			"Soul King",
@@ -238,10 +235,10 @@ local DEFAULT_CONFIG = {
 		},
 		Pets = {
 			"Wish Dragon",
-			"Frost Chimera", -- [THÊM MỚI] Divine Pet sự kiện Update 4 Pixelmas
+			"Frost Chimera",
 			"Ten-Tails",
 			"Cursed Queen",
-			"Aurora Wolf", -- [THÊM MỚI] Secret Pet từ Winter Egg Update 4
+			"Aurora Wolf",
 			"Wheel Guardian",
 		},
 		Gear = {
@@ -249,7 +246,7 @@ local DEFAULT_CONFIG = {
 			"Heavenly Dragon Mantle",
 			"Abyssal Carapace",
 			"Fused Devil Scythe",
-			"Glacier Leash", -- [THÊM MỚI] Secret Gear rơi từ Krampus Raid Update 4
+			"Glacier Leash",
 			"Gun Devil's Maw",
 		},
 		Crests = {
@@ -263,14 +260,13 @@ local DEFAULT_CONFIG = {
 
 	General = {
 		AutoFarm = true,
-		AutoClearTutorial = true, -- [THÊM MỚI] tự động vượt hướng dẫn tân thủ trên acc trắng
-		UnlockAllGamepasses = true, -- [THÊM MỚI] mở khóa toàn bộ Gamepass phía Client (autoskip Summon, instantcrest UI, VIP, Shop OWNED) mà không làm sai trần túi Server
+		AutoClearTutorial = true,
+		UnlockAllGamepasses = true,
 		FpsCap = 30,
 		AntiAfk = true,
 		AutoRejoinOnKick = true,
-		LoopIntervalSeconds = 0.35, -- [SỬA] giảm chu kỳ quét chính xuống 0.35s để bắt bảng kết quả & chuyển wave/ván tức thì
+		LoopIntervalSeconds = 0.35,
 	},
-	-- [SỬA] Đã xóa bảng CodesAndClaims khỏi Config; toàn bộ 9 tính năng nhận Offline, Codes, Daily, Group, Quests, Index, Milestones, Boss Bags, Guild & Tavern chạy cố định tự động trong source!
 	Cooking = {
 		AutoCookAndEat = true,
 		FarmingFood = "Taiyaki",
@@ -279,13 +275,13 @@ local DEFAULT_CONFIG = {
 	},
 	TeamAndHeroes = {
 		AutoEquipBestTeam = true,
-		AutoApplyDuplicates = true, -- [THÊM MỚI] tự cộng Grade (+1..+5) cho tướng trùng để tăng chỉ số & lấy thưởng Bond +5,000 Gems
+		AutoApplyDuplicates = true,
 		AutoLevelHeroes = true,
 		AutoAwakenMythics = true,
-		AutoBondFocus = true, -- [THÊM MỚI] tự xoay Bond Focus sang tướng trong đội hình chính chưa max Bond Lv.10
-		AutoSkillTree = true, -- [THÊM MỚI] tự nâng Skill Tree khi game mở khóa tính năng (Shared.SkillTree.Enabled)
+		AutoBondFocus = true,
+		AutoSkillTree = true,
 		UseSecretItemsFromBag = false,
-		PriorityHeroes = { -- [SỬA] cập nhật bảng xếp hạng Meta Update 3.2 (Divine, 5 Secret, 15 Mythic, 12 Top Legendary/Epic Awaken)
+		PriorityHeroes = {
 			"Soul King",
 			"Contract Queen",
 			"Number One Hero",
@@ -325,38 +321,34 @@ local DEFAULT_CONFIG = {
 		},
 	},
 	SummonAndRoll = {
-		-- [SỬA] Đổi SummonMode -> Mode, "Banner" -> "Summon" theo yêu cầu:
-		--   "Gems"   = Chỉ farm & tích Gem, KHÔNG dùng Gem để quay
-		--   "Summon" = Có Gem là quay theo cấu hình Banner / Luck / Amount bên dưới
-		Mode = "Summon", -- [SỬA] "Gems" | "Summon" (vẫn tương thích ngược nếu cấu hình cũ truyền SummonMode / "Banner")
-		SummonBannerType = "Standard", -- [THÊM MỚI] "Standard" | "Limited" | "Both"
-		SummonLuck = "normal", -- [THÊM MỚI] "normal" | "gold" | "diamond" | "auto"
-		SummonAmount = 50, -- [THÊM MỚI] 1 | 10 | 50 | "max" (tự chọn lớn nhất đủ tiền trong 50 -> 10 -> 1)
-		-- [THÊM MỚI] Để trống {} = quay TẤT CẢ banner! Điền tên (VD {"Devil's Footprints", "Guardian Overseer"}) = tích Gem, CHỈ gặp 1 trong các tên đó mới quay!
+		Mode = "Summon",
+		SummonBannerType = "Standard",
+		SummonLuck = "normal",
+		SummonAmount = 50,
 		TargetStandardBanners = {},
 		TargetLimitedBanners = {},
-		AutoClaimDailyFreeX10 = true, -- [THÊM MỚI] nhận lượt quay x10 miễn phí mỗi 24h trên Standard Banner (không tốn Gem)
+		AutoClaimDailyFreeX10 = true,
 		AutoSummonHeroes = true,
 		SummonBatch10 = true,
-		SummonTier = "normal", -- Giữ tương thích ngược với SummonLuck
-		MinGemsReserve = 0, -- [SỬA] 0 = có đủ Gem là quay theo SummonMode; tăng lên nếu muốn giữ quỹ Gem dự phòng
-		FoundationTargetPower = 160000, -- [THÊM MỚI] mốc lực chiến nền móng (đủ thông World 1 9-5, quét 10/10 Vĩ Thú & cày Abyss Raid trước khi chuyển sang Config người dùng)
+		SummonTier = "normal",
+		MinGemsReserve = 0,
+		FoundationTargetPower = 160000,
 		EarlyBuildMinTeamCount = 4,
 		StopSummonIfOwnDivine = false,
 		AutoHatchPetEggs = true,
 		AutoHatchBeastEggs = true,
-		AutoHatchWinterEggs = true, -- [THÊM MỚI] mở Winter Egg theo Config (tắt false sẽ giữ nguyên trứng sự kiện trong Balo)
-		AutoOpenCharmCapsules = true, -- [THÊM MỚI] mở Charm Capsule / Christmas Charm Capsule theo Config
+		AutoHatchWinterEggs = true,
+		AutoOpenCharmCapsules = true,
 		AutoEquipBestPet = true,
-		AutoFusePets = true, -- [THÊM MỚI] tự hợp nhất Pet trùng vào bản mạnh nhất để nâng Sao (tối đa 5 sao)
-		AutoSellExtraPets = true, -- [THÊM MỚI] tự bán Pet Rare/Epic dư không sao không shiny khi túi Pet gần đầy
-		AutoLockBestPets = true, -- [THÊM MỚI] tự khóa Pet Divine/Secret/Shiny và Pet trong KeepList.Pets
+		AutoFusePets = true,
+		AutoSellExtraPets = true,
+		AutoLockBestPets = true,
 		PriorityPets = {
 			"Wish Dragon",
-			"Frost Chimera", -- [THÊM MỚI] Divine Pet Update 4
+			"Frost Chimera",
 			"Ten-Tails",
 			"Cursed Queen",
-			"Aurora Wolf", -- [THÊM MỚI] Secret Pet Update 4
+			"Aurora Wolf",
 			"Wheel Guardian",
 			"Five-Tail Horse",
 			"Eight-Tail Ox",
@@ -372,37 +364,37 @@ local DEFAULT_CONFIG = {
 		},
 	},
 	Blacksmith = {
-		AutoGearAutoSalvage = true, -- [THÊM MỚI] tự cấu hình Auto-Salvage phía server giữ đồ hiếm/S-tier, rã đồ thấp lấy Ore+Gems
-		AutoEquipBestGear = true, -- [THÊM MỚI] tự gắn 2 món trang bị mạnh nhất cho từng tướng trong đội hình chính (tránh trùng tên)
-		AutoLockBestGear = true, -- [THÊM MỚI] tự khóa đồ Divine/Secret/Limited/Tier X và đồ trong KeepList.Gear
+		AutoGearAutoSalvage = true,
+		AutoEquipBestGear = true,
+		AutoLockBestGear = true,
 		AutoUpgradeGear = true,
 		MaxSafeUpgradeLevel = 5,
-		AutoLimitBreakWithDupes = true, -- [SỬA] chỉ tự ghép đồ trùng +5 -> +10 cho Common..Legendary (r<=4, tốn 0 Gems + 1 phôi); giữ nguyên Mythic+ (r>=5) để Trade
-		AutoReforgeStats = true, -- [SỬA] cố định tự tẩy chỉ số xoay vòng A -> S -> X cho 8 trang bị Mythic+ đang mặc trên đội hình chính
-		MinOreReserve = 3000, -- [SỬA] hạ đệm từ 15,000 -> 3,000 Ore (đủ rèn Awakening Medal, giải phóng Ore tồn kho tẩy chỉ số)
-		KeepReforgeTiers = { "X", "S", "A" }, -- [SỬA] xoay vòng đều 8 món: đủ A -> đủ S -> tẩy X (khi Ore >= 10,000)
+		AutoLimitBreakWithDupes = true,
+		AutoReforgeStats = true,
+		MinOreReserve = 3000,
+		KeepReforgeTiers = { "X", "S", "A" },
 	},
-	Guild = { -- [SỬA] danh sách Guild mục tiêu để acc phụ tự join lần lượt (đầy hết hoặc để trống sẽ tự vào Guild OPEN khác)
-		TargetGuilds = {}, -- [THÊM MỚI] VD: { "LENNOX1", "LENNOX2" }
-	}, -- [SỬA]
-	Exchange = { -- [SỬA] cố định tự mua tối ưu trong source từ Lv.50 (CHỈ MUA, không bán); người dùng chỉ cần điền AutoBuyExchange
-		AutoBuy = true, -- [THÊM MỚI]
-		BuyList = {}, -- [THÊM MỚI] danh sách tên món ưu tiên mua (trống {} = tự mua Gear Mythic còn thiếu với giá tối ưu thấp nhất)
-		MaxGuideRatio = 1.05, -- [THÊM MỚI] khóa chống bị lái giá: chỉ mua khi BestAsk <= 105% GuidePrice (Recent Avg)
-	}, -- [SỬA]
+	Guild = {
+		TargetGuilds = {},
+	},
+	Exchange = {
+		AutoBuy = true,
+		BuyList = {},
+		MaxGuideRatio = 1.05,
+	},
 	Combat = {
-		Mode = "All", -- [SỬA] "All" | "Infinite" | "Story" | "Raid"
-		AutoBattleAndSpecial = true, -- [SỬA] tự bật nút AUTO trong HUD để tướng tự tung Ultimate & kỹ năng trang bị
-		AutoFightSecretBoss = true, -- [THÊM MỚI] tự bấm FIGHT! ngay khi popup Golden Sky Emperor xuất hiện (trước khi đếm ngược 10s hết hạn)
-		AutoUseReviveToken = false, -- [THÊM MỚI] false = Give Up khi thua để tiết kiệm Token; true = dùng Revive Token nếu có (tuyệt đối không tiêu Robux)
-		AutoElementalRush = true, -- [THÊM MỚI] tự đánh Elemental Rush khi đội hình khắc hệ đủ mạnh
+		Mode = "All",
+		AutoBattleAndSpecial = true,
+		AutoFightSecretBoss = true,
+		AutoUseReviveToken = false,
+		AutoElementalRush = true,
 		PrioritizeWorldBoss = true,
 		PrioritizeTailedBeastRush = true,
 		PreferredRaid = "Auto",
 		PreferredDifficulty = "Highest",
-		MinLevelForRaidPivot = 1, -- [SỬA] Solo Raid không khóa Lv.55, mở ngay khi đủ Rec. Power của Boss
-		MinPowerForRaid = 30000, -- [SỬA] khớp chuẩn Rec. Power 30,000 của Arsenal Horror Normal
-		MinPowerForBeastRush = 41500, -- [SỬA] khớp chuẩn Rec. Power 41,500 của Nhất Vĩ (One-Tailed Sand Tanuki)
+		MinLevelForRaidPivot = 1,
+		MinPowerForRaid = 30000,
+		MinPowerForBeastRush = 41500,
 	},
 }
 
@@ -6890,17 +6882,18 @@ local function ProcessGuildAndTavern(snap, now)
 
 	local shouldStartGuildBoss = false
 	if #snap.GuildId > 0 then
-		InvokeGameAction("Guild", "checkin")
-		task.wait(0.12)
-		InvokeGameAction("Guild", "bossclaim")
-		task.wait(0.12)
 		local okV, gView = InvokeGameAction("Guild", "view")
 		if okV and type(gView) == "table" then
-			if type(gView.chest) == "table" and (gView.chest.claim == true or (gView.chest.claimed ~= true and gView.chest.claim ~= false)) then
+			if gView.checked ~= true then
+				InvokeGameAction("Guild", "checkin")
+				task.wait(0.12)
+			end
+			local gData = (type(gView.guild) == "table" and gView.guild) or gView
+			if type(gData.chest) == "table" and gData.chest.claim == true then
 				InvokeGameAction("Guild", "claim")
 				task.wait(0.12)
 			end
-			local qList = (type(gView.quests) == "table" and type(gView.quests.list) == "table") and gView.quests.list or (type(gView.quests) == "table" and gView.quests or nil)
+			local qList = (type(gData.quests) == "table" and type(gData.quests.list) == "table") and gData.quests.list or (type(gData.quests) == "table" and gData.quests or nil)
 			if type(qList) == "table" then
 				for _, q in ipairs(qList) do
 					if type(q) == "table" and q.id then
@@ -6912,8 +6905,8 @@ local function ProcessGuildAndTavern(snap, now)
 					end
 				end
 			end
-			if type(gView.milestones) == "table" then
-				for _, m in ipairs(gView.milestones) do
+			if type(gData.milestones) == "table" then
+				for _, m in ipairs(gData.milestones) do
 					if type(m) == "table" and m.id then
 						local canClaimM = (((tonumber(m.have) or 0) >= (tonumber(m.goal) or 1)) and (not m.got)) or (m.ready and not m.claimed)
 						if canClaimM then
@@ -6923,13 +6916,13 @@ local function ProcessGuildAndTavern(snap, now)
 					end
 				end
 			end
-			if type(gView.boss) == "table" then
-				if gView.boss.claim == true then
+			if type(gData.boss) == "table" then
+				if gData.boss.claim == true then
 					InvokeGameAction("Guild", "bossclaim")
 					task.wait(0.12)
 				end
-				local triesLeft = tonumber(gView.boss.tries) or 0
-				local canFightGb = (not gView.boss.dead and triesLeft > 0)
+				local triesLeft = tonumber(gData.boss.tries) or 0
+				local canFightGb = (gData.boss.dead ~= true and triesLeft > 0)
 				ScriptStorage.Stats.GuildBossReady = canFightGb
 				ScriptStorage.Stats.GuildBossTriesLeft = canFightGb and triesLeft or 0
 				if canFightGb and ScriptStorage.PlayerData.ActiveInstance == "Infinite" then
