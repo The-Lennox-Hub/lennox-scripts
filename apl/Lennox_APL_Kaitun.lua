@@ -1626,7 +1626,7 @@ local function RegisterRareFingerprint(fingerprint, category, name, rarity)
 		return
 	end
 	ScriptStorage.KnownRareFingerprints[fingerprint] = true
-	if ScriptStorage.BaselineSnapshotDone then
+	if ScriptStorage.BaselineSnapshotDone and os.clock() >= (tonumber(ScriptStorage.Stats.SuppressRareDropUntil) or 0) then
 		local rec = {
 			Category = category,
 			Name = name,
@@ -3121,7 +3121,9 @@ local function RunDataBridgeSnapshot()
 				local isLimitedPet = (rIdx < 5) and ((type(pDef) == "table" and pDef.limited == true) or string.lower(tostring(rName)) == "limited")
 				pRec.IsLimited = isLimitedPet
 				pRec.KeepByUser = keepByUser
-				if (rIdx >= 5 or isLimitedPet or (rIdx >= 4 and shiny)) and not keepByUser and not locked then
+				local isSenderAutoTrade = (type(Config.AutoTrade) == "table" and Config.AutoTrade.Enabled == true and Config.AutoTrade.Role == "Sender")
+				local skipSenderTradePetLock = isSenderAutoTrade and (not isEq) and (rIdx >= AUTO_TRADE_HIGH_VALUE.MinPetRarityAuto or AUTO_TRADE_HIGH_VALUE.Pets[pKey] == true or (rIdx >= 4 and shiny))
+				if (rIdx >= 5 or isLimitedPet or (rIdx >= 4 and shiny)) and not keepByUser and not locked and not skipSenderTradePetLock and not ScriptStorage.Stats.TradeLockHold then
 					table.insert(snap.PetsToLock, uidStr)
 				end
 				RegisterRareFingerprint("pet:" .. uidStr, "Pet", pName, isLimitedPet and "Limited" or rName)
@@ -3869,8 +3871,10 @@ local function RunDataBridgeSnapshot()
 				gearByType[gType] = gearByType[gType] or {}
 				table.insert(gearByType[gType], gRec)
 
+				local isSenderAutoTrade = (type(Config.AutoTrade) == "table" and Config.AutoTrade.Enabled == true and Config.AutoTrade.Role == "Sender")
+				local skipSenderTradeGearLock = isSenderAutoTrade and (wearer == nil) and (rIdx >= AUTO_TRADE_HIGH_VALUE.MinGearRarityAuto or AUTO_TRADE_HIGH_VALUE.Gear[gType] == true or (rIdx >= 5 and gradeId == "X"))
 				local isSpecial = (not keepGearByUser) and ((rIdx >= 6) or (gradeId == "X") or (type(gDef) == "table" and (gDef.limited or gDef.secret or gDef.divine)))
-				if isSpecial and not locked then
+				if isSpecial and not locked and not skipSenderTradeGearLock and not ScriptStorage.Stats.TradeLockHold then
 					table.insert(snap.GearToLock, gIdStr)
 				end
 				local rareGearTag = ((type(gDef) == "table" and gDef.limited) and not RARE_RARITIES[rName]) and "Limited" or rName
@@ -6098,7 +6102,7 @@ local function RunDataBridgeSnapshot()
 							or (extraTradeTerms["mythicgear"] and g.RarityIdx >= 5)
 							or (extraTradeTerms["limitedgear"] and g.RarityIdx >= 6)
 							or (extraTradeTerms["secretgear"] and g.RarityIdx >= 7)
-						local keepForOwnTeam = (g.RarityIdx == 5 and mainTeamMythicCount < 8 and not extraTradeTerms[gKeyLow] and not extraTradeTerms[gNameLow])
+						local keepForOwnTeam = (g.RarityIdx >= 5 and g.RarityIdx <= 6 and mainTeamMythicCount < 8 and not extraTradeTerms[gKeyLow] and not extraTradeTerms[gNameLow])
 						if isHighVal and not keepForOwnTeam then
 							table.insert(tradeGear, {
 								Id = g.Id,
@@ -6617,13 +6621,15 @@ local function HandleTutorialAndUrgentModals()
 			end
 		end
 		local rushGated = IsTargetPowerGated("rush:bijuu", pd.Power, curSig)
-		local hasUrgentEvent = snap and (
+		local pHop = ScriptStorage.Stats.PendingTradeHop
+		local hasPendingTradeHop = (type(pHop) == "table" and type(pHop.JobId) == "string" and #pHop.JobId > 0 and pHop.JobId ~= game.JobId and (os.clock() - (tonumber(pHop.SetAt) or 0)) <= 150)
+		local hasUrgentEvent = hasPendingTradeHop or (snap and (
 			(Config.Combat.PrioritizeWorldBoss and snap.WorldBossUp and not ScriptStorage.Stats.WorldBossDead)
 			or ScriptStorage.Stats.GuildBossReady
 			or ((not rushGated) and Config.Combat.PrioritizeTailedBeastRush and (snap.RushRestLeft or 0) <= 0 and pd.Power >= Config.Combat.MinPowerForBeastRush)
 			or (snap.ArenaSeasonInfo and snap.ArenaSeasonInfo.CanFight == true)
 			or (Config.Combat.AutoElementalRush and snap.ElemRushTarget ~= nil)
-		)
+		))
 		local raidEligible = snap and modeNow ~= "Story" and modeNow ~= "Infinite"
 			and pd.Level >= Config.Combat.MinLevelForRaidPivot and pd.Power >= Config.Combat.MinPowerForRaid and snap.OptimalRaidPlan ~= nil
 		local pxWantsWaves = (snap and snap.Pixelmas and snap.Pixelmas.NeedsWavesQuest == true)
@@ -7422,6 +7428,7 @@ local function ProcessGuildAndTavern(snap, now)
 		for i = 1, math.min(5, #snap.TokenShopBuys) do
 			local b = snap.TokenShopBuys[i]
 			SetTask(string.format("Buying %s from %s Shop (%d Tokens)", b.Name, string.upper(b.Shop), b.Price), "TokenShop", "Calling TokenShop('buy')")
+			ScriptStorage.Stats.SuppressRareDropUntil = os.clock() + 10
 			InvokeGameAction("TokenShopAction", "buy", b.Shop, b.Id)
 			task.wait(0.2)
 		end
@@ -7986,7 +7993,7 @@ local function ProcessPets(snap, now)
 		task.wait(0.2)
 	end
 
-	if #snap.PetsToLock > 0 then
+	if (not ScriptStorage.Stats.TradeLockHold) and #snap.PetsToLock > 0 then
 		for i = 1, math.min(8, #snap.PetsToLock) do
 			InvokeGameAction("PetAction", "lock", snap.PetsToLock[i], true)
 			task.wait(0.05)
@@ -8287,7 +8294,7 @@ local function ProcessGearAndBlacksmith(snap, now)
 		task.wait(0.15)
 	end
 
-	if Config.Blacksmith.AutoLockBestGear and #snap.GearToLock > 0 then
+	if (not ScriptStorage.Stats.TradeLockHold) and Config.Blacksmith.AutoLockBestGear and #snap.GearToLock > 0 then
 		for i = 1, math.min(6, #snap.GearToLock) do
 			InvokeGameAction("GearAction", "lock", snap.GearToLock[i], true)
 			task.wait(0.05)
@@ -8333,13 +8340,13 @@ local function ProcessGearAndBlacksmith(snap, now)
 		for _ = 1, upSteps do
 			local okUp, resUp = InvokeGameAction("GearAction", "upgrade", snap.GearUpgradeId)
 			if not okUp or (type(resUp) == "table" and resUp.ok == false) then
-				task.wait(0.25)
+				task.wait(0.20)
 				okUp, resUp = InvokeGameAction("GearAction", "upgrade", snap.GearUpgradeId)
 				if not okUp or (type(resUp) == "table" and resUp.ok == false) then
 					break
 				end
 			end
-			task.wait(0.22)
+			task.wait(0.10)
 		end
 	end
 
@@ -8509,6 +8516,7 @@ local function ProcessPixelmasEvent(snap, now)
 			"PixelmasEvent",
 			string.format("Shards: %s | Tomorrow Reserve: %s", FormatNumber(px.Shards), FormatNumber(px.TomorrowReserve))
 		)
+		ScriptStorage.Stats.SuppressRareDropUntil = os.clock() + 10
 		InvokeGameAction("PixelmasBuy", b.CurDay, b.Id, b.Purchased, b.Price)
 		task.wait(0.2)
 		return
@@ -8544,6 +8552,7 @@ local function ProcessExchangeAutoBuy(snap, now)
 		for i = 1, math.min(5, #ex.CollectOfferIds) do
 			local oid = ex.CollectOfferIds[i]
 			SetTask("Collecting completed Exchange offer...", "Exchange", "Calling Exchange/Collect")
+			ScriptStorage.Stats.SuppressRareDropUntil = os.clock() + 10
 			InvokeGameAction("ExchangeCollect", oid)
 			ScriptStorage.Stats.ExchangePlacedClocks[oid] = nil
 			task.wait(0.15)
@@ -8705,6 +8714,12 @@ local function RunKaitunTick()
 		return
 	end
 	ScriptStorage.Stats.ActiveTaskLabel = nil
+
+	local pHopTick = ScriptStorage.Stats.PendingTradeHop
+	if type(pHopTick) == "table" and type(pHopTick.JobId) == "string" and #pHopTick.JobId > 0 and pHopTick.JobId ~= game.JobId and (now - (tonumber(pHopTick.SetAt) or 0)) <= 150 then
+		SetTask("AutoTrade • Hopping to Trade Server...", "AutoTrade", "Waiting for server teleport")
+		return
+	end
 
 	if (now - ScriptStorage.Stats.LastCombatActionClock) < 0.35 then
 		return
@@ -10641,11 +10656,12 @@ local function HideTradeDonePopup()
 	pcall(function()
 		local pgui = LocalPlayer:FindFirstChild("PlayerGui")
 		local rb = pgui and pgui:FindFirstChild("RollBrawl")
-		local hud = rb and rb:FindFirstChild("HUD")
-		if not hud then return end
-		local td = hud:FindFirstChild("TradeDone", true)
-		if td and td:IsA("GuiObject") and td.Visible then
-			td.Visible = false
+		if not rb then return end
+		for _, popName in ipairs({ "TradeDone", "TradeReq", "TradeRequest", "TradePrompt" }) do
+			local pop = rb:FindFirstChild(popName, true)
+			if pop and pop:IsA("GuiObject") and pop.Visible then
+				pop.Visible = false
+			end
 		end
 	end)
 end
@@ -10804,11 +10820,15 @@ local function BindTradeEventListener()
 				if Config.AutoTrade.Enabled and Config.AutoTrade.Role == "Holder" then
 					task.spawn(function()
 						if not AutoTradeState.Active and IsSenderAllowedForHolder(fromId) then
+							AutoTradeState.IncomingRequests[fromId] = nil
 							DebugLog("TRADE", string.format("Holder accepting trade from %s (%d)", fromName, fromId))
 							InvokeGameAction("TradeAction", "yes", fromId)
+							HideTradeDonePopup()
 						elseif #tostring(TRADE_COORDINATOR.BaseUrl or "") > 0 then
+							AutoTradeState.IncomingRequests[fromId] = nil
 							DebugLog("TRADE", string.format("Holder declined unauthorized trade from %s (%d)", fromName, fromId))
 							InvokeGameAction("TradeAction", "no", fromId)
+							HideTradeDonePopup()
 						end
 					end)
 				end
@@ -10819,6 +10839,7 @@ local function BindTradeEventListener()
 			AutoTradeState.LastUpdateAt = nowEv
 			if evKind == "open" then
 				AutoTradeState.StartedAt = nowEv
+				HideTradeDonePopup()
 			end
 			if Config.AutoTrade.Enabled and Config.AutoTrade.Role == "Holder" and type(payload) == "table" then
 				if payload.themReady == true and payload.youReady ~= true then
@@ -10836,8 +10857,14 @@ local function BindTradeEventListener()
 				AutoTradeState.View = nil
 			end
 			if evKind == "done" then
-				task.delay(0.35, HideTradeDonePopup)
+				if Config.AutoTrade.Role == "Holder" then
+					ScriptStorage.Stats.SuppressRareDropUntil = os.clock() + 10
+				end
+				task.delay(0.25, HideTradeDonePopup)
+				task.delay(1.0, HideTradeDonePopup)
 				AutoTradeState.LastHeartbeatAt = 0
+			elseif evKind == "closed" or evKind == "failed" then
+				task.delay(0.25, HideTradeDonePopup)
 			end
 		end
 	end))
@@ -10846,6 +10873,7 @@ end
 local function ExecuteSenderTradeSession(holderPlayer, leaseId)
 	if AutoTradeState.InSession or not holderPlayer then return false end
 	AutoTradeState.InSession = true
+	ScriptStorage.Stats.TradeLockHold = true
 	local transferredLines = {}
 	local totalBatches = 0
 	local totalTransferredCount = 0
@@ -10959,7 +10987,7 @@ local function ExecuteSenderTradeSession(holderPlayer, leaseId)
 				if offerFull or not AutoTradeState.Active then break end
 				if pt.Locked then
 					InvokeGameAction("PetAction", "lock", pt.Id, false)
-					task.wait(0.1)
+					task.wait(0.25)
 				end
 				tryAddOffer("pet", pt.Id, nil, string.format("[Pet] %s%s", pt.Name, pt.Shiny and " (Shiny)" or ""))
 			end
@@ -10967,7 +10995,7 @@ local function ExecuteSenderTradeSession(holderPlayer, leaseId)
 				if offerFull or not AutoTradeState.Active then break end
 				if gr.Locked then
 					InvokeGameAction("GearAction", "lock", gr.Id, false)
-					task.wait(0.1)
+					task.wait(0.25)
 				end
 				tryAddOffer("gear", gr.Id, nil, string.format("[Gear] %s [%s]", gr.Name, tostring(gr.Grade or "")))
 			end
@@ -11008,10 +11036,11 @@ local function ExecuteSenderTradeSession(holderPlayer, leaseId)
 			end
 			sessionOk = true
 			HideTradeDonePopup()
-			task.wait(TRADE_COORDINATOR.BatchCooldownSeconds)
+			task.wait(math.max(1.5, TRADE_COORDINATOR.BatchCooldownSeconds))
 		end
 	end)
 
+	ScriptStorage.Stats.TradeLockHold = false
 	if not okRun then
 		DebugLog("WARN", "AutoTrade sender session error: " .. tostring(errRun))
 	end
@@ -11058,6 +11087,17 @@ local function RunAutoTradeHolderStep()
 	local snap = ScriptStorage.LiveSnapshot
 	if not snap or AutoTradeState.Teleporting then return end
 	local now = os.clock()
+	local pHopH = ScriptStorage.Stats.PendingTradeHop
+	if type(pHopH) == "table" and type(pHopH.JobId) == "string" and #pHopH.JobId > 0 then
+		if pHopH.JobId == game.JobId or (now - (tonumber(pHopH.SetAt) or 0)) > 150 then
+			ScriptStorage.Stats.PendingTradeHop = nil
+		elseif (not AutoTradeState.Active) and IsSafeToTeleportForTrade(snap) then
+			local dstJob, dstReason = pHopH.JobId, pHopH.Reason
+			ScriptStorage.Stats.PendingTradeHop = nil
+			SafeTeleportToJob(dstJob, dstReason)
+			return
+		end
+	end
 	local hasCoord = (#tostring(TRADE_COORDINATOR.BaseUrl or "") > 0)
 	if not hasCoord then
 		return
@@ -11106,7 +11146,9 @@ local function RunAutoTradeHolderStep()
 				AutoTradeState.ActiveLeaseId = tostring(resP.lease.leaseId or "")
 				local reqInfo = AutoTradeState.IncomingRequests[AutoTradeState.ExpectedSenderId]
 				if reqInfo and os.clock() < reqInfo.Expires and not AutoTradeState.Active then
+					AutoTradeState.IncomingRequests[AutoTradeState.ExpectedSenderId] = nil
 					InvokeGameAction("TradeAction", "yes", AutoTradeState.ExpectedSenderId)
+					HideTradeDonePopup()
 				end
 			else
 				AutoTradeState.ExpectedSenderId = nil
@@ -11116,13 +11158,19 @@ local function RunAutoTradeHolderStep()
 
 			if resP.command == "HOP_TO_JOB" and type(resP.targetJobId) == "string" and #resP.targetJobId > 0 and resP.targetJobId ~= game.JobId then
 				if (not AutoTradeState.Active) and IsSafeToTeleportForTrade(snap) then
+					ScriptStorage.Stats.PendingTradeHop = nil
 					SafeTeleportToJob(resP.targetJobId, tostring(resP.reason or "holder_rendezvous"))
+				else
+					ScriptStorage.Stats.PendingTradeHop = { JobId = resP.targetJobId, Reason = tostring(resP.reason or "holder_rendezvous"), SetAt = now }
 				end
 			elseif resP.command == "HOP_QUIET" then
-				if (not AutoTradeState.Active) and IsSafeToTeleportForTrade(snap) then
-					local quietJob = FindPublicServerJobId(game.JobId, 12)
-					if quietJob then
+				local quietJob = FindPublicServerJobId(game.JobId, 12)
+				if quietJob then
+					if (not AutoTradeState.Active) and IsSafeToTeleportForTrade(snap) then
+						ScriptStorage.Stats.PendingTradeHop = nil
 						SafeTeleportToJob(quietJob, "both_servers_full_quiet_rendezvous")
+					else
+						ScriptStorage.Stats.PendingTradeHop = { JobId = quietJob, Reason = "both_servers_full_quiet_rendezvous", SetAt = now }
 					end
 				end
 			end
@@ -11133,6 +11181,18 @@ end
 local function RunAutoTradeSenderStep()
 	local snap = ScriptStorage.LiveSnapshot
 	if not snap or AutoTradeState.Teleporting or AutoTradeState.InSession then return end
+	local now = os.clock()
+	local pHopS = ScriptStorage.Stats.PendingTradeHop
+	if type(pHopS) == "table" and type(pHopS.JobId) == "string" and #pHopS.JobId > 0 then
+		if pHopS.JobId == game.JobId or (now - (tonumber(pHopS.SetAt) or 0)) > 150 then
+			ScriptStorage.Stats.PendingTradeHop = nil
+		elseif IsSafeToTeleportForTrade(snap) then
+			local dstJob, dstReason = pHopS.JobId, pHopS.Reason
+			ScriptStorage.Stats.PendingTradeHop = nil
+			SafeTeleportToJob(dstJob, dstReason)
+			return
+		end
+	end
 	local plan = snap.TradePlan
 	if not plan then return end
 	if not plan.ShouldTrade then
@@ -11141,7 +11201,6 @@ local function RunAutoTradeSenderStep()
 		end
 		return
 	end
-	local now = os.clock()
 	if (now - AutoTradeState.LastSenderActionAt) < TRADE_COORDINATOR.SenderPollSeconds then
 		return
 	end
@@ -11193,12 +11252,15 @@ local function RunAutoTradeSenderStep()
 		end
 	elseif action == "HOP_TO_HOLDER" and type(resC.targetJobId) == "string" and #resC.targetJobId > 0 then
 		if resC.targetJobId == game.JobId then
+			ScriptStorage.Stats.PendingTradeHop = nil
 			local hPlr = sameServerHolder
 			if hPlr then ExecuteSenderTradeSession(hPlr, leaseId) end
 		elseif IsSafeToTeleportForTrade(snap) then
+			ScriptStorage.Stats.PendingTradeHop = nil
 			SafeTeleportToJob(resC.targetJobId, "sender_to_holder")
 		else
-			DebugLogEvery("trade.wait.safe", "TRADE", "Waiting for current combat instance to end before hopping to Holder " .. tostring(resC.holderUsername or "?"), 20)
+			ScriptStorage.Stats.PendingTradeHop = { JobId = resC.targetJobId, Reason = "sender_to_holder", SetAt = now }
+			DebugLogEvery("trade.wait.safe", "TRADE", "Queued hop to Holder " .. tostring(resC.holderUsername or "?") .. " immediately after current match finishes", 20)
 		end
 	elseif action == "NO_HOLDER" then
 		DebugLogEvery("trade.noholder", "TRADE", "No online AutoTrade Holder found on coordinator (waiting for Holder heartbeat)", 60)
