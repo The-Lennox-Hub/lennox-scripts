@@ -683,8 +683,8 @@ local KEY_CONFIG = {
 }
 
 local TRADE_COORDINATOR = {
-	BaseUrl = "",
-	SecretKey = "LENNOX_CHANGE_THIS_TRADE_SECRET",
+	BaseUrl = "https://lennox-apl-trade.thebrosco-official.workers.dev",
+	SecretKey = "LENNOX_APL_TRADE",
 	HolderHeartbeatSeconds = 45,
 	HolderPollSeconds = 8,
 	SenderPollSeconds = 12,
@@ -2958,6 +2958,7 @@ local function RunDataBridgeSnapshot()
 	local bestOwnedPetRarity = 0
 	local bestOwnedPetStatCount = 0
 	local bestOwnedCharmRarity = 0
+	local ownedPets = {}
 	RunBridgeSection("PetsAndCharms", function()
 	local realPetCap = ((Pets and tonumber(Pets.BagCap)) or 100) + (snap.RawPassOwn.petbag and ((Pets and tonumber(Pets.BagBonus)) or 100) or 0)
 	if Pets and type(Pets.Cap) == "function" then
@@ -2973,7 +2974,7 @@ local function RunDataBridgeSnapshot()
 	snap.EquippedPetUid = tostring(data.petId or "")
 	local keepPetMap = BuildPriorityLookup(type(Config.KeepList) == "table" and Config.KeepList.Pets or nil)
 	local petPrio = BuildPriorityLookup(Config.SummonAndRoll.PriorityPets)
-	local ownedPets = {}
+	ownedPets = {}
 	local petsBySpecies = {}
 	local equippedPetLabel = "None"
 	local equippedPetSprite = nil
@@ -3719,6 +3720,22 @@ local function RunDataBridgeSnapshot()
 	end
 
 	local keepGearMap = BuildPriorityLookup(type(Config.KeepList) == "table" and Config.KeepList.Gear or nil)
+	local tradeGearMap = (type(Config.AutoTrade) == "table" and Config.AutoTrade.Enabled == true and type(Config.AutoTrade.Items) == "table")
+		and BuildPriorityLookup(Config.AutoTrade.Items)
+		or {}
+	local hasProtectedLegendaryGear = false
+	if (next(keepGearMap) ~= nil or next(tradeGearMap) ~= nil) and Equip and type(Equip.Defs) == "table" then
+		for defKey, defObj in pairs(Equip.Defs) do
+			if type(defObj) == "table" then
+				local dkL = string.lower(tostring(defKey))
+				local dnL = string.lower(tostring(defObj.name or ""))
+				if keepGearMap[dkL] or keepGearMap[dnL] or tradeGearMap[dkL] or tradeGearMap[dnL] then
+					hasProtectedLegendaryGear = true
+					break
+				end
+			end
+		end
+	end
 	local gearById = {}
 	local gearByType = {}
 	if type(data.gear) == "table" then
@@ -3745,6 +3762,7 @@ local function RunDataBridgeSnapshot()
 					end
 				end
 				local keepGearByUser = (keepGearMap[string.lower(gName)] ~= nil) or (keepGearMap[string.lower(gType)] ~= nil)
+					or (tradeGearMap[string.lower(gName)] ~= nil) or (tradeGearMap[string.lower(gType)] ~= nil)
 				local metaG = META_DB.Gear[gName]
 				local statCount = 0
 				local hasHpSt, hasDefSt = false, false
@@ -3778,9 +3796,9 @@ local function RunDataBridgeSnapshot()
 					else tierRank = rIdx end
 				end
 				local permBonus = (rIdx >= 5 and rIdx <= 6 and tierRank >= 8) and 220000 or 0
-				local score = (rIdx * 1000000)
+				local score = (rIdx * 2000000)
 					+ permBonus
-					+ ((rIdx >= 5 and rIdx <= 6) and (tierRank * 25000) or 0)
+					+ ((rIdx >= 5 and rIdx <= 6) and (tierRank * 60000) or 0)
 					+ ((metaG and metaG.Weight or 0) * 100)
 					+ (upLv * 20000)
 					+ (GradeTierScore(gradeId) * 15000)
@@ -3969,19 +3987,47 @@ local function RunDataBridgeSnapshot()
 				end
 				local maxUpLv = (Meta and tonumber(Meta.GearMaxLevel)) or 5
 				local maxBrkLv = (Meta and tonumber(Meta.GearBreakMax)) or 10
-				if (not snap.GearLimitBreak) and g.RarityIdx <= 4 and g.UpgradeLevel >= maxUpLv and g.UpgradeLevel < maxBrkLv and gearByType[g.TypeKey] and #gearByType[g.TypeKey] >= 2 then
-					local dupCandidates = {}
-					for _, dup in ipairs(gearByType[g.TypeKey]) do
-						if dup.Id ~= g.Id and not dup.Locked and not dup.Wearer and not dup.KeepByUser and dup.RarityIdx <= 4 then
-							table.insert(dupCandidates, dup)
+				if (not snap.GearLimitBreak) and g.RarityIdx <= 5 and g.UpgradeLevel >= maxUpLv and g.UpgradeLevel < maxBrkLv and gearByType[g.TypeKey] and #gearByType[g.TypeKey] >= 2 then
+					local rawPiece = type(data.gear) == "table" and data.gear[g.Id] or nil
+					local breakNeed = 1
+					if Meta and type(Meta.BreakNeed) == "function" then
+						local okBn, bn = SafeFnCall(Meta.BreakNeed, rawPiece or { t = g.TypeKey, r = g.RarityIdx, l = g.UpgradeLevel })
+						if okBn and tonumber(bn) and tonumber(bn) >= 1 then
+							breakNeed = math.floor(tonumber(bn))
 						end
 					end
-					if #dupCandidates > 0 then
-						table.sort(dupCandidates, function(a, b)
-							if a.UpgradeLevel ~= b.UpgradeLevel then return a.UpgradeLevel < b.UpgradeLevel end
-							return a.Score < b.Score
-						end)
-						snap.GearLimitBreak = { Id = g.Id, Fodders = { dupCandidates[1].Id }, Name = g.Name }
+					local breakCost = 0
+					if Meta and type(Meta.BreakCost) == "function" then
+						local okBc, bc = SafeFnCall(Meta.BreakCost, rawPiece or { t = g.TypeKey, r = g.RarityIdx, l = g.UpgradeLevel })
+						if okBc then
+							local nBc = (type(bc) == "table") and tonumber(bc.gems) or tonumber(bc)
+							if nBc and nBc > 0 then
+								breakCost = math.floor(nBc)
+							end
+						end
+					end
+					local petPriorityFloor = (snap.Level >= 50 and bestOwnedPetRarity < 4 and snap.Gems < 60000) and 25000 or 0
+					local breakReserve = (g.RarityIdx >= 5 or snap.Level < 50) and petPriorityFloor or math.max(petPriorityFloor, tonumber(Config.SummonAndRoll.MinGemsReserve) or 0)
+					if breakCost <= 0 or (snap.Gems - breakReserve) >= breakCost then
+						local dupCandidates = {}
+						for _, dup in ipairs(gearByType[g.TypeKey]) do
+							local sameRarity = (dup.RarityIdx == g.RarityIdx)
+							local safeMythicDup = (g.RarityIdx <= 4) or ((dup.UpgradeLevel == 0) and (dup.Grade ~= "X") and (dup.Score <= g.Score))
+							if dup.Id ~= g.Id and sameRarity and safeMythicDup and not dup.Locked and not dup.Wearer and not dup.KeepByUser then
+								table.insert(dupCandidates, dup)
+							end
+						end
+						if #dupCandidates >= breakNeed then
+							table.sort(dupCandidates, function(a, b)
+								if a.UpgradeLevel ~= b.UpgradeLevel then return a.UpgradeLevel < b.UpgradeLevel end
+								return a.Score < b.Score
+							end)
+							local fodderIds = {}
+							for fi = 1, breakNeed do
+								table.insert(fodderIds, dupCandidates[fi].Id)
+							end
+							snap.GearLimitBreak = { Id = g.Id, Fodders = fodderIds, Name = g.Name }
+						end
 					end
 				end
 			end
@@ -3997,13 +4043,17 @@ local function RunDataBridgeSnapshot()
 		snap.GearUpgradeSteps = upgradeCands[1].Steps
 	end
 
-	local mainTeamEquippedTypes = {}
+	local needLimitBreakDupes = {}
 	local filledTeamGearSlots = 0
 	local minMainTeamGearScore = math.huge
 	local minMainTeamRarity = math.huge
 	local minMainTeamGradeAtFloor = math.huge
 	local minMainTeamGradeAll = math.huge
+	local minMainTeamMythicTier = math.huge
+	local minMainTeamMythicStats = math.huge
 	local mainTeamGearLvSum = 0
+	local maxUpLvCap = (Meta and tonumber(Meta.GearMaxLevel)) or 5
+	local breakCap = (Meta and tonumber(Meta.GearBreakMax)) or 10
 	for _, tk in ipairs(snap.CurrentTeam4) do
 		local slots = heroSlots[tk] or {}
 		for sIdx = 1, 2 do
@@ -4024,8 +4074,26 @@ local function RunDataBridgeSnapshot()
 				elseif g.RarityIdx == minMainTeamRarity and gGradeScore < minMainTeamGradeAtFloor then
 					minMainTeamGradeAtFloor = gGradeScore
 				end
-				if Config.Blacksmith.AutoLimitBreakWithDupes and g.RarityIdx <= 4 and g.UpgradeLevel < ((Meta and tonumber(Meta.GearBreakMax)) or 10) then
-					mainTeamEquippedTypes[g.TypeKey] = true
+				if g.RarityIdx == 5 then
+					if (g.TierRank or 0) < minMainTeamMythicTier then
+						minMainTeamMythicTier = g.TierRank or 0
+					end
+					if (g.StatCount or 0) < minMainTeamMythicStats then
+						minMainTeamMythicStats = g.StatCount or 0
+					end
+				end
+				if Config.Blacksmith.AutoLimitBreakWithDupes and g.RarityIdx <= 5 and g.UpgradeLevel < breakCap then
+					local needCnt = 0
+					if Meta and type(Meta.BreakNeed) == "function" then
+						for lvStep = math.max(maxUpLvCap, g.UpgradeLevel), breakCap - 1 do
+							local okBn, bn = SafeFnCall(Meta.BreakNeed, { t = g.TypeKey, r = g.RarityIdx, l = lvStep })
+							needCnt = needCnt + ((okBn and tonumber(bn) and tonumber(bn) >= 1) and math.floor(tonumber(bn)) or 1)
+						end
+					else
+						needCnt = math.max(1, breakCap - g.UpgradeLevel)
+					end
+					local lbKey = tostring(g.RarityIdx) .. ":" .. tostring(g.TypeKey)
+					needLimitBreakDupes[lbKey] = (needLimitBreakDupes[lbKey] or 0) + needCnt
 				end
 			end
 		end
@@ -4076,12 +4144,10 @@ local function RunDataBridgeSnapshot()
 		elseif minMainTeamRarity == 3 then
 			desiredKeep.epic = keepTiersWithTwoStepGap(minMainTeamGradeAtFloor)
 		end
-		if minMainTeamRarity >= 7 then
-			desiredKeep.legendary = ""
-		elseif minMainTeamRarity >= 5 then
-			desiredKeep.legendary = "SA"
+		if minMainTeamRarity >= 5 then
+			desiredKeep.legendary = hasProtectedLegendaryGear and "SABCD" or ""
 		elseif minMainTeamRarity == 4 then
-			desiredKeep.legendary = keepTiersWithTwoStepGap(minMainTeamGradeAtFloor)
+			desiredKeep.legendary = hasProtectedLegendaryGear and "SABCD" or keepTiersWithTwoStepGap(minMainTeamGradeAtFloor)
 		end
 		desiredKeep.mythic = "SABCD"
 	end
@@ -4116,31 +4182,55 @@ local function RunDataBridgeSnapshot()
 		pendingEquipIds[op.GearId] = true
 	end
 
+	local keepBetterMythicId = {}
+	local seenBetterMythicType = {}
+	if teamGearFull and minMainTeamRarity >= 5 then
+		for idxG = 1, #ownedGearList do
+			local g = ownedGearList[idxG]
+			if (not g.Wearer) and g.RarityIdx == 5 and (not seenBetterMythicType[g.TypeKey]) then
+				if ((g.StatCount or 0) > minMainTeamMythicStats) or ((g.TierRank or 0) > minMainTeamMythicTier) then
+					seenBetterMythicType[g.TypeKey] = true
+					keepBetterMythicId[g.Id] = true
+				end
+			end
+		end
+	end
+
 	snap.BenchGearToUnequip = {}
 	snap.BagGearToSalvage = {}
+	local canSalvageNow = (#snap.GearEquipOps == 0)
 	for idxG = #ownedGearList, 1, -1 do
 		local g = ownedGearList[idxG]
 		if g.Wearer and g.WearerSlot then
 			if inTeamSet[g.Wearer] == nil and not pendingEquipIds[g.Id] then
 				table.insert(snap.BenchGearToUnequip, { HeroKey = g.Wearer, Slot = g.WearerSlot, GearId = g.Id })
 			end
-		else
-			local gGradeScore = math.max(1, GradeTierScore(g.Grade))
-			local clearlyWeakerThanTeam = teamGearFull and (
-				(g.RarityIdx < minMainTeamRarity)
-				or (g.RarityIdx == minMainTeamRarity and gGradeScore <= (minMainTeamGradeAtFloor - 2))
-				or (g.UpgradeLevel > 0 and g.Score < (minMainTeamGearScore - 15000))
-				or (bagNearlyFull and g.Score < minMainTeamGearScore)
-			)
-			local emergencyBagFull = (not teamGearFull) and bagNearlyFull and (idxG > 12) and (g.Score < eighthBestScore)
-			if (not pendingEquipIds[g.Id])
-				and (not g.Locked)
-				and (not g.KeepByUser)
-				and (g.RarityIdx <= 4)
-				and (clearlyWeakerThanTeam or emergencyBagFull)
-				and (not mainTeamEquippedTypes[g.TypeKey])
-			then
-				table.insert(snap.BagGearToSalvage, g.Id)
+		elseif canSalvageNow
+			and (not pendingEquipIds[g.Id])
+			and (not g.Locked)
+			and (not g.KeepByUser)
+			and (g.Grade ~= "X")
+			and (g.RarityIdx <= 5)
+		then
+			local lbKey = tostring(g.RarityIdx) .. ":" .. tostring(g.TypeKey)
+			if g.RarityIdx <= 4 then
+				if teamGearFull then
+					if (needLimitBreakDupes[lbKey] or 0) > 0 then
+						needLimitBreakDupes[lbKey] = needLimitBreakDupes[lbKey] - 1
+					elseif g.RarityIdx <= minMainTeamRarity then
+						table.insert(snap.BagGearToSalvage, g.Id)
+					end
+				elseif bagNearlyFull and (idxG > 12) and (g.Score < eighthBestScore) then
+					table.insert(snap.BagGearToSalvage, g.Id)
+				end
+			elseif g.RarityIdx == 5 and teamGearFull and minMainTeamRarity >= 5 then
+				if g.UpgradeLevel == 0 and (needLimitBreakDupes[lbKey] or 0) > 0 then
+					needLimitBreakDupes[lbKey] = needLimitBreakDupes[lbKey] - 1
+				elseif (not AUTO_TRADE_HIGH_VALUE.Gear[g.TypeKey])
+					and (not keepBetterMythicId[g.Id])
+				then
+					table.insert(snap.BagGearToSalvage, g.Id)
+				end
 			end
 		end
 	end
@@ -7849,7 +7939,7 @@ local function ProcessPets(snap, now)
 		or (#snap.PetsToLock > 0)
 		or (snap.PetsToUnlock and #snap.PetsToUnlock > 0)
 		or (Config.SummonAndRoll.AutoSellExtraPets ~= false and snap.PetsToSell and #snap.PetsToSell > 0)
-		or (snap.PetRoom > 0 and ((Config.SummonAndRoll.AutoHatchWinterEggs and not snap.KeepWinterEgg and (snap.WinterEggs or 0) > 0) or (Config.SummonAndRoll.AutoHatchBeastEggs and not snap.KeepBeastEgg and snap.BeastEggs > 0) or (Config.SummonAndRoll.AutoHatchPetEggs and not snap.KeepPetEgg and snap.PetEggs > 0)))
+		or (snap.PetRoom >= 10 and ((Config.SummonAndRoll.AutoHatchWinterEggs and not snap.KeepWinterEgg and (snap.WinterEggs or 0) >= 10) or (Config.SummonAndRoll.AutoHatchBeastEggs and not snap.KeepBeastEgg and (snap.BeastEggs or 0) >= 10) or (Config.SummonAndRoll.AutoHatchPetEggs and not snap.KeepPetEgg and (snap.PetEggs or 0) >= 10)))
 		or (Config.SummonAndRoll.AutoFusePets and snap.PetFusePairs and #snap.PetFusePairs > 0)
 		or (Config.SummonAndRoll.AutoOpenCharmCapsules ~= false and not snap.KeepCharmCapsule and snap.AvailableCapsules and #snap.AvailableCapsules > 0)
 	local petGap = hasUrgentPetWork and 1.5 or 6.0
@@ -7900,25 +7990,25 @@ local function ProcessPets(snap, now)
 		end
 	end
 
-	if snap.PetRoom > 0 then
-		if Config.SummonAndRoll.AutoHatchWinterEggs and not snap.KeepWinterEgg and (snap.WinterEggs or 0) > 0 then
-			local qty = math.min(10, snap.WinterEggs, snap.PetRoom)
+	if snap.PetRoom >= 10 then
+		if Config.SummonAndRoll.AutoHatchWinterEggs and not snap.KeepWinterEgg and (snap.WinterEggs or 0) >= 10 then
+			local qty = 10
 			SetTask(string.format("Hatching x%d Winter Egg(s) (Target: Aurora Wolf / Frost Chimera)", qty), "PetManager", "Calling PixelmasCrystal('winter_egg', have, qty)")
 			local ok = InvokeGameAction("PixelmasCrystal", "winter_egg", snap.WinterEggs, qty)
 			if ok then
 				ScriptStorage.Stats.EggsHatched = ScriptStorage.Stats.EggsHatched + qty
 			end
 			task.wait(0.25)
-		elseif Config.SummonAndRoll.AutoHatchBeastEggs and not snap.KeepBeastEgg and snap.BeastEggs > 0 then
-			local qty = math.min(10, snap.BeastEggs, snap.PetRoom)
+		elseif Config.SummonAndRoll.AutoHatchBeastEggs and not snap.KeepBeastEgg and (snap.BeastEggs or 0) >= 10 then
+			local qty = 10
 			SetTask(string.format("Hatching x%d Beast Egg(s) (Target: Ten-Tails 0.5%%)", qty), "PetManager", "Calling Pet('beast', qty)")
 			local ok = InvokeGameAction("PetAction", "beast", qty)
 			if ok then
 				ScriptStorage.Stats.EggsHatched = ScriptStorage.Stats.EggsHatched + qty
 			end
 			task.wait(0.25)
-		elseif Config.SummonAndRoll.AutoHatchPetEggs and not snap.KeepPetEgg and snap.PetEggs > 0 then
-			local qty = math.min(10, snap.PetEggs, snap.PetRoom)
+		elseif Config.SummonAndRoll.AutoHatchPetEggs and not snap.KeepPetEgg and (snap.PetEggs or 0) >= 10 then
+			local qty = 10
 			SetTask(string.format("Hatching x%d Pet Egg(s) (Target: Wish Dragon / Cursed Queen)", qty), "PetManager", "Calling Pet('hatch', qty)")
 			local ok = InvokeGameAction("PetAction", "hatch", qty)
 			if ok then
@@ -8214,7 +8304,7 @@ local function ProcessGearAndBlacksmith(snap, now)
 			end
 		end
 		if snap.BagGearToSalvage and #snap.BagGearToSalvage > 0 then
-			for i = 1, math.min(8, #snap.BagGearToSalvage) do
+			for i = 1, math.min(12, #snap.BagGearToSalvage) do
 				InvokeGameAction("GearAction", "salvage", snap.BagGearToSalvage[i])
 				task.wait(0.05)
 			end
