@@ -1,30 +1,16 @@
--- ============================================================================
--- LENNOX KAITUN — ANIME PIXEL LEGENDS (PlaceId: 127888232241302)
--- Kiến trúc cập nhật từ Diagnostic thực tế & Video Gameplay:
---   1. KeyManager       : Khung xác thực Key 4 gói (FREE_1DAY, PAID_TAB_MONTH, PAID_HWID, LIFETIME) + FREE_TEST
---   2. ConfigManager    : Gộp getgenv().Config; cấu hình Webhook đồng bộ chuẩn Kaitun Blox Fruits (WebhookEnabled, WebhookUrl, WebhookIntervalMinutes)
---   3. TimeTracker      : Đếm Session Runtime & Total Account Runtime xuyên phiên
---   4. META_DB          : Cơ sở dữ liệu chuẩn của Anime Pixel Legends (Codes theo Level, Heroes, Pets, Gear, Crests, Food)
---   5. GameAdapter      : Gắn đúng tên ReplicatedStorage.Remotes.* thực tế + đọc live PlayerGui.RollBrawl & LocalPlayer Attributes
---   6. Tutorial & Modal : Tự động vượt toàn bộ Tutorial acc mới (Welcome -> Free x10 Summon -> Tap Close -> Skip Tips +500 Gems),
---                         tự động bấm FIGHT! khi Secret Boss Golden Sky Emperor xuất hiện (10s), tự thoát khi Team Fell
---   7. KaitunEngine     : Máy trạng thái ưu tiên có kiểm tra ngưỡng Team Power (Raid >= 28K, Beast Rush >= 40K)
---   8. RuntimeUI        : Giao diện chuẩn LENNOX Blox Fruits (DynamicIsland + Dashboard 640x470 FredokaOne + Blur + 2x3 Cards) thiết kế riêng cho APL
--- ============================================================================
-
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local TextService = game:GetService("TextService") -- [THÊM MỚI] đo chữ cho DynamicIsland, ô tên việc và co chữ tự động giống Kaitun Blox Fruits
-local Lighting = game:GetService("Lighting") -- [THÊM MỚI] quản lý LennoxBlur khi đóng/mở Dashboard
+local TextService = game:GetService("TextService")
+local Lighting = game:GetService("Lighting")
 local HttpService = game:GetService("HttpService")
 local TeleportService = game:GetService("TeleportService")
 local VirtualUser = game:GetService("VirtualUser")
 local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 local GuiService = game:GetService("GuiService")
-local SoundService = game:GetService("SoundService") -- [THÊM MỚI] quản lý tắt toàn bộ âm thanh game khi bật BoostFps
+local SoundService = game:GetService("SoundService")
 
 local LocalPlayer = Players.LocalPlayer
 if not LocalPlayer then
@@ -34,41 +20,37 @@ end
 
 local TARGET_PLACE_ID = 127888232241302
 
--- Dọn phiên chạy cũ & cấp mã phiên duy nhất chống autoexec/queue_on_teleport chạy chồng nhiều UI
 local Env = (typeof(getgenv) == "function" and getgenv()) or _G
-local MyBootToken = (tonumber(Env.__LENNOX_APL_BOOT_ID) or 0) + 1 -- [THÊM MỚI] mã phiên tăng dần để các luồng cũ tự hủy ngay lập tức
-Env.__LENNOX_APL_BOOT_ID = MyBootToken -- [THÊM MỚI]
+local MyBootToken = (tonumber(Env.__LENNOX_APL_BOOT_ID) or 0) + 1
+Env.__LENNOX_APL_BOOT_ID = MyBootToken
 if type(Env.__LENNOX_APL_INSTANCE) == "table" and type(Env.__LENNOX_APL_INSTANCE.Stop) == "function" then
 	pcall(function()
 		Env.__LENNOX_APL_INSTANCE:Stop()
 	end)
 end
 
-local function SweepDestroyAllLennoxHuds(extraParent) -- [THÊM MỚI] quét xóa sạch mọi bản Lennox_HUD trùng trên gethui/CoreGui/PlayerGui
-	local roots = { CoreGui, LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui") or nil, extraParent } -- [THÊM MỚI]
-	if typeof(gethui) == "function" then -- [THÊM MỚI]
-		local okHui, hui = pcall(gethui) -- [THÊM MỚI]
-		if okHui and hui then -- [THÊM MỚI]
-			table.insert(roots, hui) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	for _, root in ipairs(roots) do -- [THÊM MỚI]
-		if root then -- [THÊM MỚI]
-			pcall(function() -- [THÊM MỚI]
-				for _, ch in ipairs(root:GetChildren()) do -- [THÊM MỚI]
-					if ch.Name == "Lennox_HUD" or ch.Name == "LENNOX_APL_HUD" then -- [THÊM MỚI]
-						ch:Destroy() -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-end -- [THÊM MỚI]
-SweepDestroyAllLennoxHuds(nil) -- [THÊM MỚI]
+local function SweepDestroyAllLennoxHuds(extraParent)
+	local roots = { CoreGui, LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui") or nil, extraParent }
+	if typeof(gethui) == "function" then
+		local okHui, hui = pcall(gethui)
+		if okHui and hui then
+			table.insert(roots, hui)
+		end
+	end
+	for _, root in ipairs(roots) do
+		if root then
+			pcall(function()
+				for _, ch in ipairs(root:GetChildren()) do
+					if ch.Name == "Lennox_HUD" or ch.Name == "LENNOX_APL_HUD" then
+						ch:Destroy()
+					end
+				end
+			end)
+		end
+	end
+end
+SweepDestroyAllLennoxHuds(nil)
 
--- ============================================================================
--- 1. TIỆN ÍCH EXECUTOR & BỘ NHỚ LOG (KHÔNG GHI FILE .TXT THEO QUY TẮC LENNOX)
--- ============================================================================
 local MAX_LOG_LINES = 300
 local LogBuffer = {}
 
@@ -106,7 +88,7 @@ local function DebugLog(tag, msg)
 	end
 end
 
-local LastTimedLogs = {} -- [THÊM MỚI] tránh spam cùng 1 dòng log liên tục mỗi giây
+local LastTimedLogs = {}
 local function DebugLogEvery(key, tag, msg, intervalSec)
 	local now = os.clock()
 	if not LastTimedLogs[key] or (now - LastTimedLogs[key]) >= (intervalSec or 30) then
@@ -167,75 +149,70 @@ local function GetExecutorHWID()
 	return "UNKNOWN_HWID_" .. tostring(LocalPlayer and LocalPlayer.UserId or 0)
 end
 
--- [THÊM MỚI] Kiểm tra phần tử UI có thực sự hiển thị trên màn hình (tất cả khung cha Visible=true và ScreenGui Enabled=true)
-local function IsGuiVisible(inst) -- [THÊM MỚI]
-	if typeof(inst) ~= "Instance" then -- [THÊM MỚI]
-		return false -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	local cur = inst -- [THÊM MỚI]
-	while cur do -- [THÊM MỚI]
-		if cur:IsA("ScreenGui") then -- [THÊM MỚI]
-			return cur.Enabled == true -- [THÊM MỚI]
-		elseif cur:IsA("GuiObject") then -- [THÊM MỚI]
-			if not cur.Visible then -- [THÊM MỚI]
-				return false -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		cur = cur.Parent -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	return false -- [THÊM MỚI]
-end -- [THÊM MỚI]
+local function IsGuiVisible(inst)
+	if typeof(inst) ~= "Instance" then
+		return false
+	end
+	local cur = inst
+	while cur do
+		if cur:IsA("ScreenGui") then
+			return cur.Enabled == true
+		elseif cur:IsA("GuiObject") then
+			if not cur.Visible then
+				return false
+			end
+		end
+		cur = cur.Parent
+	end
+	return false
+end
 
--- [SỬA] Hàm kích hoạt nút GuiButton thuần Lua 100% (chạy callback Activated trong task.spawn để không lỗi yield khi nút gọi InvokeServer)
 local function TriggerGuiButton(btn)
 	if typeof(btn) ~= "Instance" or not btn:IsA("GuiButton") then
 		return false
 	end
-	if not IsGuiVisible(btn) or btn.AbsoluteSize.X < 4 or btn.AbsoluteSize.Y < 4 then -- [SỬA] chặn bấm nhầm nút nằm trong khung cha đang ẩn
+	if not IsGuiVisible(btn) or btn.AbsoluteSize.X < 4 or btn.AbsoluteSize.Y < 4 then
 		return false
 	end
 
 	local firedRealConn = false
 	if typeof(getconnections) == "function" then
-		for _, sig in ipairs({ btn.Activated, btn.MouseButton1Click }) do -- [SỬA] chỉ kích hoạt signal hành động thật, bỏ MouseButton1Down/Up (chỉ là hiệu ứng lún nút của UIKit)
+		for _, sig in ipairs({ btn.Activated, btn.MouseButton1Click }) do
 			local okConn, list = pcall(getconnections, sig)
 			if okConn and type(list) == "table" and #list > 0 then
 				for _, conn in ipairs(list) do
-					if conn.Enabled ~= false then -- [THÊM MỚI]
-						if type(conn.Function) == "function" then -- [SỬA] ưu tiên task.spawn(conn.Function) để callback gọi InvokeServer + Destroy không bị đứt giữa chừng
-							task.spawn(conn.Function) -- [SỬA]
+					if conn.Enabled ~= false then
+						if type(conn.Function) == "function" then
+							task.spawn(conn.Function)
 							firedRealConn = true
-						elseif type(conn.Fire) == "function" then -- [SỬA]
-							local okFire = pcall(function() -- [SỬA]
+						elseif type(conn.Fire) == "function" then
+							local okFire = pcall(function()
 								conn:Fire()
 							end)
-							if okFire then -- [THÊM MỚI]
+							if okFire then
 								firedRealConn = true
-							end -- [THÊM MỚI]
+							end
 						end
-					end -- [THÊM MỚI]
+					end
 				end
 			end
-			if firedRealConn then -- [THÊM MỚI] đã kích hoạt Activated thì dừng, không bắn trùng sang signal thứ 2
-				break -- [THÊM MỚI]
-			end -- [THÊM MỚI]
+			if firedRealConn then
+				break
+			end
 		end
 	end
 
 	if not firedRealConn and typeof(firesignal) == "function" then
-		local okSig = pcall(firesignal, btn.Activated) -- [SỬA]
-		if not okSig then -- [THÊM MỚI]
-			okSig = pcall(firesignal, btn.MouseButton1Click) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		firedRealConn = okSig -- [SỬA]
+		local okSig = pcall(firesignal, btn.Activated)
+		if not okSig then
+			okSig = pcall(firesignal, btn.MouseButton1Click)
+		end
+		firedRealConn = okSig
 	end
 
 	return firedRealConn
 end
 
--- ============================================================================
--- 2. CẤU HÌNH MẶC ĐỊNH & GỘP CONFIG TỪ LOADER (Chuẩn Kaitun Blox Fruits)
--- ============================================================================
 local DEFAULT_CONFIG = {
 	-- [SỬA] Tách riêng BoostFps (tắt toàn bộ hiệu ứng, đồ họa, âm thanh gây lag/nóng, KHÔNG màn đen) và BlackScreen (bật màn đen)
 	BoostFps = false, -- [SỬA]
@@ -401,10 +378,18 @@ local DEFAULT_CONFIG = {
 		AutoUpgradeGear = true,
 		MaxSafeUpgradeLevel = 5,
 		AutoLimitBreakWithDupes = true, -- [SỬA] chỉ tự ghép đồ trùng +5 -> +10 cho Common..Legendary (r<=4, tốn 0 Gems + 1 phôi); giữ nguyên Mythic+ (r>=5) để Trade
-		AutoReforgeStats = true, -- [SỬA] cố định tự tẩy chỉ số cho 8 trang bị đang mặc trên đội hình chính
-		MinOreReserve = 15000,
-		KeepReforgeTiers = { "S", "A" },
+		AutoReforgeStats = true, -- [SỬA] cố định tự tẩy chỉ số xoay vòng A -> S -> X cho 8 trang bị Mythic+ đang mặc trên đội hình chính
+		MinOreReserve = 3000, -- [SỬA] hạ đệm từ 15,000 -> 3,000 Ore (đủ rèn Awakening Medal, giải phóng Ore tồn kho tẩy chỉ số)
+		KeepReforgeTiers = { "X", "S", "A" }, -- [SỬA] xoay vòng đều 8 món: đủ A -> đủ S -> tẩy X (khi Ore >= 10,000)
 	},
+	Guild = { -- [SỬA] danh sách Guild mục tiêu để acc phụ tự join lần lượt (đầy hết hoặc để trống sẽ tự vào Guild OPEN khác)
+		TargetGuilds = {}, -- [THÊM MỚI] VD: { "LENNOX1", "LENNOX2" }
+	}, -- [SỬA]
+	Exchange = { -- [SỬA] cố định tự mua tối ưu trong source từ Lv.50 (CHỈ MUA, không bán); người dùng chỉ cần điền AutoBuyExchange
+		AutoBuy = true, -- [THÊM MỚI]
+		BuyList = {}, -- [THÊM MỚI] danh sách tên món ưu tiên mua (trống {} = tự mua Gear Mythic còn thiếu với giá tối ưu thấp nhất)
+		MaxGuideRatio = 1.05, -- [THÊM MỚI] khóa chống bị lái giá: chỉ mua khi BestAsk <= 105% GuidePrice (Recent Avg)
+	}, -- [SỬA]
 	Combat = {
 		Mode = "All", -- [SỬA] "All" | "Infinite" | "Story" | "Raid"
 		AutoBattleAndSpecial = true, -- [SỬA] tự bật nút AUTO trong HUD để tướng tự tung Ultimate & kỹ năng trang bị
@@ -425,7 +410,7 @@ local function MergeTables(base, override)
 	local result = {}
 	for k, v in pairs(base) do
 		if type(v) == "table" then
-			local isArrayOrEmpty = (#v > 0) or (next(v) == nil) -- [SỬA] giữ nguyên mảng người dùng truyền ngay cả khi mặc định là {} (VD TargetStandardBanners)
+			local isArrayOrEmpty = (#v > 0) or (next(v) == nil)
 			if isArrayOrEmpty then
 				if type(override) == "table" and type(override[k]) == "table" then
 					local copy = {}
@@ -444,7 +429,7 @@ local function MergeTables(base, override)
 				result[k] = MergeTables(v, type(override) == "table" and override[k] or nil)
 			end
 		else
-			if type(override) == "table" and override[k] ~= nil and (type(override[k]) == type(v) or (k == "SummonAmount" and (type(override[k]) == "number" or type(override[k]) == "string"))) then -- [SỬA] cho phép SummonAmount là số (1/10/50) hoặc chữ ("max")
+			if type(override) == "table" and override[k] ~= nil and (type(override[k]) == type(v) or (k == "SummonAmount" and (type(override[k]) == "number" or type(override[k]) == "string"))) then
 				result[k] = override[k]
 			else
 				result[k] = v
@@ -459,133 +444,178 @@ local RawUserConfig = (type(Env.Config) == "table" and Env.Config)
 	or nil
 local Config = MergeTables(DEFAULT_CONFIG, RawUserConfig)
 
--- [SỬA] Tương thích ngược khóa cũ & khóa cứng toàn bộ tính năng tự động đã chuyển vào trong source
 if type(RawUserConfig) == "table" then
 	if type(RawUserConfig.FpsBoost) == "boolean" and RawUserConfig.BoostFps == nil then
 		Config.BoostFps = RawUserConfig.FpsBoost
 	end
-	if RawUserConfig.RemoveSFX == true then -- [THÊM MỚI] tương thích ngược nếu cấu hình cũ còn truyền RemoveSFX
-		Config._LegacyMuteSFX = true -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	if RawUserConfig.RemoveSFX == true then
+		Config._LegacyMuteSFX = true
+	end
 	if type(RawUserConfig.General) == "table" then
-		if type(RawUserConfig.General.LowCpuWhiteScreen) == "boolean" and RawUserConfig.BlackScreen == nil then -- [SỬA] ánh xạ đúng sang BlackScreen, không bật nhầm vào BoostFps
-			Config.BlackScreen = RawUserConfig.General.LowCpuWhiteScreen -- [SỬA]
+		if type(RawUserConfig.General.LowCpuWhiteScreen) == "boolean" and RawUserConfig.BlackScreen == nil then
+			Config.BlackScreen = RawUserConfig.General.LowCpuWhiteScreen
 		end
 		if tonumber(RawUserConfig.General.FpsCap) and RawUserConfig.FpsCap == nil then
 			Config.FpsCap = tonumber(RawUserConfig.General.FpsCap)
 		end
 	end
-	if type(RawUserConfig.SummonAndRoll) == "table" then
-		local sr = RawUserConfig.SummonAndRoll
-		if sr.SummonLuck == nil and type(sr.SummonTier) == "string" then
-			Config.SummonAndRoll.SummonLuck = sr.SummonTier
+	if type(RawUserConfig.Summon) == "table" then
+		Config.SummonAndRoll = MergeTables(Config.SummonAndRoll, RawUserConfig.Summon)
+	end
+	if type(RawUserConfig.Lock) == "table" then
+		Config.KeepList = MergeTables(Config.KeepList, RawUserConfig.Lock)
+	end
+	local rawSummonTbl = (type(RawUserConfig.Summon) == "table" and RawUserConfig.Summon)
+		or (type(RawUserConfig.SummonAndRoll) == "table" and RawUserConfig.SummonAndRoll)
+		or nil
+	if rawSummonTbl then
+		if rawSummonTbl.SummonLuck == nil and type(rawSummonTbl.SummonTier) == "string" then
+			Config.SummonAndRoll.SummonLuck = rawSummonTbl.SummonTier
 		end
-		if sr.Mode == nil and sr.SummonMode == nil and sr.AutoSummonHeroes == false then -- [SỬA]
-			Config.SummonAndRoll.Mode = "Gems" -- [SỬA]
+		if rawSummonTbl.Mode == nil and rawSummonTbl.SummonMode == nil and rawSummonTbl.AutoSummonHeroes == false then
+			Config.SummonAndRoll.Mode = "Gems"
 		end
 	end
-	if type(RawUserConfig.Webhook) == "table" then -- [SỬA] chuẩn hóa bảng Webhook = { Enabled, URL, Interval (giây) }
+	if type(RawUserConfig.Mode) == "string" and #RawUserConfig.Mode > 0 then
+		Config.Combat.Mode = RawUserConfig.Mode
+	end
+	if type(RawUserConfig.PreferredRaid) == "string" and #RawUserConfig.PreferredRaid > 0 then
+		Config.Combat.PreferredRaid = RawUserConfig.PreferredRaid
+	end
+	if type(RawUserConfig.TargetGuilds) == "table" then
+		local tgCopy = {}
+		for i = 1, #RawUserConfig.TargetGuilds do tgCopy[i] = RawUserConfig.TargetGuilds[i] end
+		Config.Guild.TargetGuilds = tgCopy
+	end
+	local rawExBuy = (type(RawUserConfig.AutoBuyExchange) == "table" and RawUserConfig.AutoBuyExchange)
+		or (type(RawUserConfig.autobuyexchange) == "table" and RawUserConfig.autobuyexchange)
+		or nil
+	if rawExBuy then
+		local exCopy = {}
+		for i = 1, #rawExBuy do exCopy[i] = rawExBuy[i] end
+		Config.Exchange.BuyList = exCopy
+	end
+	if type(RawUserConfig.AutoHatchPetEggs) == "boolean" then
+		Config.SummonAndRoll.AutoHatchPetEggs = RawUserConfig.AutoHatchPetEggs
+	end
+	if type(RawUserConfig.AutoHatchBeastEggs) == "boolean" then
+		Config.SummonAndRoll.AutoHatchBeastEggs = RawUserConfig.AutoHatchBeastEggs
+	end
+	if type(RawUserConfig.AutoHatchWinterEggs) == "boolean" then
+		Config.SummonAndRoll.AutoHatchWinterEggs = RawUserConfig.AutoHatchWinterEggs
+	end
+	if type(RawUserConfig.AutoOpenCharmCapsules) == "boolean" then
+		Config.SummonAndRoll.AutoOpenCharmCapsules = RawUserConfig.AutoOpenCharmCapsules
+	end
+	if type(RawUserConfig.Webhook) == "table" then
 		local wh = RawUserConfig.Webhook
 		if type(wh.Enabled) == "boolean" then
-			Config.Webhook.Enabled = wh.Enabled -- [SỬA]
+			Config.Webhook.Enabled = wh.Enabled
 		end
-		local rawUrl = (type(wh.URL) == "string" and #wh.URL > 0 and wh.URL) or (type(wh.Url) == "string" and #wh.Url > 0 and wh.Url) or nil -- [SỬA]
-		if rawUrl then -- [SỬA]
-			Config.Webhook.URL = rawUrl -- [SỬA]
+		local rawUrl = (type(wh.URL) == "string" and #wh.URL > 0 and wh.URL) or (type(wh.Url) == "string" and #wh.Url > 0 and wh.Url) or nil
+		if rawUrl then
+			Config.Webhook.URL = rawUrl
 		end
-		if tonumber(wh.Interval) then -- [SỬA]
-			Config.Webhook.Interval = tonumber(wh.Interval) -- [SỬA]
-		elseif tonumber(wh.IntervalMinutes) then -- [SỬA]
-			Config.Webhook.Interval = tonumber(wh.IntervalMinutes) * 60 -- [SỬA]
+		if tonumber(wh.Interval) then
+			Config.Webhook.Interval = tonumber(wh.Interval)
+		elseif tonumber(wh.IntervalMinutes) then
+			Config.Webhook.Interval = tonumber(wh.IntervalMinutes) * 60
 		end
-	else -- [THÊM MỚI] tương thích ngược nếu cấu hình cũ truyền khóa phẳng cấp ngoài
-		if type(RawUserConfig.WebhookEnabled) == "boolean" then -- [THÊM MỚI]
-			Config.Webhook.Enabled = RawUserConfig.WebhookEnabled -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		if type(RawUserConfig.WebhookUrl) == "string" and #RawUserConfig.WebhookUrl > 0 then -- [THÊM MỚI]
-			Config.Webhook.URL = RawUserConfig.WebhookUrl -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		if tonumber(RawUserConfig.WebhookIntervalMinutes) then -- [THÊM MỚI]
-			Config.Webhook.Interval = tonumber(RawUserConfig.WebhookIntervalMinutes) * 60 -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+	else
+		if type(RawUserConfig.WebhookEnabled) == "boolean" then
+			Config.Webhook.Enabled = RawUserConfig.WebhookEnabled
+		end
+		if type(RawUserConfig.WebhookUrl) == "string" and #RawUserConfig.WebhookUrl > 0 then
+			Config.Webhook.URL = RawUserConfig.WebhookUrl
+		end
+		if tonumber(RawUserConfig.WebhookIntervalMinutes) then
+			Config.Webhook.Interval = tonumber(RawUserConfig.WebhookIntervalMinutes) * 60
+		end
+	end
+	if type(RawUserConfig.Guild) == "table" and #RawUserConfig.Guild > 0 and RawUserConfig.Guild.TargetGuilds == nil then
+		local gCopy = {}
+		for i = 1, #RawUserConfig.Guild do gCopy[i] = RawUserConfig.Guild[i] end
+		Config.Guild.TargetGuilds = gCopy
 	end
 end
 
--- [THÊM MỚI] Cố định 100% các phân hệ tự động chạy trực tiếp trong source (đã bỏ khỏi Config người dùng)
-Config.General.AutoFarm = true -- [THÊM MỚI]
-Config.General.AutoClearTutorial = true -- [THÊM MỚI]
-Config.General.UnlockAllGamepasses = true -- [THÊM MỚI]
-Config.General.AntiAfk = true -- [THÊM MỚI]
-Config.General.AutoRejoinOnKick = true -- [THÊM MỚI]
-Config.TeamAndHeroes.AutoEquipBestTeam = true -- [THÊM MỚI]
-Config.TeamAndHeroes.AutoApplyDuplicates = true -- [THÊM MỚI]
-Config.TeamAndHeroes.AutoLevelHeroes = true -- [THÊM MỚI]
-Config.TeamAndHeroes.AutoAwakenMythics = true -- [THÊM MỚI]
-Config.TeamAndHeroes.AutoBondFocus = true -- [THÊM MỚI]
-Config.TeamAndHeroes.AutoSkillTree = true -- [THÊM MỚI]
-Config.TeamAndHeroes.UseSecretItemsFromBag = false -- [THÊM MỚI] mặc định giữ thẻ Secret/Divine trong Bag không khóa giao dịch
-Config.SummonAndRoll.AutoClaimDailyFreeX10 = true -- [THÊM MỚI]
-Config.SummonAndRoll.StopSummonIfOwnDivine = false -- [THÊM MỚI]
-Config.SummonAndRoll.AutoEquipBestPet = true -- [THÊM MỚI]
-Config.SummonAndRoll.AutoSellExtraPets = true -- [THÊM MỚI]
-Config.SummonAndRoll.AutoRollCrests = true -- [THÊM MỚI]
-Config.SummonAndRoll.MinCrestTokensReserve = 0 -- [SỬA] giai đoạn xoay vòng lên Mythic không giữ cặn, giai đoạn săn Secret gom đủ 1,000 Token mới xả
-Config.SummonAndRoll.CrestSecretBatchThreshold = 1000 -- [THÊM MỚI] chỉ mở chế độ tích 1,000 Token xả một mạch khi cả 4 tướng chính đã có Mythic đúng vai trò
-Config.KeepList.Crests = {} -- [SỬA] bỏ danh sách Crest thủ công, dùng bộ nhận diện 14 Crest thật theo vai trò trong source
-Config.SummonAndRoll.KeepCrests = {} -- [SỬA]
-Config.Combat.AutoBattleAndSpecial = true -- [THÊM MỚI]
-Config.Combat.AutoFightSecretBoss = true -- [THÊM MỚI]
-Config.Combat.AutoUseReviveToken = false -- [THÊM MỚI] chỉ dùng Revive Token miễn phí khi Secret Boss còn < 30% máu
-Config.Combat.AutoElementalRush = true -- [THÊM MỚI]
-local COMBAT_MODE_ALIASES = { -- [THÊM MỚI] chuẩn hóa tên mới Combat.Mode ("All"|"Infinite"|"Story"|"Raid") & tương thích ngược tên cũ
-	all = "All", -- [THÊM MỚI]
-	smartkaitun = "All", -- [THÊM MỚI]
-	infinite = "Infinite", -- [THÊM MỚI]
-	infiniteonly = "Infinite", -- [THÊM MỚI]
-	story = "Story", -- [THÊM MỚI]
-	storyonly = "Story", -- [THÊM MỚI]
-	raid = "Raid", -- [THÊM MỚI]
-	raidonly = "Raid", -- [THÊM MỚI]
-} -- [THÊM MỚI]
-Config.Combat.Mode = COMBAT_MODE_ALIASES[string.lower(tostring(Config.Combat.Mode or "All"))] or "All" -- [THÊM MỚI]
-Config.Blacksmith.AutoGearAutoSalvage = true -- [THÊM MỚI] cố định tự động rã đồ cùi & tháo đồ tướng dự bị
-Config.Blacksmith.AutoEquipBestGear = true -- [THÊM MỚI] cố định tự đeo 2 trang bị tốt nhất cho 4 tướng đội chính
-Config.Blacksmith.AutoLockBestGear = true -- [THÊM MỚI] cố định tự khóa đồ Divine/Secret/Limited/Tier X & KeepList.Gear
-Config.Blacksmith.AutoUpgradeGear = true -- [THÊM MỚI] cố định chỉ dùng Gems nâng trang bị đội chính lên tối đa +5
-Config.Blacksmith.MaxSafeUpgradeLevel = 5 -- [THÊM MỚI] khóa trần +5 bằng Gems
-Config.Blacksmith.AutoLimitBreakWithDupes = true -- [SỬA] tự ghép +5 -> +10 cho đồ Common..Legendary (r<=4, 0 Gems + 1 phôi); tuyệt đối KHÔNG ghép Mythic+ (r>=5) để Trade
-Config.Blacksmith.AutoReforgeStats = true -- [THÊM MỚI] cố định tự tẩy chỉ số 8 trang bị Mythic+ đang mặc trên đội chính
-Config.Blacksmith.MinOreReserve = 15000 -- [THÊM MỚI] giữ quỹ 15,000 Ore dự phòng rèn Medal & đồ Map
-Config.Blacksmith.KeepReforgeTiers = { "S", "A" } -- [THÊM MỚI] giữ từ hạng A/S/S+/X trở lên
-Config.Combat.PrioritizeWorldBoss = true -- [THÊM MỚI] cố định tự ưu tiên đánh World Boss khi mở cửa
-Config.Combat.PrioritizeTailedBeastRush = true -- [THÊM MỚI] cố định tự ưu tiên đánh Tailed Beast Rush mỗi giờ khi đủ Power
-Config.Combat.PreferredDifficulty = "Highest" -- [THÊM MỚI] cố định chọn độ khó Raid cao nhất thắng được (tự lùi bậc nếu thua)
-Config.Combat.MinLevelForRaidPivot = 1 -- [THÊM MỚI]
-Config.Combat.MinPowerForRaid = 30000 -- [THÊM MỚI]
-Config.Combat.MinPowerForBeastRush = 41500 -- [THÊM MỚI]
+Config.General.AutoFarm = true
+Config.General.AutoClearTutorial = true
+Config.General.UnlockAllGamepasses = true
+Config.General.AntiAfk = true
+Config.General.AutoRejoinOnKick = true
+Config.Cooking.AutoCookAndEat = true
+Config.Cooking.FarmingFood = "Taiyaki"
+Config.Cooking.BossRaidFood = "Deluxe Sushi"
+Config.Cooking.FallbackFood = "Meat on Bone"
+Config.Exchange.AutoBuy = true
+Config.TeamAndHeroes.AutoEquipBestTeam = true
+Config.TeamAndHeroes.AutoApplyDuplicates = true
+Config.TeamAndHeroes.AutoLevelHeroes = true
+Config.TeamAndHeroes.AutoAwakenMythics = true
+Config.TeamAndHeroes.AutoBondFocus = true
+Config.TeamAndHeroes.AutoSkillTree = true
+Config.TeamAndHeroes.UseSecretItemsFromBag = false
+Config.SummonAndRoll.AutoClaimDailyFreeX10 = true
+Config.SummonAndRoll.StopSummonIfOwnDivine = false
+Config.SummonAndRoll.AutoEquipBestPet = true
+Config.SummonAndRoll.AutoFusePets = true
+Config.SummonAndRoll.AutoSellExtraPets = true
+Config.SummonAndRoll.AutoRollCrests = true
+Config.SummonAndRoll.MinCrestTokensReserve = 0
+Config.SummonAndRoll.CrestSecretBatchThreshold = 1000
+Config.KeepList.Crests = {}
+Config.SummonAndRoll.KeepCrests = {}
+Config.Combat.AutoBattleAndSpecial = true
+Config.Combat.AutoFightSecretBoss = true
+Config.Combat.AutoUseReviveToken = false
+Config.Combat.AutoElementalRush = true
+local COMBAT_MODE_ALIASES = {
+	all = "All",
+	smartkaitun = "All",
+	infinite = "Infinite",
+	infiniteonly = "Infinite",
+	story = "Story",
+	storyonly = "Story",
+	raid = "Raid",
+	raidonly = "Raid",
+}
+Config.Combat.Mode = COMBAT_MODE_ALIASES[string.lower(tostring(Config.Combat.Mode or "All"))] or "All"
+Config.Blacksmith.AutoGearAutoSalvage = true
+Config.Blacksmith.AutoEquipBestGear = true
+Config.Blacksmith.AutoLockBestGear = true
+Config.Blacksmith.AutoUpgradeGear = true
+Config.Blacksmith.MaxSafeUpgradeLevel = 5
+Config.Blacksmith.AutoLimitBreakWithDupes = true
+Config.Blacksmith.AutoReforgeStats = true
+Config.Blacksmith.MinOreReserve = 3000
+Config.Blacksmith.KeepReforgeTiers = { "X", "S", "A" }
+Config.Combat.PrioritizeWorldBoss = true
+Config.Combat.PrioritizeTailedBeastRush = true
+Config.Combat.PreferredDifficulty = "Highest"
+Config.Combat.MinLevelForRaidPivot = 1
+Config.Combat.MinPowerForRaid = 30000
+Config.Combat.MinPowerForBeastRush = 41500
 
-Config.General.LoopIntervalSeconds = 0.35 -- [SỬA] cố định chu kỳ quét nhanh 0.35s
+Config.General.LoopIntervalSeconds = 0.35
 Config.FpsCap = math.clamp(tonumber(Config.FpsCap) or tonumber(Config.General.FpsCap) or 30, 10, 240)
 Config.General.FpsCap = Config.FpsCap
-do -- [THÊM MỚI] để trống hoặc <= 0 = tắt báo cáo định kỳ, vẫn báo đồ rơi khi có gắn webhook
-	local hasWhTable = type(RawUserConfig) == "table" and type(RawUserConfig.Webhook) == "table" -- [THÊM MỚI]
-	local rawWhInt = hasWhTable and RawUserConfig.Webhook.Interval or nil -- [THÊM MỚI]
-	local isEmptyWhInt = (rawWhInt == nil) or (type(rawWhInt) == "string" and rawWhInt:match("^%s*$") ~= nil) -- [THÊM MỚI]
-	local hasLegacyInt = type(RawUserConfig) == "table" and (tonumber(RawUserConfig.WebhookIntervalMinutes) ~= nil or (hasWhTable and tonumber(RawUserConfig.Webhook.IntervalMinutes) ~= nil)) -- [THÊM MỚI]
-	if (hasWhTable and isEmptyWhInt and not hasLegacyInt) or (tonumber(rawWhInt) ~= nil and tonumber(rawWhInt) <= 0) then -- [THÊM MỚI]
-		Config.Webhook.Interval = 0 -- [THÊM MỚI]
-	else -- [THÊM MỚI]
-		Config.Webhook.Interval = math.clamp(tonumber(Config.Webhook.Interval) or 300, 10, 86400) -- [SỬA] tính theo giây (10s..24h)
-	end -- [THÊM MỚI]
-end -- [THÊM MỚI]
+do
+	local hasWhTable = type(RawUserConfig) == "table" and type(RawUserConfig.Webhook) == "table"
+	local rawWhInt = hasWhTable and RawUserConfig.Webhook.Interval or nil
+	local isEmptyWhInt = (rawWhInt == nil) or (type(rawWhInt) == "string" and rawWhInt:match("^%s*$") ~= nil)
+	local hasLegacyInt = type(RawUserConfig) == "table" and (tonumber(RawUserConfig.WebhookIntervalMinutes) ~= nil or (hasWhTable and tonumber(RawUserConfig.Webhook.IntervalMinutes) ~= nil))
+	if (hasWhTable and isEmptyWhInt and not hasLegacyInt) or (tonumber(rawWhInt) ~= nil and tonumber(rawWhInt) <= 0) then
+		Config.Webhook.Interval = 0
+	else
+		Config.Webhook.Interval = math.clamp(tonumber(Config.Webhook.Interval) or 300, 10, 86400)
+	end
+end
 
--- ============================================================================
--- 3. HỆ THỐNG KEY LENNOX (4 LOẠI KEY + CHẾ ĐỘ FREE TEST)
--- ============================================================================
 local KEY_CONFIG = {
 	Enabled = false,
 	ProductRoute = "apl_kaitun",
-	ApiBaseUrl = "https://api.lennoxhub.example/v1", -- FILL: Thay bằng domain Cloudflare Worker thật khi mở bán Key
+	ApiBaseUrl = "https://api.lennoxhub.example/v1",
 	HeartbeatSeconds = 60,
 	SupportedTiers = {
 		FREE_TEST = { Label = "FREE TEST", MaxTabs = -1, RequiresHwid = false },
@@ -707,13 +737,10 @@ local function SendKeyHeartbeat()
 	return true
 end
 
--- ============================================================================
--- 4. THEO DÕI THỜI GIAN SESSION & TỔNG THỜI GIAN ACC CHẠY (TimeTracker)
--- ============================================================================
 local TimeTracker = {
 	SessionStartClock = os.clock(),
 	PriorAccountSeconds = tonumber(Env.__LENNOX_APL_PRIOR_SECONDS) or 0,
-	StateFolder = "LennoxHubKaitun", -- [SỬA] dùng chung thư mục lưu bộ đếm giây với Kaitun Blox Fruits
+	StateFolder = "LennoxHubKaitun",
 	LastPersistClock = 0,
 }
 
@@ -768,20 +795,17 @@ function TimeTracker:PersistIfDue(force, inGamePlaytimeSeconds)
 	end
 end
 
--- ============================================================================
--- 5. CƠ SỞ DỮ LIỆU META CHUẨN CỦA ANIME PIXEL LEGENDS (VERIFIED META_DB)
--- ============================================================================
 local META_DB = {
 	LevelGatedCodes = {
-		{ Code = "PIXELMAS", MinLevel = 25, Summary = "50K Gems, 15K Ore, 500 Crest Tokens" }, -- [THÊM MỚI] code Update 4 Pixelmas mốc Lv.25
-		{ Code = "CONTRACTQUEEN", MinLevel = 25, Summary = "50K Gems, 15K Ore, 500 Crest Tokens" }, -- [THÊM MỚI] code mốc Lv.25 mở vốn sớm trước Lv.30
+		{ Code = "PIXELMAS", MinLevel = 25, Summary = "50K Gems, 15K Ore, 500 Crest Tokens" },
+		{ Code = "CONTRACTQUEEN", MinLevel = 25, Summary = "50K Gems, 15K Ore, 500 Crest Tokens" },
 		{ Code = "50KCCU", MinLevel = 30, Summary = "200K Gems, 50K Ore, 500 Crest Tokens" },
 		{ Code = "100KCCU", MinLevel = 40, Summary = "300K Gems, 50K Ore, 500 Crest Tokens" },
 		{ Code = "150KCCU", MinLevel = 50, Summary = "300K Gems, 50K Ore, 500 Crest Tokens" },
 		{ Code = "200KCCU", MinLevel = 50, Summary = "150K Gems, 50K Ore, 500 Crest Tokens" },
 		{ Code = "310KCCU", MinLevel = 55, Summary = "450K Gems, 100K Ore, 1,500 Crest Tokens" },
 	},
-	Heroes = { -- [SỬA] chuẩn hóa bảng Meta Update 3.2 (bao phủ cả tên gốc lẫn tên sau Awaken)
+	Heroes = {
 		["Soul King"] = { Rarity = "Divine", Role = "DPS", Tier = "S+", CanAwaken = false, Weight = 1000, IconKey = "soulking" },
 		["Contract Queen"] = { Rarity = "Secret", Role = "Support", Tier = "S+", CanAwaken = false, Weight = 975 },
 		["Number One Hero"] = { Rarity = "Secret", Role = "DPS", Tier = "S+", CanAwaken = false, Weight = 965 },
@@ -830,26 +854,26 @@ local META_DB = {
 		["Sky Dragon Slayer"] = { Rarity = "Epic", Role = "Healer", Tier = "A+", CanAwaken = true, AwakenedName = "Dragon Force Slayer", AwakenLevel = 60, Weight = 835, MetaSupport = true },
 		["Dragon Force Slayer"] = { Rarity = "Epic+", Role = "Healer", Tier = "S-", CanAwaken = false, Weight = 885, MetaSupport = true },
 	},
-	TeamUps = { -- [THÊM MỚI] các tổ hợp kích duyên cùng bộ anime (+30%..70% ATK & hiệu ứng đầu Wave)
-		{ "overseer", "sorcerer" }, -- Pure-White Devil + Sorcerer King (The Great Tomb)
-		{ "firefoot", "flamemask" }, -- Devil's Footprints + Masked Flame Swordswoman
-		{ "ashknight", "antimagic", "windspirit" }, -- Black Clover Trio
-		{ "crimsonhound", "sawtooth" }, -- The Queen's Hounds Duo
-		{ "swordsman", "hawk" }, -- Black Swordsman + White Hawk (Golden Age)
-		{ "knight", "swordsman" }, -- Phantom Knight + Black Swordsman
-		{ "pride", "goddess" }, -- Lion of Pride + Silver Princess
-		{ "herox", "herohunter" }, -- Number One Hero + Hero Hunter
-		{ "herohunter", "bald" }, -- Hero Hunter + Bald Hero
-		{ "limitless", "curse" }, -- Blindfold Sorcerer + Cursed King
-		{ "chise", "elias" }, -- Sleigh Beggy + Thorn Mage
-		{ "surgeon", "rubber" }, -- Surgeon Pirate + Rubber Captain
+	TeamUps = {
+		{ "overseer", "sorcerer" },
+		{ "firefoot", "flamemask" },
+		{ "ashknight", "antimagic", "windspirit" },
+		{ "crimsonhound", "sawtooth" },
+		{ "swordsman", "hawk" },
+		{ "knight", "swordsman" },
+		{ "pride", "goddess" },
+		{ "herox", "herohunter" },
+		{ "herohunter", "bald" },
+		{ "limitless", "curse" },
+		{ "chise", "elias" },
+		{ "surgeon", "rubber" },
 	},
 	Pets = {
 		["Wish Dragon"] = { Rarity = "Divine", Egg = "Pet Egg", DropRate = "0.001%", Role = "Support", Weight = 1000 },
-		["Frost Chimera"] = { Rarity = "Divine", Egg = "Frost Crystal", DropRate = "0.01%", Role = "Attack/Freeze", Weight = 995 }, -- [THÊM MỚI] Divine Pet Update 4 Pixelmas
+		["Frost Chimera"] = { Rarity = "Divine", Egg = "Frost Crystal", DropRate = "0.01%", Role = "Attack/Freeze", Weight = 995 },
 		["Ten-Tails"] = { Rarity = "Secret", Egg = "Beast Egg", DropRate = "0.5%", Role = "Attack/Boss", Weight = 980 },
 		["Cursed Queen"] = { Rarity = "Secret", Egg = "Pet Egg", DropRate = "0.01%", Role = "Attack", Weight = 960 },
-		["Aurora Wolf"] = { Rarity = "Secret", Egg = "Winter Egg", DropRate = "Secret", Role = "Attack/Frost", Weight = 950 }, -- [THÊM MỚI] Secret Pet Update 4 Winter Egg
+		["Aurora Wolf"] = { Rarity = "Secret", Egg = "Winter Egg", DropRate = "Secret", Role = "Attack/Frost", Weight = 950 },
 		["Wheel Guardian"] = { Rarity = "Mythic", Egg = "Pet Egg", DropRate = "0.5%", Role = "Utility", Weight = 900 },
 		["Five-Tail Horse"] = { Rarity = "Mythic", Egg = "Beast Egg", DropRate = "Mythic", Role = "Haste Support", Weight = 890 },
 		["Eight-Tail Ox"] = { Rarity = "Mythic", Egg = "Beast Egg", DropRate = "Mythic", Role = "Weaken Attack", Weight = 860 },
@@ -861,160 +885,174 @@ local META_DB = {
 		["Fused Devil Scythe"] = { Rarity = "Secret", Role = "DPS", Source = "Twin Devils Raid", Weight = 960 },
 		["Crown of the Black Eclipse"] = { Rarity = "Secret", Role = "Support", Source = "Void Raid", Weight = 955 },
 		["Beast's End Scythe"] = { Rarity = "Secret", Role = "DPS", Source = "Endgame Raid/Boss", Weight = 950 },
-		["Glacier Leash"] = { Rarity = "Secret", Role = "DPS/Frost", Source = "Krampus Raid", Weight = 948 }, -- [THÊM MỚI] Secret Gear Update 4 Krampus Raid
+		["Glacier Leash"] = { Rarity = "Secret", Role = "DPS/Frost", Source = "Krampus Raid", Weight = 948 },
 		["Gun Devil's Maw"] = { Rarity = "Secret", Role = "DPS", Source = "Arsenal Horror / Gun Devil Raid", Weight = 945 },
 		["Staff of Seven Jewels"] = { Rarity = "Secret", Role = "Support", Source = "Siege Golem Raid", Weight = 935 },
 	},
-	Crests = { -- [SỬA] bảng chuẩn xác thực từ Shared.Crests.Defs (2 Secret r=5 + 3 Mythic r=4 theo đúng vai trò)
-		["Void Monarch"] = { Id = "crest_void", Rarity = "Secret", Role = "DPS", Weight = 1000 }, -- [SỬA] +30% HP, +25% ATK, +25% SP, +15% DEF, +15% SPD, +20% EN
-		["Celestial Sovereign"] = { Id = "crest_celestial", Rarity = "Secret", Role = "Tank", Weight = 995 }, -- [SỬA] +40% HP, +20% ATK, +20% SP, +25% DEF, +10% SPD, +25% EN
-		["Drums of Liberation"] = { Id = "crest_drums", Rarity = "Mythic", Role = "DPS", Weight = 950 }, -- [SỬA] +30% ATK, +25% SPD, +10% DODGE
-		["Moonlight Miracle"] = { Id = "crest_moon", Rarity = "Mythic", Role = "Tank", Weight = 945 }, -- [SỬA] +45% HP, +15% DEF, +5% LIFESTEAL
-		["Twin Dragon Sovereign"] = { Id = "crest_twin", Rarity = "Mythic", Role = "Support", Weight = 945 }, -- [SỬA] +40% SP, +30% EN, +12% CRIT
-	}, -- [THÊM MỚI]
+	Crests = {
+		["Void Monarch"] = { Id = "crest_void", Rarity = "Secret", Role = "DPS", Weight = 1000 },
+		["Celestial Sovereign"] = { Id = "crest_celestial", Rarity = "Secret", Role = "Tank", Weight = 995 },
+		["Drums of Liberation"] = { Id = "crest_drums", Rarity = "Mythic", Role = "DPS", Weight = 950 },
+		["Moonlight Miracle"] = { Id = "crest_moon", Rarity = "Mythic", Role = "Tank", Weight = 945 },
+		["Twin Dragon Sovereign"] = { Id = "crest_twin", Rarity = "Mythic", Role = "Support", Weight = 945 },
+	},
 }
 
 local RARE_RARITIES = {
 	Divine = true,
 	Secret = true,
-	Limited = true, -- [THÊM MỚI] mặc định thông báo cả vật phẩm/tướng/pet bậc Limited
+	Limited = true,
 }
 
--- ============================================================================
--- 6. KHO DỮ LIỆU CHUNG (ScriptStorage — Luồng UI chỉ đọc bảng này)
--- ============================================================================
--- [THÊM MỚI] Bộ 11 icon pixel gốc xác minh từ game Anime Pixel Legends (UI V14)
 local ICON_SPRITES = {
-	gems = { AssetId = "rbxassetid://124610969362884", RectOffsetX = 0, RectOffsetY = 120, RectSizeX = 96, RectSizeY = 96 }, -- HUD Gems.BlueGems.i_gem
-	ore = { AssetId = "rbxassetid://101598483048265", RectOffsetX = 198, RectOffsetY = 33, RectSizeX = 32, RectSizeY = 32 }, -- HUD Blacksmith.h_ore / UIIcon("h_ore")
-	crests = { AssetId = "rbxassetid://102192636377134", RectOffsetX = 0, RectOffsetY = 0, RectSizeX = 0, RectSizeY = 0 }, -- Images.crest_token
-	mythic = { AssetId = "rbxassetid://77068256854683", RectOffsetX = 0, RectOffsetY = 0, RectSizeX = 0, RectSizeY = 0 }, -- Images.mythic_token
-	scrolls = { AssetId = "rbxassetid://115387356502135", RectOffsetX = 194, RectOffsetY = 0, RectSizeX = 96, RectSizeY = 96 }, -- Bag Item_scroll_l.Art
-	eggs = { AssetId = "rbxassetid://102529259639265", RectOffsetX = 0, RectOffsetY = 0, RectSizeX = 0, RectSizeY = 0 }, -- Images.pet_egg
-	power = { AssetId = "rbxassetid://124610969362884", RectOffsetX = 68, RectOffsetY = 51, RectSizeX = 16, RectSizeY = 16 }, -- HUD panel.TeamPower.i_power
-	level = { AssetId = "rbxassetid://124610969362884", RectOffsetX = 119, RectOffsetY = 51, RectSizeX = 16, RectSizeY = 16 }, -- HUD Quests.i_up
-	story = { AssetId = "rbxassetid://119876249773268", RectOffsetX = 97, RectOffsetY = 97, RectSizeX = 96, RectSizeY = 96 }, -- HUD Quests.i_story
-	wave = { AssetId = "rbxassetid://119876249773268", RectOffsetX = 194, RectOffsetY = 97, RectSizeX = 96, RectSizeY = 96 }, -- [SỬA] UIIcon("h_infinite") = (194, 97) trên atlas 96x96 (stride 97)
-	bag = { AssetId = "rbxassetid://129369162524053", RectOffsetX = 0, RectOffsetY = 0, RectSizeX = 0, RectSizeY = 0 }, -- [THÊM MỚI] HUD Menu.Tab_bag.ic_bag xác minh từ log ScanIcons
+	gems = { AssetId = "rbxassetid://124610969362884", RectOffsetX = 0, RectOffsetY = 120, RectSizeX = 96, RectSizeY = 96 },
+	ore = { AssetId = "rbxassetid://101598483048265", RectOffsetX = 198, RectOffsetY = 33, RectSizeX = 32, RectSizeY = 32 },
+	crests = { AssetId = "rbxassetid://102192636377134", RectOffsetX = 0, RectOffsetY = 0, RectSizeX = 0, RectSizeY = 0 },
+	mythic = { AssetId = "rbxassetid://77068256854683", RectOffsetX = 0, RectOffsetY = 0, RectSizeX = 0, RectSizeY = 0 },
+	scrolls = { AssetId = "rbxassetid://115387356502135", RectOffsetX = 194, RectOffsetY = 0, RectSizeX = 96, RectSizeY = 96 },
+	eggs = { AssetId = "rbxassetid://102529259639265", RectOffsetX = 0, RectOffsetY = 0, RectSizeX = 0, RectSizeY = 0 },
+	power = { AssetId = "rbxassetid://124610969362884", RectOffsetX = 68, RectOffsetY = 51, RectSizeX = 16, RectSizeY = 16 },
+	level = { AssetId = "rbxassetid://124610969362884", RectOffsetX = 119, RectOffsetY = 51, RectSizeX = 16, RectSizeY = 16 },
+	story = { AssetId = "rbxassetid://119876249773268", RectOffsetX = 97, RectOffsetY = 97, RectSizeX = 96, RectSizeY = 96 },
+	wave = { AssetId = "rbxassetid://119876249773268", RectOffsetX = 194, RectOffsetY = 97, RectSizeX = 96, RectSizeY = 96 },
+	bag = { AssetId = "rbxassetid://129369162524053", RectOffsetX = 0, RectOffsetY = 0, RectSizeX = 0, RectSizeY = 0 },
 }
 
 local ScriptStorage = {
 	Running = true,
-	IconSprites = ICON_SPRITES, -- [THÊM MỚI] bảng Lua thuần 11 icon gốc cho UI V14
-	InventorySummary = { Heroes = {}, Pets = {}, Gear = {} }, -- [THÊM MỚI] bảng Lua thuần dùng chung cho BAG (UI V14) & Inventory (Webhook)
+	IconSprites = ICON_SPRITES,
+	InventorySummary = { Heroes = {}, Pets = {}, Gear = {} },
 	AdapterBound = false,
 	MappedRemoteCount = 0,
 	TotalRemoteTarget = 0,
 	CurrentTask = "Initializing LENNOX Kaitun...",
-	SubTask = "Scanning RollBrawl HUD & Remotes...", -- [THÊM MỚI] dòng Sub Task đồng bộ với DynamicIsland & Dashboard
-	ControllerName = "BootLoader", -- [THÊM MỚI] nhãn góc dưới-phải ô MAIN TASK giống Kaitun Blox Fruits
+	SubTask = "Scanning RollBrawl HUD & Remotes...",
+	ControllerName = "BootLoader",
 	PlayerData = {
 		Level = 1,
-		Power = 0, -- [THÊM MỚI] Team Power đọc trực tiếp từ LocalPlayer Attribute "Power"
+		Power = 0,
 		VIP = false,
 		Gems = 0,
 		PaidGems = 0,
 		StartGems = nil,
+		SessionGemsEarned = 0,
+		LastObservedGems = nil,
 		Ore = 0,
 		CrestTokens = 0,
-		MythicTokens = 0, -- [THÊM MỚI] đồng bộ từ DataBridge cho UI V14
-		Scrolls = { l = 0, m = 0, s = 0 }, -- [THÊM MỚI] đồng bộ từ DataBridge cho UI V14
-		BestStoryText = "1-1", -- [THÊM MỚI] màn Story cao nhất đã qua (Ch-St) cho UI V14
+		MythicTokens = 0,
+		Scrolls = { l = 0, m = 0, s = 0 },
+		BestStoryText = "1-1",
 		InGamePlaytime = 0,
 		ActiveFood = "None",
-		WaveBanner = "Wave 1", -- [THÊM MỚI] sóng hiện tại hoặc chế độ đang đánh trên RollBrawl.HUD
-		BestWave = 0, -- [THÊM MỚI] sóng Infinite cao nhất từng đạt (PlayerData.Data.best)
-		CurrentWave = 1, -- [THÊM MỚI] sóng Infinite hiện tại (PlayerData.Data.wave)
-		TutorialStep = 0, -- [THÊM MỚI] mốc Tutorial thật từ server (0=acc trắng, 1=đã quay miễn phí, 2=hoàn tất)
-		ActiveInstance = "Infinite", -- [THÊM MỚI] phân biệt đang đánh Infinite / Story / Raid / Rush / ElemRush / WorldBoss
+		WaveBanner = "Wave 1",
+		BestWave = 0,
+		CurrentWave = 1,
+		TutorialStep = 0,
+		ActiveInstance = "Infinite",
 		WorldBossTimerText = "",
 		TutorialActive = false,
 		TutorialCompleted = false,
 		SecretBossModalOpen = false,
 		TeamFellModalOpen = false,
 	},
-	LiveSnapshot = nil, -- [THÊM MỚI] Ảnh chụp bảng Lua thuần do Luồng 2A (DataBridgeThread) đổ ra, Luồng 2B & UI chỉ đọc
-	PendingRareAlerts = {}, -- [THÊM MỚI] Hàng đợi thông báo nổ đồ Divine/Secret do Luồng 2A ghi và Luồng 2B gửi Discord
+	LiveSnapshot = nil,
+	PendingRareAlerts = {},
 	RedeemedCodes = {},
 	OwnedHeroes = {},
-	EquippedTeam = {}, -- Danh sách tối đa 4 tướng trên thanh Cards chiến đấu
+	EquippedTeam = {},
 	BagHeroItems = {},
 	OwnedPets = {},
 	EquippedPet = "None",
-	EquippedPetSprite = nil, -- [THÊM MỚI] ảnh pixel thật của Pet đang đeo cho ô ACTIVE PET
+	EquippedPetSprite = nil,
 	PetEggsCount = 0,
 	BeastEggsCount = 0,
-	WinterEggsCount = 0, -- [THÊM MỚI] đếm Winter Egg (trứng sự kiện Pixelmas trong Balo)
+	WinterEggsCount = 0,
 	OwnedGear = {},
 	RareDropsSession = {},
 	KnownRareFingerprints = {},
 	BaselineSnapshotDone = false,
 	Stats = {
 		SummonsDone = 0,
-		Wins = 0, -- [THÊM MỚI] đếm số trận thắng trong phiên cho footer UI V14
-		Losses = 0, -- [THÊM MỚI] đếm số trận thua trong phiên cho footer UI V14
-		LastWinClock = -9999, -- [THÊM MỚI] chống đếm trùng bảng kết quả thắng
-		LastLossClock = -9999, -- [THÊM MỚI] chống đếm trùng thua giữa Revive và Result
-		ActiveTaskLabel = nil, -- [THÊM MỚI] giữ nhãn TASK 1 dòng gọn khi đang trong trận
+		Wins = 0,
+		Losses = 0,
+		LastWinClock = -9999,
+		LastLossClock = -9999,
+		ActiveTaskLabel = nil,
 		EggsHatched = 0,
 		SecretBossFights = 0,
-		SecretBossActive = false, -- [THÊM MỚI] cờ đánh dấu đang trong trận Secret Boss Golden Sky Emperor
-		LastSecretBossEngageClock = -9999, -- [THÊM MỚI] thời điểm nhận kèo đánh Secret Boss gần nhất
-		LastSecretBossHpRatio = nil, -- [THÊM MỚI] tỷ lệ máu còn lại của Secret Boss (0..1) để xét dùng Revive Token < 30%
-		LastActiveBossHpRatio = nil, -- [THÊM MỚI] tỷ lệ máu còn lại của Boss gần nhất trong mọi chế độ (Raid/Story/Rush/Elem) để tính mốc Power cần đạt
+		SecretBossActive = false,
+		LastSecretBossEngageClock = -9999,
+		LastSecretBossHpRatio = nil,
+		LastActiveBossHpRatio = nil,
 		LastBeastRushAttempt = 0,
-		LastRaidFailClock = -9999, -- [SỬA] giữ biến cho tương thích nhưng đã thay bằng TargetPowerGates không khóa theo phút
-		LastRushFailClock = -9999, -- [SỬA] giữ biến cho tương thích nhưng đã thay bằng TargetPowerGates không khóa theo phút
-		ActiveRaidBossKey = nil, -- [THÊM MỚI] lưu Boss Raid đang đánh để ghi nhận bậc thắng/thua thực chiến
-		ActiveRaidDiffId = nil, -- [THÊM MỚI] lưu độ khó Raid (1=Normal, 2=Nightmare, 3=Abyss/Blizzard) đang đánh
-		ActiveStoryKey = nil, -- [THÊM MỚI] lưu khóa màn Story đang đánh ("story:stage:diffId") cho Cổng Power
-		ActiveElemBossKey = nil, -- [THÊM MỚI] lưu khóa Boss Elemental Rush đang đánh ("elem:bossKey") cho Cổng Power
-		TargetPowerGates = {}, -- [THÊM MỚI] Cổng Power thông minh thay thế toàn bộ khóa cứng 90s/300s/600s: mở ngay lập tức khi đủ RequiredPower hoặc đổi đội hình!
-		CurrentTeamSig = "", -- [THÊM MỚI] chữ ký đội hình (4 tướng + Awaken + Pet + Charm) để phát hiện nâng cấp tức thì
-		RaidFailBlocks = {}, -- [SỬA] giữ bảng trống cho tương thích ngược
-		ClearedRaidTiers = {}, -- [THÊM MỚI] ghi nhận các cặp "bossKey:diffId" đã đánh thắng thực tế
-		LastStoryFailClock = -9999, -- [SỬA] giữ biến cho tương thích nhưng đã thay bằng TargetPowerGates không khóa theo phút
-		LastPixelmasClock = -9999, -- [THÊM MỚI] nhịp xử lý Pixelmas Quests / Shop / Frost Crystal
-		LastDailyClaim = -9999, -- [SỬA] đặt -9999 để chạy ngay ở giây đầu tiên khi autoexec (tránh bị khóa 30s đầu)
-		-- [THÊM MỚI] Bộ đếm hồi chiêu từng phân hệ giúp Kaitun chạy mượt, không spam Remote
-		LastSettingsSync = -9999, -- [SỬA] đồng bộ cài đặt tối ưu (tipInf, 2x/3x, fx...) ngay ở nhịp đầu tiên
-		ProbedServer3x = false, -- [THÊM MỚI] thử kích hoạt 3x phía Server ngay khi vào trận và khóa cứng >= 2x/3x
-		LastInfiniteTipDismiss = 0, -- [THÊM MỚI] chống lặp vô hạn nếu popup InfiniteTip đang đóng
-		LastOfflineDismiss = 0, -- [THÊM MỚI] chống lặp khi đóng/nhận bảng WELCOME BACK! (HUD.Offline)
-		LastGroupClaimAttempt = -9999, -- [THÊM MỚI] giới hạn thử nhận quà Group mỗi 30 phút tránh gọi lặp mỗi 30s
-		HybridModePhase = "Story", -- [THÊM MỚI] xoay vòng "Raid" <-> "Story" khi farm chung tất cả chế độ ở mốc >= 30K Power
-		HybridPhaseRuns = 0, -- [THÊM MỚI] đếm số ván liên tiếp của pha hiện tại (mỗi pha 3 ván)
-		LastGuildTavernCheck = -9999, -- [SỬA] chạy ngay lần quét Guild & Tavern đầu tiên khi vừa vào game
-		GuildBossReady = false, -- [THÊM MỚI] cờ báo còn lượt Guild Boss ngày để rẽ vào ngay giữa nhịp chuyển ván Story/Raid
-		LastSummonClock = -9999, -- [SỬA] sẵn sàng Summon ngay ở giây đầu
-		LastSummonPullCount = 10, -- [THÊM MỚI] lưu số lượt quay gần nhất (1/10 vs 50) để căn sát trần Defs.SummonWait (1.1s / 2.1s)
-		LastHeroManageClock = -9999, -- [SỬA] sẵn sàng đổi tướng/nâng cấp/Awaken ngay ở giây đầu
-		LastPetManageClock = -9999, -- [SỬA] sẵn sàng đeo Pet mạnh nhất & ấp trứng ngay ở giây đầu
-		LastCrestRollClock = -9999, -- [SỬA] sẵn sàng xử lý Crest ngay ở giây đầu
-		CrestRoundRobinIdx = 1, -- [THÊM MỚI] con trỏ xoay vòng tướng 1 -> 2 -> 3 -> 4 -> 1 khi nâng dần lên Mythic đúng vai trò
-		CrestBatchActive = false, -- [THÊM MỚI] cờ mở phiên xả khi đã tích đủ >= 1,000 Token ở giai đoạn săn Secret Crest
-		ProbedBulkCrest = false, -- [THÊM MỚI] cờ thử lệnh Crest('bulk') 1 lần trên Server
-		BulkCrestSupported = false, -- [THÊM MỚI] lưu trạng thái Server có chấp nhận Crest('bulk') hay không
-		LastCookClock = -9999, -- [SỬA] sẵn sàng ăn buff Kitchen ngay ở giây đầu
-		LastGearManageClock = -9999, -- [SỬA] sẵn sàng mặc đủ 8 ô phụ kiện ngay ở giây đầu
+		LastRaidFailClock = -9999,
+		LastRushFailClock = -9999,
+		ActiveRaidBossKey = nil,
+		ActiveRaidDiffId = nil,
+		ActiveStoryKey = nil,
+		ActiveElemBossKey = nil,
+		TargetPowerGates = {},
+		CurrentTeamSig = "",
+		RaidFailBlocks = {},
+		ClearedRaidTiers = {},
+		LastStoryFailClock = -9999,
+		LastPixelmasClock = -9999,
+		LastDailyClaim = -9999,
+		LastSettingsSync = -9999,
+		ProbedServer3x = false,
+		LastInfiniteTipDismiss = 0,
+		LastOfflineDismiss = 0,
+		LastGroupClaimAttempt = -9999,
+		HybridModePhase = "Story",
+		HybridPhaseRuns = 0,
+		LastGuildTavernCheck = -9999,
+		GuildBossReady = false,
+		LastSummonClock = -9999,
+		LastSummonPullCount = 10,
+		LastHeroManageClock = -9999,
+		LastPetManageClock = -9999,
+		LastCrestRollClock = -9999,
+		CrestRoundRobinIdx = 1,
+		CrestBatchActive = false,
+		ProbedBulkCrest = false,
+		BulkCrestSupported = false,
+		LastCookClock = -9999,
+		LastGearManageClock = -9999,
+		FoundationStage = nil,
+		CrestBurstHero = nil,
+		CrestBurstStartTokens = 0,
+		CrestBurstSteps = 0,
+		LastCrestSkipSync = -9999,
+		ReforgeRoundRobinIdx = 1,
+		ReforgeBurstGearId = nil,
+		ReforgeBurstTarget = nil,
+		ReforgeBurstStartOre = 0,
+		ReforgeBurstOreSpent = 0,
 		LastCombatActionClock = 0,
 		LastWorldBossViewClock = 0,
-		LastAutoKeepSync = -9999, -- [SỬA] đồng bộ trạng thái Auto-Salvage động ngay khi vừa tải xong
+		LastAutoKeepSync = -9999,
 		WorldBossDead = false,
 		WorldBossEpoch = -1,
 		GearEquipOrder = nil,
-		LastFocusedFoeId = nil, -- [THÊM MỚI] lưu ID quái đang khóa mục tiêu để không bắn lặp TargetEvent
-		SummonStatusHint = "", -- [THÊM MỚI] hiển thị lý do đang tích Gem / chờ Banner trên Sub Task
-		ToldSecrets = {}, -- [THÊM MỚI] lưu các khóa Secret đã báo SecretTold(key) lên Server để không gửi lặp
-		LastArenaActionClock = -9999, -- [THÊM MỚI] giãn cách kiểm tra & ghép trận Season Arena
-		ArenaSeasonOpened = false, -- [THÊM MỚI] cờ gọi ArenaSeason('open') 1 lần/phiên để nhận rương hạng mùa nếu có
+		LastFocusedFoeId = nil,
+		SummonStatusHint = "",
+		ToldSecrets = {},
+		LastArenaActionClock = -9999,
+		ArenaSeasonOpened = false,
+		GuildBossTriesLeft = 0,
+		LastDailyVipXpDay = -1,
+		LastExchangeClock = -9999,
+		LastExchangeGuideClock = -9999,
+		LastExchangeRefreshClock = -9999,
+		ExchangePlacedClocks = {},
 	},
+	ExchangeRawQuotes = nil,
 }
 
-local function FormatStoryStage(stageNum) -- [THÊM MỚI] đổi chỉ số màn (1..65) sang dạng Ch-St (VD 45 -> 9-5)
-	local s = math.max(1, math.floor(tonumber(stageNum) or 1)) -- [THÊM MỚI]
-	return string.format("%d-%d", math.floor((s - 1) / 5) + 1, ((s - 1) % 5) + 1) -- [THÊM MỚI]
-end -- [THÊM MỚI]
+local function FormatStoryStage(stageNum)
+	local s = math.max(1, math.floor(tonumber(stageNum) or 1))
+	return string.format("%d-%d", math.floor((s - 1) / 5) + 1, ((s - 1) % 5) + 1)
+end
 
 local function SetTask(mainText, controllerName, subText)
 	if mainText and ScriptStorage.CurrentTask ~= mainText then
@@ -1029,26 +1067,23 @@ local function SetTask(mainText, controllerName, subText)
 	end
 end
 
--- ============================================================================
--- 7. TẦNG KẾT NỐI GAME (Gắn 100% ReplicatedStorage.Remotes.* + DataBridge Độc Lập)
--- ============================================================================
--- [SỬA] Hoàn thiện toàn bộ Remote gameplay đã xác minh từ Diagnostic V1..V4 (tuyệt đối bỏ qua Admin*/GiveGems/UnlockAll).
 local REMOTE_MAP = {
 	Tutorial = { ExactPath = "Remotes.Tutorial" },
 	RedeemCode = { ExactPath = "Remotes.Code" },
 	ClaimReward = { ExactPath = "Remotes.Claim" },
+	ClaimDailyVipXP = { ExactPath = "Remotes.ClaimDailyVipXP" },
 	GuildBoard = { ExactPath = "Remotes.Board" },
 	Guild = { ExactPath = "Remotes.Guild" },
 	CookFood = { ExactPath = "Remotes.Ramen" },
 	SetTeam = { ExactPath = "Remotes.SetTeam" },
 	TeamSlot = { ExactPath = "Remotes.TeamSlot" },
-	TeamSave = { ExactPath = "Remotes.TeamSave" }, -- [THÊM MỚI] lưu cấu hình đội hình vào slot hiện tại
+	TeamSave = { ExactPath = "Remotes.TeamSave" },
 	LevelUpHero = { ExactPath = "Remotes.Level" },
 	AwakenHero = { ExactPath = "Remotes.Evolve" },
 	Bond = { ExactPath = "Remotes.Bond" },
-	SkillAction = { ExactPath = "Remotes.Skill" }, -- [THÊM MỚI] nâng điểm Skill Tree khi game mở khóa
+	SkillAction = { ExactPath = "Remotes.Skill" },
 	SummonHero = { ExactPath = "Remotes.Roll" },
-	SecretTold = { ExactPath = "Remotes.SecretTold" }, -- [THÊM MỚI] xác nhận thông báo nổ Secret để không kẹt popup
+	SecretTold = { ExactPath = "Remotes.SecretTold" },
 	PetAction = { ExactPath = "Remotes.Pet" },
 	RollCrest = { ExactPath = "Remotes.Crest" },
 	GearAction = { ExactPath = "Remotes.Gear" },
@@ -1059,18 +1094,23 @@ local REMOTE_MAP = {
 	DungeonAction = { ExactPath = "Remotes.Dungeon" },
 	WorldBossAction = { ExactPath = "Remotes.WorldBoss" },
 	SecretBossAction = { ExactPath = "Remotes.Secret" },
-	ReviveAction = { ExactPath = "Remotes.Revive" }, -- [THÊM MỚI] xử lý popup Your Team Fell bằng Token hoặc Give Up
-	TavernAction = { ExactPath = "Remotes.Tavern" }, -- [THÊM MỚI] thu hoạch & cử tướng rảnh đi Quest Board
-	TokenShopAction = { ExactPath = "Remotes.TokenShop" }, -- [THÊM MỚI] cửa hàng Guild/Arena Token
-	ArenaAction = { ExactPath = "Remotes.Arena" }, -- [THÊM MỚI] Arena PvP
-	ArenaSeason = { ExactPath = "Remotes.ArenaSeason" }, -- [THÊM MỚI] Season Arena Update 4 (28 ngày, vé hồi 2h, +40 Token/trận thắng)
-	AuctionAction = { ExactPath = "Remotes.Auction" }, -- [THÊM MỚI] tự nhận Gems/vật phẩm thắng đấu giá trong Hộp thư Mail
-	GiftAction = { ExactPath = "Remotes.Gift" }, -- [THÊM MỚI] hỗ trợ kích hoạt Gamepass Voucher trong túi khi bật cấu hình
-	PixelmasClaim = { ExactPath = "Remotes.PixelmasClaim" }, -- [THÊM MỚI] nhận thưởng nhiệm vụ ngày & thưởng mốc 5/5 Pixelmas
-	PixelmasBuy = { ExactPath = "Remotes.PixelmasBuy" }, -- [THÊM MỚI] mua vật phẩm Daily & Lifetime trong Pixelmas Shop
-	PixelmasCrystal = { ExactPath = "Remotes.PixelmasCrystal" }, -- [THÊM MỚI] quay Frost Crystal (x1/x3/x10) & ấp Winter Egg
-	TargetEvent = { ExactPath = "Remotes.Target" }, -- [THÊM MỚI] khóa mục tiêu tập trung hỏa lực 4 tướng (Smart Focus-Fire)
-	GearAbilityEvent = { ExactPath = "Remotes.GearAbility" }, -- [THÊM MỚI] kích hoạt kỹ năng chủ động trang bị ở độ trễ 0ms
+	ReviveAction = { ExactPath = "Remotes.Revive" },
+	TavernAction = { ExactPath = "Remotes.Tavern" },
+	TokenShopAction = { ExactPath = "Remotes.TokenShop" },
+	ArenaAction = { ExactPath = "Remotes.Arena" },
+	ArenaSeason = { ExactPath = "Remotes.ArenaSeason" },
+	AuctionAction = { ExactPath = "Remotes.Auction" },
+	ExchangePlace = { ExactPath = "Remotes.Exchange/Place" },
+	ExchangeGuide = { ExactPath = "Remotes.Exchange/Guide" },
+	ExchangeCollect = { ExactPath = "Remotes.Exchange/Collect" },
+	ExchangeCancel = { ExactPath = "Remotes.Exchange/Cancel" },
+	ExchangeRefresh = { ExactPath = "Remotes.Exchange/Refresh" },
+	GiftAction = { ExactPath = "Remotes.Gift" },
+	PixelmasClaim = { ExactPath = "Remotes.PixelmasClaim" },
+	PixelmasBuy = { ExactPath = "Remotes.PixelmasBuy" },
+	PixelmasCrystal = { ExactPath = "Remotes.PixelmasCrystal" },
+	TargetEvent = { ExactPath = "Remotes.Target" },
+	GearAbilityEvent = { ExactPath = "Remotes.GearAbility" },
 	CastSpecial = { ExactPath = "Remotes.Special" },
 	BattleEvent = { ExactPath = "Remotes.Battle" },
 	SettingEvent = { ExactPath = "Remotes.Setting" },
@@ -1117,36 +1157,35 @@ end
 local function InvokeGameAction(actionKey, ...)
 	local remote = ResolvedRemotes[actionKey]
 	if not remote then
-		BuildRemoteIndex() -- [THÊM MỚI] tự thử quét lại Remotes 1 lần nếu bị thiếu lúc autoexec nạp sớm
-		remote = ResolvedRemotes[actionKey] -- [THÊM MỚI]
+		BuildRemoteIndex()
+		remote = ResolvedRemotes[actionKey]
 	end
 	if not remote then
 		return false, "Missing remote " .. tostring(actionKey)
 	end
 	local args = { ... }
-	local argCount = select("#", ...) -- [THÊM MỚI] bảo toàn cả tham số nil ở giữa (VD: bannerId = nil khi quay Standard Gold/Diamond)
+	local argCount = select("#", ...)
 	if remote:IsA("RemoteFunction") then
-		local ok, res = pcall(function()
-			return remote:InvokeServer(table.unpack(args, 1, argCount)) -- [SỬA]
+		local ok, res, res2, res3 = pcall(function()
+			return remote:InvokeServer(table.unpack(args, 1, argCount))
 		end)
-		if ok and type(res) == "table" and res.ok == false and res.msg ~= nil then -- [THÊM MỚI] ghi log lỗi từ chối từ Server (nếu Remote đổi tham số ở bản update mới) để bắt bệnh ngay trong Copy Bug
-			local subCmd = tostring(args[1] or "") -- [THÊM MỚI]
-			local msgLow = string.lower(tostring(res.msg)) -- [THÊM MỚI]
-			if subCmd ~= "group" and not msgLow:find("already", 1, true) and not msgLow:find("cooldown", 1, true) and not msgLow:find("wait", 1, true) then -- [THÊM MỚI]
-				DebugLogEvery("rem." .. tostring(actionKey) .. "." .. subCmd, "WARN", string.format("Remote %s(%s) refused: %s", tostring(actionKey), subCmd, tostring(res.msg)), 30) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		return ok, res
+		if ok and type(res) == "table" and res.ok == false and res.msg ~= nil then
+			local subCmd = tostring(args[1] or "")
+			local msgLow = string.lower(tostring(res.msg))
+			if subCmd ~= "group" and not msgLow:find("already", 1, true) and not msgLow:find("cooldown", 1, true) and not msgLow:find("wait", 1, true) then
+				DebugLogEvery("rem." .. tostring(actionKey) .. "." .. subCmd, "WARN", string.format("Remote %s(%s) refused: %s", tostring(actionKey), subCmd, tostring(res.msg)), 30)
+			end
+		end
+		return ok, res, res2, res3
 	elseif remote:IsA("RemoteEvent") then
 		local ok, err = pcall(function()
-			remote:FireServer(table.unpack(args, 1, argCount)) -- [SỬA]
+			remote:FireServer(table.unpack(args, 1, argCount))
 		end)
 		return ok, err
 	end
 	return false, "Invalid remote type"
 end
 
--- [THÊM MỚI] Đọc icon gốc của game từ ReplicatedStorage.Images (đã xác nhận từ Dump #1!)
 local GameImageCache = {}
 local function GetGameSpriteAsset(imageKey)
 	if not imageKey or imageKey == "" then
@@ -1194,9 +1233,6 @@ local function ParseNumericText(raw)
 	return math.floor(val)
 end
 
--- [THÊM MỚI] Cầu nối dữ liệu thực tách luồng hoàn toàn (Luồng 2A DataBridgeThread)
--- Quy tắc bảo toàn quyền luồng Roblox Executor: CHỈ Luồng 2A mới được phép require() ReplicatorClient & ReplicatedStorage.Shared.*.
--- Luồng 2A tuyệt đối không chạm vào Lennox_HUD, writefile hay HttpRequest; chỉ ghi kết quả dạng bảng Lua thuần vào ScriptStorage!
 local DataBridgeModules = nil
 
 local function SafeRequireModule(inst)
@@ -1215,77 +1251,81 @@ local function SafeFnCall(fn, ...)
 		return false, nil
 	end
 	local args = { ... }
-	local argCount = select("#", ...) -- [THÊM MỚI] giữ nguyên tham số nil ở giữa
+	local argCount = select("#", ...)
 	return pcall(function()
-		return fn(table.unpack(args, 1, argCount)) -- [SỬA]
+		return fn(table.unpack(args, 1, argCount))
 	end)
 end
 
-local function SafeFnResult(fn, ...) -- [THÊM MỚI] chỉ trả giá trị khi pcall thành công (tuyệt đối không trả chuỗi lỗi làm giá trị truthy như select(2, SafeFnCall(...)))
-	local ok, res = SafeFnCall(fn, ...) -- [THÊM MỚI]
-	if ok then -- [THÊM MỚI]
-		return res -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	return nil -- [THÊM MỚI]
-end -- [THÊM MỚI]
+local function SafeFnResult(fn, ...)
+	local ok, res = SafeFnCall(fn, ...)
+	if ok then
+		return res
+	end
+	return nil
+end
 
-local BypassPassHook = false -- [THÊM MỚI] cờ tạm tắt hook HasPass khi đo sức chứa túi thật (Pets.Cap / Meta.BagCap) trên Server
+local BypassPassHook = false
 
 local function InitDataBridgeModules()
-	DataBridgeModules = DataBridgeModules or {} -- [SỬA] nạp bổ sung từng Module còn nil thay vì khóa cứng bảng thiếu khi autoexec chạy sớm
-	local mods = DataBridgeModules -- [THÊM MỚI]
+	DataBridgeModules = DataBridgeModules or {}
+	local mods = DataBridgeModules
 	local pkgs = ReplicatedStorage:FindFirstChild("Packages")
 	local shared = ReplicatedStorage:FindFirstChild("Shared")
-	local client = ReplicatedStorage:FindFirstChild("Client") -- [THÊM MỚI]
-	local screens = client and client:FindFirstChild("Screens") or nil -- [THÊM MỚI] Update 4 chuyển nhiều UI module vào Client.Screens
-	local function ensureMod(key, folder, childName) -- [THÊM MỚI] tự thử require lại ở các nhịp sau nếu Module chưa tải xong lúc 0.0s
-		if mods[key] == nil and folder then -- [THÊM MỚI]
-			local target = folder:FindFirstChild(childName) -- [SỬA]
-			if not target and folder == client and screens then -- [THÊM MỚI] dò thêm trong Client.Screens của Update 4
-				target = screens:FindFirstChild(childName) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			mods[key] = SafeRequireModule(target) -- [SỬA]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	ensureMod("ReplicatorClient", pkgs, "ReplicatorClient") -- [SỬA]
-	ensureMod("Assets", client, "Assets") -- [SỬA] lấy ảnh/khung cắt Atlas thật cho Hero, Pet, Gear
-	ensureMod("BattleClock", client, "BattleClock") -- [SỬA] đồng hồ tốc độ hoạt ảnh chiến đấu 50x phía Client
-	ensureMod("ClientPlayerData", client, "PlayerData") -- [SỬA] bản sao hiển thị u21 tách biệt với dữ liệu gốc Replicator
-	ensureMod("MoreUI", client, "MoreUI") -- [SỬA] cổng chuẩn gửi SendSetting / SendSpeed (hỗ trợ cả Client.Screens)
-	ensureMod("BannerUI", client, "BannerUI") -- [SỬA] tắt cắt cảnh Summon & TeamUpBand 2.5s (hỗ trợ cả Client.Screens)
-	ensureMod("BannerScenes", client, "BannerScenes") -- [THÊM MỚI] tắt toàn bộ cắt cảnh Summon/Divine/Emperor/Clock mới của Update 4
-	ensureMod("PixelEffects", client, "PixelEffects") -- [SỬA] áp cấu hình fx=1 tắt hạt/chớp sáng trực tiếp
-	ensureMod("ShopUI", client, "ShopUI") -- [SỬA] đồng bộ trạng thái OWNED trên cửa hàng Gamepass (hỗ trợ cả Client.Screens)
-	ensureMod("ClientUI", client, "UI") -- [SỬA] đồng bộ nút SKIP ANIMATION: ON & tag VIP trên HUD
-	ensureMod("ClientField", client, "Field") -- [SỬA] đọc mục tiêu sống trong trận cho Smart Focus-Fire
-	ensureMod("Passives", shared, "Passives") -- [SỬA] đọc động đủ 25 tổ hợp kích duyên TeamUps thật
-	ensureMod("Mail", shared, "Mail") -- [SỬA] đọc hộp thư nhận thưởng/đồ Đấu giá
-	ensureMod("TokenShop", shared, "TokenShop") -- [SỬA] dữ liệu vật phẩm & tồn kho Guild/Arena Shop
-	ensureMod("ArenaSeason", shared, "ArenaSeason") -- [THÊM MỚI] dữ liệu Season Arena (vé, điểm, giới hạn 5 trận/người/ngày, WinPoints)
-	ensureMod("Defs", shared, "Defs") -- [SỬA]
-	ensureMod("Balance", shared, "Balance") -- [SỬA]
-	ensureMod("Meta", shared, "Meta") -- [SỬA]
-	ensureMod("Equip", shared, "Equip") -- [SỬA]
-	ensureMod("Pets", shared, "Pets") -- [SỬA]
-	ensureMod("Crests", shared, "Crests") -- [SỬA]
-	ensureMod("Ramen", shared, "Ramen") -- [SỬA]
-	ensureMod("Story", shared, "Story") -- [SỬA]
-	ensureMod("Raid", shared, "Raid") -- [SỬA]
-	ensureMod("BossRush", shared, "BossRush") -- [SỬA]
-	ensureMod("ElemRush", shared, "ElemRush") -- [SỬA]
-	ensureMod("WorldBoss", shared, "WorldBoss") -- [SỬA]
-	ensureMod("Bond", shared, "Bond") -- [SỬA]
-	ensureMod("Tavern", shared, "Tavern") -- [SỬA]
-	ensureMod("SkillTree", shared, "SkillTree") -- [SỬA]
-	ensureMod("Elements", shared, "Elements") -- [SỬA]
-	ensureMod("Guild", shared, "Guild") -- [SỬA]
-	ensureMod("CrownPerks", shared, "CrownPerks") -- [THÊM MỚI] đọc thêm ô túi Pet/Gear từ Crown Perks Update 4
-	ensureMod("Pixelmas", shared, "Pixelmas") -- [THÊM MỚI] dữ liệu sự kiện Update 4 Pixelmas
-	ensureMod("ServerClock", shared, "ServerClock") -- [THÊM MỚI] đồng hồ chuẩn Server cho curDay Pixelmas
+	local client = ReplicatedStorage:FindFirstChild("Client")
+	local screens = client and client:FindFirstChild("Screens") or nil
+	local function ensureMod(key, folder, childName)
+		if mods[key] == nil and folder then
+			local target = folder:FindFirstChild(childName)
+			if not target and folder == client and screens then
+				target = screens:FindFirstChild(childName)
+			end
+			mods[key] = SafeRequireModule(target)
+		end
+	end
+	ensureMod("ReplicatorClient", pkgs, "ReplicatorClient")
+	ensureMod("Assets", client, "Assets")
+	ensureMod("BattleClock", client, "BattleClock")
+	ensureMod("ClientPlayerData", client, "PlayerData")
+	ensureMod("MoreUI", client, "MoreUI")
+	ensureMod("BannerUI", client, "BannerUI")
+	ensureMod("BannerScenes", client, "BannerScenes")
+	ensureMod("PixelEffects", client, "PixelEffects")
+	ensureMod("ShopUI", client, "ShopUI")
+	ensureMod("ClientUI", client, "UI")
+	ensureMod("ClientField", client, "Field")
+	ensureMod("Passives", shared, "Passives")
+	ensureMod("Mail", shared, "Mail")
+	ensureMod("TokenShop", shared, "TokenShop")
+	ensureMod("ArenaSeason", shared, "ArenaSeason")
+	ensureMod("Defs", shared, "Defs")
+	ensureMod("Balance", shared, "Balance")
+	ensureMod("Meta", shared, "Meta")
+	ensureMod("Equip", shared, "Equip")
+	ensureMod("Pets", shared, "Pets")
+	ensureMod("Crests", shared, "Crests")
+	ensureMod("Ramen", shared, "Ramen")
+	ensureMod("Story", shared, "Story")
+	ensureMod("Raid", shared, "Raid")
+	ensureMod("BossRush", shared, "BossRush")
+	ensureMod("ElemRush", shared, "ElemRush")
+	ensureMod("WorldBoss", shared, "WorldBoss")
+	ensureMod("Bond", shared, "Bond")
+	ensureMod("Tavern", shared, "Tavern")
+	ensureMod("SkillTree", shared, "SkillTree")
+	ensureMod("Elements", shared, "Elements")
+	ensureMod("Guild", shared, "Guild")
+	ensureMod("CrownPerks", shared, "CrownPerks")
+	ensureMod("Pixelmas", shared, "Pixelmas")
+	ensureMod("ServerClock", shared, "ServerClock")
+	ensureMod("ExchangeContract", shared, "ExchangeContract")
+	ensureMod("ExchangeItems", shared, "ExchangeItems")
+	ensureMod("ExchangeFlags", shared, "ExchangeFlags")
+	ensureMod("ExchangeGuidePrices", shared, "ExchangeGuidePrices")
+	ensureMod("ExchangeUI", client, "ExchangeUI")
 	return mods
 end
 
--- [THÊM MỚI] Giải mã khóa ảnh sang bảng Lua thuần { AssetId, RectOffsetX/Y, RectSizeX/Y } chạy trên Luồng 2A (hỗ trợ cả ảnh đơn lẫn Atlas)
 local SpriteDescriptorCache = {}
 local function ResolveSpriteDescriptor(Assets, candidates)
 	if type(candidates) == "string" then
@@ -1302,7 +1342,6 @@ local function ResolveSpriteDescriptor(Assets, candidates)
 				end
 			else
 				local desc = nil
-				-- Ưu tiên đọc khung cắt Atlas từ Client.Assets.Sprite nếu có
 				if Assets and type(Assets.Sprite) == "function" then
 					local okSp, sp = SafeFnCall(Assets.Sprite, key)
 					if okSp and type(sp) == "table" then
@@ -1331,7 +1370,6 @@ local function ResolveSpriteDescriptor(Assets, candidates)
 						end
 					end
 				end
-				-- Nếu không phải Atlas -> lấy trực tiếp AssetId từ Assets.Id hoặc ReplicatedStorage.Images
 				if not desc then
 					local aid = nil
 					if Assets and type(Assets.Id) == "function" then
@@ -1424,13 +1462,12 @@ local function RegisterRareFingerprint(fingerprint, category, name, rarity)
 			Timestamp = os.date("%H:%M:%S"),
 		}
 		table.insert(ScriptStorage.RareDropsSession, rec)
-		table.insert(ScriptStorage.PendingRareAlerts, rec) -- [SỬA] mặc định luôn đẩy thông báo khi nổ đồ hiếm Limited / Secret / Divine
+		table.insert(ScriptStorage.PendingRareAlerts, rec)
 		DebugLog("DROP", string.format("NEW RARE DROP: [%s] %s (%s)", rarity, name, category))
 	end
 end
 
--- [THÊM MỚI] Hệ thống Cổng Power thông minh (KHÔNG khóa cứng theo phút) + Dự đoán sức mạnh thực chiến trước khi vào trận
-local function RecordTargetPowerGate(gateKey, powerAtFail, bossHpRatio, teamSig) -- [THÊM MỚI] đặt mốc RequiredPower dựa trên % HP Boss còn lại; mở tức thì khi đủ Power hoặc nâng cấp đội hình
+local function RecordTargetPowerGate(gateKey, powerAtFail, bossHpRatio, teamSig)
 	if type(gateKey) ~= "string" or #gateKey == 0 then
 		return
 	end
@@ -1438,13 +1475,13 @@ local function RecordTargetPowerGate(gateKey, powerAtFail, bossHpRatio, teamSig)
 	local mult = 1.12
 	if type(bossHpRatio) == "number" and bossHpRatio > 0 and bossHpRatio <= 1 then
 		if bossHpRatio <= 0.15 then
-			mult = 1.05 -- Boss còn <=15% HP (suýt thắng) -> chỉ cần nhích +5% Power là đánh lại ngay
+			mult = 1.05
 		elseif bossHpRatio <= 0.35 then
 			mult = 1.12
 		elseif bossHpRatio <= 0.60 then
 			mult = 1.22
 		else
-			mult = 1.35 -- Chênh lệch quá lớn -> chặn thử thua vô ích tới khi thật sự tăng mạnh lực chiến
+			mult = 1.35
 		end
 	end
 	local reqPwr = math.max(basePwr + 500, math.floor(basePwr * mult + 0.5))
@@ -1458,13 +1495,13 @@ local function RecordTargetPowerGate(gateKey, powerAtFail, bossHpRatio, teamSig)
 		gateKey, basePwr, reqPwr, type(bossHpRatio) == "number" and (tostring(math.floor(bossHpRatio * 100 + 0.5)) .. "%") or "unknown"))
 end
 
-local function ClearTargetPowerGate(gateKey) -- [THÊM MỚI]
+local function ClearTargetPowerGate(gateKey)
 	if type(gateKey) == "string" and #gateKey > 0 then
 		ScriptStorage.Stats.TargetPowerGates[gateKey] = nil
 	end
 end
 
-local function IsTargetPowerGated(gateKey, curPower, curTeamSig) -- [THÊM MỚI] trả true nếu chưa đủ RequiredPower & đội hình chưa nâng cấp; mở ngay ở giây đủ lực chiến!
+local function IsTargetPowerGated(gateKey, curPower, curTeamSig)
 	if type(gateKey) ~= "string" or #gateKey == 0 then
 		return false
 	end
@@ -1487,7 +1524,7 @@ local function IsTargetPowerGated(gateKey, curPower, curTeamSig) -- [THÊM MỚI
 	return true
 end
 
-local function EstimateEffectivePowerForBoss(basePower, bossKey, teamHeroObjs, Elements, RaidMod) -- [THÊM MỚI] dự đoán sức mạnh thực chiến từ khắc hệ Elements (2.0x/0.5x) + cấu trúc Tank/Healer chống Raid Rage
+local function EstimateEffectivePowerForBoss(basePower, bossKey, teamHeroObjs, Elements, RaidMod)
 	local pwr = tonumber(basePower) or 0
 	if pwr <= 0 or type(teamHeroObjs) ~= "table" or #teamHeroObjs == 0 then
 		return pwr
@@ -1528,11 +1565,11 @@ local function EstimateEffectivePowerForBoss(basePower, bossKey, teamHeroObjs, E
 					local dm = (okD and tonumber(defM)) or 1.0
 					local hFactor = 1.0
 					if om >= 1.5 and dm <= 0.75 then
-						hFactor = 1.28 -- khắc hệ cứng (2.0x công / 0.5x nhận sát thương)
+						hFactor = 1.28
 					elseif om >= 1.5 and dm >= 1.5 then
-						hFactor = 1.06 -- tương khắc Light <-> Dark
+						hFactor = 1.06
 					elseif om <= 0.75 and dm >= 1.5 then
-						hFactor = 0.72 -- bị khắc hệ cứng (0.5x công / 2.0x nhận sát thương)
+						hFactor = 0.72
 					end
 					elemSum = elemSum + hFactor
 					elemCount = elemCount + 1
@@ -1553,11 +1590,11 @@ local function RunDataBridgeSnapshot()
 	end
 
 	local Defs = M.Defs
-	local Assets = M.Assets -- [THÊM MỚI]
-	local BattleClock = M.BattleClock -- [THÊM MỚI]
-	local TokenShop = M.TokenShop -- [THÊM MỚI]
-	local ArenaSeason = M.ArenaSeason -- [THÊM MỚI]
-	local Guild = M.Guild -- [THÊM MỚI]
+	local Assets = M.Assets
+	local BattleClock = M.BattleClock
+	local TokenShop = M.TokenShop
+	local ArenaSeason = M.ArenaSeason
+	local Guild = M.Guild
 	local Balance = M.Balance
 	local Meta = M.Meta
 	local Equip = M.Equip
@@ -1565,74 +1602,78 @@ local function RunDataBridgeSnapshot()
 	local Crests = M.Crests
 	local Ramen = M.Ramen
 	local Story = M.Story
-	local Raid = M.Raid -- [THÊM MỚI] đọc Raid.List, Raid.Rec và Raid.MedalBoss thực tế
-	local Elements = M.Elements -- [THÊM MỚI] kiểm tra hệ tướng cho Elemental Rush
+	local Raid = M.Raid
+	local Elements = M.Elements
 	local BossRush = M.BossRush
 	local ElemRush = M.ElemRush
 	local WorldBoss = M.WorldBoss
 	local Bond = M.Bond
 	local Tavern = M.Tavern
 	local SkillTree = M.SkillTree
-	local Pixelmas = M.Pixelmas -- [THÊM MỚI]
-	local ServerClock = M.ServerClock -- [THÊM MỚI]
+	local Pixelmas = M.Pixelmas
+	local ServerClock = M.ServerClock
+	local ExchangeContract = M.ExchangeContract
+	local ExchangeItems = M.ExchangeItems
+	local ExchangeFlags = M.ExchangeFlags
+	local ExchangeGuidePrices = M.ExchangeGuidePrices
+	local ExchangeUI = M.ExchangeUI
 
-	-- [THÊM MỚI] Cố định 50x BattleClock Overdrive + Instant Waves (triệt tiêu trễ BetweenWaves 2.2s, HealBetween 0.35s & CutIn 0.75s)
-	pcall(function() -- [THÊM MỚI]
-		if type(Defs) == "table" then -- [THÊM MỚI]
-			Defs.BetweenWaves = 0 -- [THÊM MỚI] bỏ 2.2s nghỉ chuyển wave
-			Defs.HealBetween = 0 -- [THÊM MỚI] bỏ 0.35s chờ hồi máu giữa wave
-			Defs.CutIn = 0 -- [THÊM MỚI] bỏ 0.75s đứng hình Cut-In khi tung chiêu cuối
-			Defs.AfkDue = function() return false end -- [THÊM MỚI] chặn PlayerScripts.Client tự Teleport Rejoin làm đứt trận mỗi 18.5 phút (VirtualUser đã chống kick 20p của Roblox)
-		end -- [THÊM MỚI]
-		if type(BattleClock) == "table" then -- [THÊM MỚI]
-			if not BattleClock.__lennox50x then -- [THÊM MỚI]
-				local origSet = type(BattleClock.set) == "function" and BattleClock.set or nil -- [THÊM MỚI]
-				BattleClock.__lennox50x = true -- [THÊM MỚI]
-				BattleClock.set = function(a1) -- [THÊM MỚI] giữ đồng hồ ảo u12/u14 liên tục và khóa cứng hệ số 50x trước mọi gói state từ Server
-					if origSet then -- [THÊM MỚI]
-						pcall(origSet, a1) -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-					BattleClock.speed = 50 -- [THÊM MỚI]
-					BattleClock.k = 50 -- [THÊM MỚI]
-					if M.ClientUI and type(M.ClientUI.ShowSpeed) == "function" then -- [THÊM MỚI] đồng bộ nhãn 50x trên nút tốc độ HUD (Client.UI:9309)
-						pcall(M.ClientUI.ShowSpeed, 50) -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				BattleClock.wait = function(a1) -- [THÊM MỚI] tua nhanh 50x mọi vòng chờ hoạt ảnh mà vẫn yield 1 frame an toàn cho vòng lặp BattleClock.now()
-					local dur = (tonumber(a1) or 0) / 50 -- [THÊM MỚI]
-					if dur <= 0 then -- [THÊM MỚI]
-						return 0 -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-					return task.wait(dur) * 50 -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				BattleClock.delay = function(a1, a2, ...) -- [THÊM MỚI] tua nhanh 50x toàn bộ callback đòn đánh thường & kỹ năng đặc biệt
-					local dur = math.max(0, (tonumber(a1) or 0) / 50) -- [THÊM MỚI]
-					return task.delay(dur, a2, ...) -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			if BattleClock.k ~= 50 or BattleClock.speed ~= 50 then -- [THÊM MỚI]
-				if type(BattleClock.set) == "function" then -- [THÊM MỚI]
-					pcall(BattleClock.set, 50) -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				BattleClock.speed = 50 -- [THÊM MỚI]
-				BattleClock.k = 50 -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			if M.ClientUI and type(M.ClientUI.ShowSpeed) == "function" then -- [THÊM MỚI]
-				pcall(M.ClientUI.ShowSpeed, 50) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end) -- [THÊM MỚI]
+	pcall(function()
+		if type(Defs) == "table" then
+			Defs.BetweenWaves = 0
+			Defs.HealBetween = 0
+			Defs.CutIn = 0
+			Defs.AfkDue = function() return false end
+		end
+		if type(BattleClock) == "table" then
+			if not BattleClock.__lennox50x then
+				local origSet = type(BattleClock.set) == "function" and BattleClock.set or nil
+				BattleClock.__lennox50x = true
+				BattleClock.set = function(a1)
+					if origSet then
+						pcall(origSet, a1)
+					end
+					BattleClock.speed = 50
+					BattleClock.k = 50
+					if M.ClientUI and type(M.ClientUI.ShowSpeed) == "function" then
+						pcall(M.ClientUI.ShowSpeed, 50)
+					end
+				end
+				BattleClock.wait = function(a1)
+					local dur = (tonumber(a1) or 0) / 50
+					if dur <= 0 then
+						return 0
+					end
+					return task.wait(dur) * 50
+				end
+				BattleClock.delay = function(a1, a2, ...)
+					local dur = math.max(0, (tonumber(a1) or 0) / 50)
+					return task.delay(dur, a2, ...)
+				end
+			end
+			if BattleClock.k ~= 50 or BattleClock.speed ~= 50 then
+				if type(BattleClock.set) == "function" then
+					pcall(BattleClock.set, 50)
+				end
+				BattleClock.speed = 50
+				BattleClock.k = 50
+			end
+			if M.ClientUI and type(M.ClientUI.ShowSpeed) == "function" then
+				pcall(M.ClientUI.ShowSpeed, 50)
+			end
+		end
+	end)
 
-	local srvNow = (ServerClock and type(ServerClock.Now) == "function" and tonumber(SafeFnResult(ServerClock.Now))) or 0 -- [SỬA] dùng SafeFnResult an toàn
-	local now = math.max(srvNow, tonumber(data.now) or 0, os.time()) -- [SỬA]
+	local srvNow = (ServerClock and type(ServerClock.Now) == "function" and tonumber(SafeFnResult(ServerClock.Now))) or 0
+	local now = math.max(srvNow, tonumber(data.now) or 0, os.time())
 	local pd = ScriptStorage.PlayerData
 
-	local function RunBridgeSection(secName, fn) -- [THÊM MỚI] cách ly lỗi từng phân hệ trong DataBridge để lỗi ở 1 mục không bao giờ làm mất LiveSnapshot của 9 phân hệ còn lại!
-		local okSec, errSec = pcall(fn) -- [THÊM MỚI]
-		if not okSec then -- [THÊM MỚI]
-			DebugLogEvery("bridge." .. tostring(secName), "WARN", "DataBridge [" .. tostring(secName) .. "] error: " .. tostring(errSec), 30) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	local function RunBridgeSection(secName, fn)
+		local okSec, errSec = pcall(fn)
+		if not okSec then
+			DebugLogEvery("bridge." .. tostring(secName), "WARN", "DataBridge [" .. tostring(secName) .. "] error: " .. tostring(errSec), 30)
+		end
+	end
 
 	local livePower = tonumber(LocalPlayer:GetAttribute("Power")) or 0
 	if Balance and type(Balance.TeamPower) == "function" then
@@ -1664,10 +1705,10 @@ local function RunDataBridgeSnapshot()
 		StoryAuto = data.storyAuto,
 		RaidAuto = (data.raidAuto == true),
 		GuildId = tostring(data.guild or ""),
-		GuildAsk = tostring(data.guildAsk or ""), -- [THÊM MỚI] ID bang đang gửi yêu cầu xin vào (nếu có)
-		TokenShopBuys = {}, -- [THÊM MỚI] danh sách vật phẩm đủ Token & còn lượt mua trong Guild/Arena Shop
-		SecretNewsKeys = {}, -- [THÊM MỚI] danh sách khóa Secret mới cần gửi SecretTold(key) chuẩn Client.UI:8525
-		ArenaSeasonInfo = nil, -- [THÊM MỚI] trạng thái Season Arena (vé, Token hiện có, Token còn thiếu để mua hết shop tuần)
+		GuildAsk = tostring(data.guildAsk or ""),
+		TokenShopBuys = {},
+		SecretNewsKeys = {},
+		ArenaSeasonInfo = nil,
 		PassOwn = {},
 		Opts = {},
 		CrestSkip = {},
@@ -1686,104 +1727,139 @@ local function RunDataBridgeSnapshot()
 		BestTeam4 = {},
 		NeedTeamUpdate = false,
 		PetsToLock = {},
-		PetsToUnlock = {}, -- [THÊM MỚI] mở khóa Pet Rare..Legendary cũ lỡ bị bản trước khóa để bán dọn kho
-		PetsToSell = {}, -- [THÊM MỚI] danh sách Pet Rare..Legendary cũ đã bị thay thế (kể cả 1★..5★) chờ gọi Pet("sell", uid)
+		PetsToUnlock = {},
+		PetsToSell = {},
 		GearToLock = {},
 		GearEquipOps = {},
 		MealsInBag = {},
 		CookableMeals = {},
 		TavernCollectSlots = {},
-		MailClaimIds = {}, -- [THÊM MỚI] danh sách ID thư Đấu giá chờ nhận Gems/vật phẩm
-		TeamEntityIds = {}, -- [THÊM MỚI] bảng tra nhanh entity ID của 4 tướng phe ta đang sống trên sân
-		ReadyGearCasts = {}, -- [THÊM MỚI] danh sách kỹ năng chủ động của trang bị đang hồi xong chờ kích hoạt
-		FocusTargetId = nil, -- [THÊM MỚI] ID mục tiêu ưu tiên tập trung hỏa lực (Smart Focus-Fire)
-		WinterEggs = 0, -- [THÊM MỚI] số lượng Winter Egg hiện có trong Balo
-		BestPetCharmUpgrade = nil, -- [THÊM MỚI] Charm mạnh hơn đang có trong kho chờ đeo lên Pet chính
-		TeamSig = "", -- [THÊM MỚI] chữ ký đội hình hiện tại cho Cổng Power
-		Pixelmas = nil, -- [THÊM MỚI] dữ liệu sự kiện Pixelmas (Shards, Quests, Shop Buy, Crystal Open, Krampus Strategy)
+		MailClaimIds = {},
+		TeamEntityIds = {},
+		ReadyGearCasts = {},
+		FocusTargetId = nil,
+		WinterEggs = 0,
+		BestPetCharmUpgrade = nil,
+		TeamSig = "",
+		Pixelmas = nil,
+		Exchange = nil,
+		ExchangeGemReserve = 0,
+		ExchangeGoalLabel = "",
+		FoundationStage = 1,
+		InFoundationFinalSummon = false,
+		AllMainTeamMaxLevel = false,
+		DesiredCrestSkip = nil,
+		FoundationMythicCount = 0,
+		GearUpgradeSteps = 0,
 	}
 
-	snap.RawPassOwn = {} -- [THÊM MỚI] lưu quyền sở hữu Gamepass thật trên Server từ gói Replicator gốc
+	snap.RawPassOwn = {}
 	if type(data.passOwn) == "table" then
 		for k, v in pairs(data.passOwn) do
-			local owned = (v == true) -- [THÊM MỚI]
-			snap.RawPassOwn[tostring(k)] = owned -- [THÊM MỚI]
-			snap.PassOwn[tostring(k)] = owned -- [SỬA]
+			local owned = (v == true)
+			snap.RawPassOwn[tostring(k)] = owned
+			snap.PassOwn[tostring(k)] = owned
 		end
 	end
 
-	-- [THÊM MỚI] UnlockAllGamepasses an toàn: mở toàn bộ 7 Gamepass phía Client (autoskip Summon, instantcrest UI, VIP, Shop OWNED) mà không làm nổ túi Server
-	if Config.General.UnlockAllGamepasses then -- [THÊM MỚI]
-		pcall(function() -- [THÊM MỚI]
-			local ALL_PASS_KEYS = { "vip", "speed", "bag", "petbag", "autoskip", "drops", "instantcrest" } -- [THÊM MỚI]
-			for _, pk in ipairs(ALL_PASS_KEYS) do -- [THÊM MỚI]
-				snap.PassOwn[pk] = true -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			local firstHook = false -- [THÊM MỚI]
-			if type(Defs) == "table" and not Defs.__lennoxPassHooked then -- [THÊM MỚI]
-				Defs.__lennoxPassHooked = true -- [THÊM MỚI]
-				firstHook = true -- [THÊM MỚI]
-				local origHasPass = Defs.HasPass -- [THÊM MỚI]
-				Defs.HasPass = function(tbl, key) -- [THÊM MỚI]
-					if Config.General.UnlockAllGamepasses and not BypassPassHook and tbl ~= nil and key ~= nil then -- [SỬA] tôn trọng BypassPassHook khi đo sức chứa túi thật của Server
-						return true -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-					return origHasPass and origHasPass(tbl, key) or false -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			if M.ClientPlayerData and type(M.ClientPlayerData.Get) == "function" then -- [THÊM MỚI]
-				local visData = M.ClientPlayerData.Get() -- [THÊM MỚI]
-				if type(visData) == "table" and visData ~= data then -- [THÊM MỚI] chỉ ghi trên bản sao hiển thị u21, bảo toàn bảng data gốc của Replicator
-					visData.passOwn = type(visData.passOwn) == "table" and visData.passOwn or {} -- [THÊM MỚI]
-					for _, pk in ipairs(ALL_PASS_KEYS) do -- [THÊM MỚI]
-						visData.passOwn[pk] = true -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-					if type(Defs) == "table" and type(Defs.Passes) == "table" then -- [THÊM MỚI] đồng bộ luôn mảng passes ID cho ShopUI.owns()
-						local pIds = {} -- [THÊM MỚI]
-						for _, gp in ipairs(Defs.Passes) do -- [THÊM MỚI]
-							if type(gp) == "table" and tonumber(gp.id) and tonumber(gp.id) > 0 then -- [THÊM MỚI]
-								table.insert(pIds, tonumber(gp.id)) -- [THÊM MỚI]
-							end -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-						if #pIds > 0 then -- [THÊM MỚI]
-							visData.passes = pIds -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-					visData.opts = type(visData.opts) == "table" and visData.opts or {} -- [THÊM MỚI]
-					visData.opts.skipSummon = true -- [THÊM MỚI]
-					visData.opts.hideSummon = true -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			LocalPlayer:SetAttribute("VIP", true) -- [THÊM MỚI]
-			if Config.General.AutoFarm then -- [SỬA] bỏ sạch băng TeamUp 2.5s & mọi cắt cảnh Summon 4-9s trên cả BannerUI cũ lẫn BannerScenes Update 4
-				for _, bMod in ipairs({ M.BannerUI, M.BannerScenes }) do -- [THÊM MỚI]
-					if type(bMod) == "table" and not bMod.__lennoxFastCutscene then -- [SỬA]
-						bMod.__lennoxFastCutscene = true -- [SỬA]
-						bMod.PlayTeamUp = function() end -- [SỬA]
-						bMod.MythicIntro = function() end -- [SỬA]
-						bMod.CrownSeal = function() end -- [SỬA]
-						if type(bMod.DivineIntro) == "function" then bMod.DivineIntro = function() end end -- [THÊM MỚI]
-						if type(bMod.ClockIntro) == "function" then bMod.ClockIntro = function() end end -- [THÊM MỚI]
-						if type(bMod.EmperorIntro) == "function" then bMod.EmperorIntro = function() end end -- [THÊM MỚI]
-						if type(bMod.HeartIntro) == "function" then bMod.HeartIntro = function() end end -- [THÊM MỚI]
-					end -- [SỬA]
-				end -- [THÊM MỚI]
-			end -- [SỬA]
-			if firstHook then -- [THÊM MỚI] cập nhật ngay nhãn OWNED trong Shop & nút SKIP ANIMATION: ON
-				if M.ClientUI and type(M.ClientUI.RefreshAutoSkip) == "function" then -- [THÊM MỚI]
-					pcall(M.ClientUI.RefreshAutoSkip) -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				if M.ShopUI and type(M.ShopUI.Refresh) == "function" then -- [THÊM MỚI]
-					pcall(M.ShopUI.Refresh) -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end) -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	if Config.General.UnlockAllGamepasses then
+		pcall(function()
+			local ALL_PASS_KEYS = { "vip", "speed", "bag", "petbag", "autoskip", "drops", "instantcrest" }
+			for _, pk in ipairs(ALL_PASS_KEYS) do
+				snap.PassOwn[pk] = true
+			end
+			local firstHook = false
+			if type(Defs) == "table" and not Defs.__lennoxPassHooked then
+				Defs.__lennoxPassHooked = true
+				firstHook = true
+				local origHasPass = Defs.HasPass
+				Defs.HasPass = function(tbl, key)
+					if Config.General.UnlockAllGamepasses and not BypassPassHook and tbl ~= nil and key ~= nil then
+						return true
+					end
+					return origHasPass and origHasPass(tbl, key) or false
+				end
+			end
+			if M.ClientPlayerData and type(M.ClientPlayerData.Get) == "function" then
+				local visData = M.ClientPlayerData.Get()
+				if type(visData) == "table" and visData ~= data then
+					visData.passOwn = type(visData.passOwn) == "table" and visData.passOwn or {}
+					for _, pk in ipairs(ALL_PASS_KEYS) do
+						visData.passOwn[pk] = true
+					end
+					if type(Defs) == "table" and type(Defs.Passes) == "table" then
+						local pIds = {}
+						for _, gp in ipairs(Defs.Passes) do
+							if type(gp) == "table" and tonumber(gp.id) and tonumber(gp.id) > 0 then
+								table.insert(pIds, tonumber(gp.id))
+							end
+						end
+						if #pIds > 0 then
+							visData.passes = pIds
+						end
+					end
+					visData.opts = type(visData.opts) == "table" and visData.opts or {}
+					visData.opts.skipSummon = true
+					visData.opts.hideSummon = true
+				end
+			end
+			LocalPlayer:SetAttribute("VIP", true)
+			if Config.General.AutoFarm then
+				for _, bMod in ipairs({ M.BannerUI, M.BannerScenes }) do
+					if type(bMod) == "table" and not bMod.__lennoxFastCutscene then
+						bMod.__lennoxFastCutscene = true
+						bMod.PlayTeamUp = function() end
+						bMod.MythicIntro = function() end
+						bMod.CrownSeal = function() end
+						if type(bMod.DivineIntro) == "function" then bMod.DivineIntro = function() end end
+						if type(bMod.ClockIntro) == "function" then bMod.ClockIntro = function() end end
+						if type(bMod.EmperorIntro) == "function" then bMod.EmperorIntro = function() end end
+						if type(bMod.HeartIntro) == "function" then bMod.HeartIntro = function() end end
+					end
+				end
+			end
+			if firstHook then
+				if M.ClientUI and type(M.ClientUI.RefreshAutoSkip) == "function" then
+					pcall(M.ClientUI.RefreshAutoSkip)
+				end
+				if M.ShopUI and type(M.ShopUI.Refresh) == "function" then
+					pcall(M.ShopUI.Refresh)
+				end
+			end
+		end)
+	end
 
-	-- [THÊM MỚI] Khi bật BoostFps, ép trực tiếp PixelEffects.SetOpts(fx=1) trên Client để tắt ngay lớp hạt front, rung & chớp sáng
-	if Config.BoostFps and M.PixelEffects and type(M.PixelEffects.SetOpts) == "function" then -- [THÊM MỚI]
-		pcall(M.PixelEffects.SetOpts, { shake = false, nums = false, fx = 1, flash = false }) -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	if Config.BoostFps then
+		if M.PixelEffects then
+			if type(M.PixelEffects.SetOpts) == "function" then
+				pcall(M.PixelEffects.SetOpts, { shake = false, nums = false, fx = 1, flash = false })
+			end
+			if not M.PixelEffects.__lennoxFpsStripped then
+				M.PixelEffects.__lennoxFpsStripped = true
+				for _, fnName in ipairs({ "Shake", "Dim", "Tint" }) do
+					local origFn = M.PixelEffects[fnName]
+					if type(origFn) == "function" then
+						M.PixelEffects[fnName] = function(...)
+							if Config.BoostFps then return end
+							return origFn(...)
+						end
+					end
+				end
+			end
+		end
+		if M.ClientField and not M.ClientField.__lennoxFpsStripped then
+			M.ClientField.__lennoxFpsStripped = true
+			for _, fnName in ipairs({ "ReadyAura", "WindUp", "Lunge" }) do
+				local origFn = M.ClientField[fnName]
+				if type(origFn) == "function" then
+					M.ClientField[fnName] = function(...)
+						if Config.BoostFps then return end
+						return origFn(...)
+					end
+				end
+			end
+		end
+	end
 	if type(data.opts) == "table" then
 		for k, v in pairs(data.opts) do
 			snap.Opts[tostring(k)] = v
@@ -1804,7 +1880,6 @@ local function RunDataBridgeSnapshot()
 		end
 	end
 
-	-- Cập nhật chỉ số cơ bản sang ScriptStorage.PlayerData cho UI & Webhook đọc ngay
 	pd.Level = snap.Level
 	pd.Power = snap.Power
 	pd.VIP = (snap.PassOwn.vip == true) or (LocalPlayer:GetAttribute("VIP") == true)
@@ -1813,21 +1888,24 @@ local function RunDataBridgeSnapshot()
 	if pd.StartGems == nil then
 		pd.StartGems = snap.Gems
 	end
+	if pd.LastObservedGems ~= nil and snap.Gems > pd.LastObservedGems then
+		pd.SessionGemsEarned = (pd.SessionGemsEarned or 0) + (snap.Gems - pd.LastObservedGems)
+	end
+	pd.LastObservedGems = snap.Gems
 	pd.Ore = snap.Ore
 	pd.CrestTokens = snap.CrestTokens
-	pd.MythicTokens = snap.MythicTokens -- [THÊM MỚI]
-	pd.Scrolls = { l = snap.Scrolls.l, m = snap.Scrolls.m, s = snap.Scrolls.s } -- [THÊM MỚI]
+	pd.MythicTokens = snap.MythicTokens
+	pd.Scrolls = { l = snap.Scrolls.l, m = snap.Scrolls.m, s = snap.Scrolls.s }
 	pd.CurrentWave = snap.Wave
 	pd.BestWave = snap.BestWave
 	pd.TutorialStep = snap.Tut
 	pd.TutorialActive = (snap.Tut < 2)
 	pd.TutorialCompleted = (snap.Tut >= 2)
 
-	RunBridgeSection("EggsAndRewards", function() -- [THÊM MỚI]
-	-- Đọc Trứng & Capsule Spins bằng Shared.Pets.Eggs
+	RunBridgeSection("EggsAndRewards", function()
 	local petEggs = tonumber(data.petEggs) or 0
 	local beastEggs = tonumber(data.beastEggs) or 0
-	local winterEggs = tonumber(data.winterEggs) or 0 -- [THÊM MỚI] đọc Winter Egg (trứng sự kiện Pixelmas trong Balo)
+	local winterEggs = tonumber(data.winterEggs) or 0
 	local capSpins = 0
 	if Pets and type(Pets.Eggs) == "function" then
 		local okE, valE = SafeFnCall(Pets.Eggs, data, "egg")
@@ -1838,10 +1916,10 @@ local function RunDataBridgeSnapshot()
 		if okB and tonumber(valB) then
 			beastEggs = math.floor(tonumber(valB))
 		end
-		local okW, valW = SafeFnCall(Pets.Eggs, data, "winter_egg") -- [THÊM MỚI] khớp InventoryUI.WinterEgg.count(data)
-		if okW and tonumber(valW) then -- [THÊM MỚI]
-			winterEggs = math.floor(tonumber(valW)) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		local okW, valW = SafeFnCall(Pets.Eggs, data, "winter_egg")
+		if okW and tonumber(valW) then
+			winterEggs = math.floor(tonumber(valW))
+		end
 		local okC, valC = SafeFnCall(Pets.Eggs, data, "captoken")
 		if okC and tonumber(valC) then
 			capSpins = math.floor(tonumber(valC))
@@ -1849,33 +1927,35 @@ local function RunDataBridgeSnapshot()
 	end
 	snap.PetEggs = petEggs
 	snap.BeastEggs = beastEggs
-	snap.WinterEggs = winterEggs -- [THÊM MỚI]
+	snap.WinterEggs = winterEggs
 	snap.CapSpins = capSpins
 	ScriptStorage.PetEggsCount = petEggs
 	ScriptStorage.BeastEggsCount = beastEggs
-	ScriptStorage.WinterEggsCount = winterEggs -- [THÊM MỚI]
+	ScriptStorage.WinterEggsCount = winterEggs
 
-	-- Kiểm tra phần thưởng Offline, Daily, Group, Quests & Index/Achievement Milestones
 	if type(data.offline) == "table" then
 		local offSum = (tonumber(data.offline.gems) or 0)
 			+ (tonumber(data.offline.ore) or 0)
 			+ (tonumber(data.offline.tokens) or 0)
 			+ (tonumber(data.offline.eggs) or 0)
-			+ (tonumber(data.offline.beast) or 0) -- [THÊM MỚI]
+			+ (tonumber(data.offline.beast) or 0)
 		snap.HasOffline = (offSum > 0)
 	end
 	snap.DailyReady = (type(data.daily) == "table" and data.daily.claimed == false)
 	snap.GroupReady = (data.groupGift ~= true)
+	local curUtcDay = tonumber(data.day) or (Meta and type(Meta.Day) == "function" and tonumber(SafeFnResult(Meta.Day, now))) or math.floor(now / 86400)
+	snap.CurUtcDay = curUtcDay
+	snap.DailyVipXpReady = ((snap.RawPassOwn.vip == true) or ((tonumber(data.crownXP) or 0) > 0)) and (tonumber(data.crownClaimDay) ~= curUtcDay)
 
 	if Meta and type(Meta.Claimable) == "function" then
 		local okCl, cl = SafeFnCall(Meta.Claimable, data)
 		if okCl and type(cl) == "table" then
 			snap.HasClaimableQuests = ((tonumber(cl.missions) or 0) > 0) or (cl.missions == true)
 			snap.HasClaimableAchievements = ((tonumber(cl.achievements) or 0) > 0) or (cl.achievements == true)
-			snap.HasClaimableMilestones = ((tonumber(cl.milestones) or 0) > 0) or (cl.milestones == true) or ((tonumber(cl.index) or 0) > 0) or (cl.index == true) -- [SỬA] bao phủ thêm trường cl.index mới của Update 4
+			snap.HasClaimableMilestones = ((tonumber(cl.milestones) or 0) > 0) or (cl.milestones == true) or ((tonumber(cl.index) or 0) > 0) or (cl.index == true)
 		end
 	end
-	if type(data.quest) == "table" and Meta and type(Meta.Missions) == "table" then -- [SỬA] tự kiểm tra trực tiếp tiến độ từng Daily Mission so với goal để không bao giờ sót thưởng Quests!
+	if type(data.quest) == "table" and Meta and type(Meta.Missions) == "table" then
 		local progMap = type(data.quest.prog) == "table" and data.quest.prog or {}
 		local doneMap = type(data.quest.done) == "table" and data.quest.done or {}
 		local allDone = (#Meta.Missions > 0)
@@ -1897,30 +1977,29 @@ local function RunDataBridgeSnapshot()
 	end
 	if Meta and type(Meta.MilestoneProgress) == "function" then
 		local claimedMs = type(data.ms) == "table" and data.ms or {}
-		local seenMs = {} -- [THÊM MỚI] chống trùng ID khi quét cả IndexRewards, Achievements và Milestones
+		local seenMs = {}
 		local function scanMilestoneList(list)
 			if type(list) ~= "table" then
 				return
 			end
 			for _, m in ipairs(list) do
-				if type(m) == "table" and m.id and not claimedMs[m.id] and not seenMs[m.id] then -- [SỬA]
+				if type(m) == "table" and m.id and not claimedMs[m.id] and not seenMs[m.id] then
 					local okP, prog = SafeFnCall(Meta.MilestoneProgress, data, m)
 					if okP and tonumber(prog) and tonumber(m.goal) and tonumber(prog) >= tonumber(m.goal) then
-						seenMs[m.id] = true -- [THÊM MỚI]
+						seenMs[m.id] = true
 						table.insert(snap.ClaimableMilestones, m.id)
-						snap.HasClaimableAchievements = true -- [THÊM MỚI]
+						snap.HasClaimableAchievements = true
 					end
 				end
 			end
 		end
 		scanMilestoneList(Meta.IndexRewards)
 		scanMilestoneList(Meta.Achievements)
-		scanMilestoneList(Meta.Milestones) -- [THÊM MỚI] quét đủ toàn bộ 61 mốc Milestones của game
+		scanMilestoneList(Meta.Milestones)
 	end
-	end) -- [THÊM MỚI]
+	end)
 
-	RunBridgeSection("Banners", function() -- [THÊM MỚI]
-	-- [SỬA] Quét Summon Free Pull, Standard Featured (xoay 20 phút), tất cả Limited Banners đang mở & bảng giá chuẩn từng Tier Luck
+	RunBridgeSection("Banners", function()
 	snap.BigPulls = (Defs and tonumber(Defs.BigPulls)) or 50
 	snap.FreePullLeft = 999999
 	if Defs and type(Defs.FreeLeft) == "function" then
@@ -1980,7 +2059,6 @@ local function RunDataBridgeSnapshot()
 		return aliases
 	end
 
-	-- Đọc nhân vật Featured Mythic hiện tại trên Standard Banner (đổi mỗi 20 phút qua Attribute FeaturedMythic)
 	local stdFeatKey = tostring(ReplicatedStorage:GetAttribute("FeaturedMythic") or "")
 	local stdAliases = collectHeroAliasNames(stdFeatKey)
 	local stdDisplay = stdAliases[2] or stdAliases[1] or "Standard"
@@ -1991,7 +2069,6 @@ local function RunDataBridgeSnapshot()
 		Costs = buildBannerCostTable(nil),
 	}
 
-	-- Quét toàn bộ Limited / Themed Banners đang mở (kèm tên banner, tên tướng featured & bảng giá chuẩn)
 	snap.ActiveBannerId = nil
 	snap.LiveLimitedBanners = {}
 	if Defs and type(Defs.Banners) == "table" and type(Defs.BannerLive) == "function" then
@@ -2025,34 +2102,36 @@ local function RunDataBridgeSnapshot()
 			end
 		end
 	end
-	snap.MythicCraftCost = (Defs and tonumber(Defs.MythicCraftCost)) or 10 -- [SỬA] chuẩn 10 Mythic Tokens tại tab Blacksmith -> Mythic
+	snap.MythicCraftCost = (Defs and tonumber(Defs.MythicCraftCost)) or 10
 	if Pets and type(Pets.SecretNews) == "function" then
-		local okSN, snV2, snV3 = pcall(Pets.SecretNews, data, ScriptStorage.Stats.ToldSecrets or {}) -- [SỬA] truyền đủ 2 tham số khớp Client.UI:8517
-		if okSN then -- [THÊM MỚI]
-			local seenSec = {} -- [THÊM MỚI]
-			for _, list in ipairs({ snV3, snV2 }) do -- [THÊM MỚI]
-				if type(list) == "table" then -- [THÊM MỚI]
-					for _, k in ipairs(list) do -- [THÊM MỚI]
-						local ks = tostring(k or "") -- [THÊM MỚI]
-						if #ks > 0 and not seenSec[ks] and not ScriptStorage.Stats.ToldSecrets[ks] then -- [THÊM MỚI]
-							seenSec[ks] = true -- [THÊM MỚI]
-							table.insert(snap.SecretNewsKeys, ks) -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		snap.HasUnseenSecretNews = (#snap.SecretNewsKeys > 0) -- [SỬA]
+		local okSN, snV2, snV3 = pcall(Pets.SecretNews, data, ScriptStorage.Stats.ToldSecrets or {})
+		if okSN then
+			local seenSec = {}
+			for _, list in ipairs({ snV3, snV2 }) do
+				if type(list) == "table" then
+					for _, k in ipairs(list) do
+						local ks = tostring(k or "")
+						if #ks > 0 and not seenSec[ks] and not ScriptStorage.Stats.ToldSecrets[ks] then
+							seenSec[ks] = true
+							table.insert(snap.SecretNewsKeys, ks)
+						end
+					end
+				end
+			end
+		end
+		snap.HasUnseenSecretNews = (#snap.SecretNewsKeys > 0)
 	end
-	end) -- [THÊM MỚI]
+	end)
 
-	local ownedHeroesList = {} -- [SỬA] đưa ra ngoài phạm vi chung cho Pets/Crests/Gear/Raid/Tavern
-	local heroByKey = {} -- [SỬA]
-	local inTeamSet = {} -- [SỬA]
-	RunBridgeSection("HeroesAndTeam", function() -- [THÊM MỚI]
-	-- [SỬA] Tách bạch KeepList.Heroes đúng nghĩa danh sách giữ trong kho (chống tiêu thẻ Bag), KHÔNG gộp vào thứ tự ưu tiên đội hình!
-	local keepHeroMap = BuildPriorityLookup(type(Config.KeepList) == "table" and Config.KeepList.Heroes or nil) -- [THÊM MỚI]
-	local heroPrio = BuildPriorityLookup(Config.TeamAndHeroes.PriorityHeroes) -- [SỬA]
+	local ownedHeroesList = {}
+	local heroByKey = {}
+	local inTeamSet = {}
+	local foundationNeedHeroBootstrap = false
+	local foundationMythicCount = 0
+	local foundationFinalSquadDone = false
+	RunBridgeSection("HeroesAndTeam", function()
+	local keepHeroMap = BuildPriorityLookup(type(Config.KeepList) == "table" and Config.KeepList.Heroes or nil)
+	local heroPrio = BuildPriorityLookup(Config.TeamAndHeroes.PriorityHeroes)
 	local ownedMap = type(data.owned) == "table" and data.owned or {}
 	local lvMap = type(data.lv) == "table" and data.lv or {}
 	local evoMap = type(data.evo) == "table" and data.evo or {}
@@ -2072,9 +2151,8 @@ local function RunDataBridgeSnapshot()
 	local divineKeyMap = (Defs and type(Defs.DivineKeys) == "function" and SafeFnResult(Defs.DivineKeys))
 		or (Defs and type(Defs.DivineKeys) == "table" and Defs.DivineKeys)
 		or (Defs and type(Defs.Divine) == "table" and type(Defs.Divine.keys) == "table" and Defs.Divine.keys)
-		or nil -- [SỬA] dùng SafeFnResult an toàn
+		or nil
 
-	-- [SỬA] Gom cả tướng trong data.owned (chú ý: trong APL, owned[key] == 0 là ĐÃ SỞ HỮU Grade +0, nil mới là chưa có!) và data.team
 	local allOwnedKeys = {}
 	for charKey, rawOwned in pairs(ownedMap) do
 		if type(charKey) == "string" and rawOwned ~= nil and rawOwned ~= false then
@@ -2088,7 +2166,7 @@ local function RunDataBridgeSnapshot()
 	end
 
 	for charKey, rawOwned in pairs(allOwnedKeys) do
-		local isOwned = (rawOwned ~= nil and rawOwned ~= false) -- [SỬA] nhận cả Grade +0 (rawOwned == 0), chấm dứt lỗi nhảy Hero Slot / Empty Slot!
+		local isOwned = (rawOwned ~= nil and rawOwned ~= false)
 		if isOwned and type(charKey) == "string" then
 			local cdef = (Defs and type(Defs.Chars) == "table") and Defs.Chars[charKey] or nil
 			local isEvo = (evoMap[charKey] == true)
@@ -2109,11 +2187,11 @@ local function RunDataBridgeSnapshot()
 
 			local isDivine = (type(cdef) == "table" and cdef.divine == true)
 				or (type(rInfo) == "table" and rInfo.divine == true)
-				or (type(divineKeyMap) == "table" and (divineKeyMap[charKey] == true or table.find(divineKeyMap, charKey) ~= nil)) -- [SỬA] hỗ trợ cả dạng bảng từ điển lẫn mảng
+				or (type(divineKeyMap) == "table" and (divineKeyMap[charKey] == true or table.find(divineKeyMap, charKey) ~= nil))
 			local isSecret = (not isDivine)
 				and ((type(cdef) == "table" and cdef.secret == true)
 					or (type(rInfo) == "table" and rInfo.secret == true)
-					or (Defs and type(Defs.IsSecret) == "function" and SafeFnResult(Defs.IsSecret, charKey) == true)) -- [SỬA] dùng SafeFnResult an toàn
+					or (Defs and type(Defs.IsSecret) == "function" and SafeFnResult(Defs.IsSecret, charKey) == true))
 
 			local baseRarityNum = (type(cdef) == "table" and tonumber(cdef.rarity)) or 1
 			local rarityRank = isDivine and 6 or (isSecret and 5 or math.clamp(baseRarityNum, 1, 4))
@@ -2132,9 +2210,8 @@ local function RunDataBridgeSnapshot()
 			local baseName = (type(cdef) == "table" and type(cdef.name) == "string" and cdef.name) or heroName
 			local heroClass = (type(cdef) == "table" and tostring(cdef.class or "fighter")) or "fighter"
 			local heroLv = math.max(1, math.floor(tonumber(lvMap[charKey]) or 1))
-			local grade = (type(rawOwned) == "number") and math.max(0, math.floor(rawOwned)) or 0 -- [SỬA] rawOwned đã là bậc Grade (0=+0, 1=+1..5=+5), không trừ 1
+			local grade = (type(rawOwned) == "number") and math.max(0, math.floor(rawOwned)) or 0
 			local dupeCount = math.max(0, math.floor(tonumber(dupesMap[charKey]) or 0))
-			-- [SỬA] Đọc đúng trường form.img / cdef.base.img / cdef.evolved.img của game & giải mã Atlas qua Client.Assets
 			local formImg = type(form) == "table" and (form.img or form.sprite) or nil
 			local cdefImg = type(cdef) == "table"
 				and ((isEvo and type(cdef.evolved) == "table" and cdef.evolved.img) or (type(cdef.base) == "table" and cdef.base.img))
@@ -2160,25 +2237,23 @@ local function RunDataBridgeSnapshot()
 			end
 
 			local prioIdx = heroPrio[string.lower(heroName)] or heroPrio[string.lower(baseName)]
-			local prioBonus = prioIdx and ((100 - prioIdx) * 5000) or 0 -- [SỬA] cân bằng khoảng cách điểm trong cùng bậc hiếm
+			local prioBonus = prioIdx and ((100 - prioIdx) * 5000) or 0
 			local metaEntry = META_DB.Heroes[heroName] or META_DB.Heroes[baseName]
-			-- [THÊM MỚI] Nếu tướng mới ra mắt chưa có trong META_DB, đọc động hệ số atkW / interval / vai trò trực tiếp từ Defs.Chars!
-			local dynamicKitWeight = 760 -- [THÊM MỚI]
-			if type(cdef) == "table" then -- [THÊM MỚI]
-				local atkW = tonumber(cdef.atkW) or 1.0 -- [THÊM MỚI]
-				local intv = math.max(0.7, tonumber(cdef.interval) or 1.4) -- [THÊM MỚI]
-				local roleBonus = (heroClass == "tank" or heroClass == "healer" or heroClass == "support") and 35 or 0 -- [THÊM MỚI]
-				dynamicKitWeight = math.clamp(math.floor(720 + ((atkW / intv) * 90) + roleBonus), 720, 880) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			local metaBonus = ((metaEntry and metaEntry.Weight) or dynamicKitWeight) * 50 -- [SỬA]
-			local isMetaSupport = (metaEntry and metaEntry.MetaSupport == true) or (rarityRank >= 3 and (heroClass == "healer" or heroClass == "support")) -- [THÊM MỚI]
+			local dynamicKitWeight = 760
+			if type(cdef) == "table" then
+				local atkW = tonumber(cdef.atkW) or 1.0
+				local intv = math.max(0.7, tonumber(cdef.interval) or 1.4)
+				local roleBonus = (heroClass == "tank" or heroClass == "healer" or heroClass == "support") and 35 or 0
+				dynamicKitWeight = math.clamp(math.floor(720 + ((atkW / intv) * 90) + roleBonus), 720, 880)
+			end
+			local metaBonus = ((metaEntry and metaEntry.Weight) or dynamicKitWeight) * 50
+			local isMetaSupport = (metaEntry and metaEntry.MetaSupport == true) or (rarityRank >= 3 and (heroClass == "healer" or heroClass == "support"))
 
-			-- [SỬA] Chấm điểm tiềm năng gốc độc lập 100% với trang bị (không gọi Meta.FighterStats có cộng Gear/Crest)
 			local potentialScore = (rarityRank * 1000000)
 				+ prioBonus
 				+ metaBonus
 				+ (isEvo and 250000 or 0)
-				+ (grade * 15000) -- [SỬA]
+				+ (grade * 15000)
 			local score = potentialScore + (heroLv * 2500)
 
 			local canAwaken = false
@@ -2188,13 +2263,13 @@ local function RunDataBridgeSnapshot()
 			end
 			local canCraftMedal = false
 			local medalOreCost = 0
-			local needsRaidMedal = false -- [THÊM MỚI] đánh dấu tướng Lv.60 chưa có Medal để ưu tiên đi đúng Raid Boss rơi Medal đó
-			if not isEvo and not isSecret and not isDivine and not canAwaken and heroLv >= 60 then -- [SỬA]
-				local hasMedal = (tonumber(medalsMap[charKey]) or 0) > 0 -- [SỬA]
-				if not hasMedal then -- [THÊM MỚI]
-					needsRaidMedal = true -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				if Defs and type(Defs.MedalCraftCost) == "function" then -- [SỬA]
+			local needsRaidMedal = false
+			if not isEvo and not isSecret and not isDivine and not canAwaken and heroLv >= 60 then
+				local hasMedal = (tonumber(medalsMap[charKey]) or 0) > 0
+				if not hasMedal then
+					needsRaidMedal = true
+				end
+				if Defs and type(Defs.MedalCraftCost) == "function" then
 					local okMc, mc = SafeFnCall(Defs.MedalCraftCost, charKey)
 					if okMc and tonumber(mc) and tonumber(mc) > 0 then
 						medalOreCost = math.floor(tonumber(mc))
@@ -2202,7 +2277,7 @@ local function RunDataBridgeSnapshot()
 							canCraftMedal = true
 						end
 					end
-			end -- [SỬA]
+			end
 			end
 
 			local rec = {
@@ -2217,22 +2292,22 @@ local function RunDataBridgeSnapshot()
 				Grade = grade,
 				Dupes = dupeCount,
 				Awakened = isEvo,
-				NeedsRaidMedal = needsRaidMedal, -- [THÊM MỚI]
-				IsMetaSupport = isMetaSupport, -- [THÊM MỚI]
+				NeedsRaidMedal = needsRaidMedal,
+				IsMetaSupport = isMetaSupport,
 				IconKey = spriteKey,
-				SpriteInfo = spriteInfo, -- [THÊM MỚI] ảnh & tọa độ cắt Atlas thật của tướng
+				SpriteInfo = spriteInfo,
 				Away = isAway,
-				PotentialScore = potentialScore, -- [THÊM MỚI]
+				PotentialScore = potentialScore,
 				Score = score,
 				InTeam = (inTeamSet[charKey] ~= nil),
 			}
 			table.insert(ownedHeroesList, rec)
 			heroByKey[charKey] = rec
 
-			if dupeCount > 0 and grade < 5 then -- [SỬA] chỉ cộng Grade khi chưa chạm trần +5 và đẩy đủ số bản trùng đang có trong 1 nhịp
-				for _ = 1, math.min(dupeCount, 5 - grade) do -- [THÊM MỚI]
+			if dupeCount > 0 and grade < 5 then
+				for _ = 1, math.min(dupeCount, 5 - grade) do
 					table.insert(snap.PendingDupes, charKey)
-				end -- [THÊM MỚI]
+				end
 			end
 			if canAwaken or canCraftMedal then
 				table.insert(snap.AwakenCandidates, {
@@ -2245,8 +2320,8 @@ local function RunDataBridgeSnapshot()
 				})
 			end
 
-			local isLimitedHero = (not isDivine and not isSecret) and ((type(cdef) == "table" and cdef.limited == true) or (type(rInfo) == "table" and rInfo.limited == true)) -- [THÊM MỚI]
-			RegisterRareFingerprint("hero:" .. charKey, "Hero", heroName, isLimitedHero and "Limited" or rarityName) -- [SỬA]
+			local isLimitedHero = (not isDivine and not isSecret) and ((type(cdef) == "table" and cdef.limited == true) or (type(rInfo) == "table" and rInfo.limited == true))
+			RegisterRareFingerprint("hero:" .. charKey, "Hero", heroName, isLimitedHero and "Limited" or rarityName)
 		end
 	end
 
@@ -2259,71 +2334,68 @@ local function RunDataBridgeSnapshot()
 	snap.OwnsDivine = ownsDivine
 	ScriptStorage.OwnedHeroes = ownedHeroesList
 
-	-- [SỬA] Xếp đội hình tối ưu 4 tướng kết hợp Sức mạnh trần + Khung chuẩn (1 Tank + 1 Healer/Support + 2 Carry DPS) + Kích duyên Team-Up
-	-- (Có ngưỡng bảo vệ chênh lệch tối đa 1 bậc hiếm: không bao giờ nhét tướng Rare/Epic yếu thay cho tướng Mythic/Secret chủ lực!)
 	local available = {}
 	for _, h in ipairs(ownedHeroesList) do
 		if not h.Away then
 			table.insert(available, h)
 		end
 	end
-	table.sort(available, function(a, b) -- [THÊM MỚI] xét khung đội theo PotentialScore để tướng mới Lv.1 không bị gạt ngoài ghế dự bị
+	table.sort(available, function(a, b)
 		if a.PotentialScore ~= b.PotentialScore then
 			return a.PotentialScore > b.PotentialScore
 		end
 		return a.Score > b.Score
 	end)
 
-	-- [SỬA] Đọc động toàn bộ 25 tổ hợp kích duyên từ Shared.Passives.TeamUps (tính theo trọng số thật atk/spd/sp/crit + hiệu ứng đầu Wave)
-	local liveTeamUps = (M.Passives and type(M.Passives.TeamUps) == "table" and #M.Passives.TeamUps > 0 and M.Passives.TeamUps) or nil -- [THÊM MỚI]
-	local availKeySet = {} -- [THÊM MỚI]
-	for _, ah in ipairs(available) do -- [THÊM MỚI]
-		availKeySet[ah.Key] = true -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	local function calcTeamUpBonus(cand, pickedList) -- [SỬA]
-		if #pickedList == 0 then -- [SỬA]
+	local liveTeamUps = (M.Passives and type(M.Passives.TeamUps) == "table" and #M.Passives.TeamUps > 0 and M.Passives.TeamUps) or nil
+	local availKeySet = {}
+	for _, ah in ipairs(available) do
+		availKeySet[ah.Key] = true
+	end
+	local function calcTeamUpBonus(cand, pickedList)
+		if #pickedList == 0 then
 			return 0
 		end
 		local bonus = 0
-		if liveTeamUps then -- [THÊM MỚI]
-			for _, tu in ipairs(liveTeamUps) do -- [THÊM MỚI]
-				if type(tu) == "table" and type(tu.keys) == "table" and table.find(tu.keys, cand.Key) then -- [THÊM MỚI]
-					local hits, allOwned = 0, true -- [THÊM MỚI]
-					for _, gk in ipairs(tu.keys) do -- [THÊM MỚI]
-						if not availKeySet[gk] then -- [THÊM MỚI]
-							allOwned = false -- [THÊM MỚI]
-							break -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-						if gk ~= cand.Key then -- [THÊM MỚI]
-							for _, pk in ipairs(pickedList) do -- [THÊM MỚI]
-								if pk.Key == gk then -- [THÊM MỚI]
-									hits = hits + 1 -- [THÊM MỚI]
-									break -- [THÊM MỚI]
-								end -- [THÊM MỚI]
-							end -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-					if allOwned and hits > 0 then -- [THÊM MỚI]
-						local p = type(tu.pair) == "table" and tu.pair or {} -- [THÊM MỚI]
+		if liveTeamUps then
+			for _, tu in ipairs(liveTeamUps) do
+				if type(tu) == "table" and type(tu.keys) == "table" and table.find(tu.keys, cand.Key) then
+					local hits, allOwned = 0, true
+					for _, gk in ipairs(tu.keys) do
+						if not availKeySet[gk] then
+							allOwned = false
+							break
+						end
+						if gk ~= cand.Key then
+							for _, pk in ipairs(pickedList) do
+								if pk.Key == gk then
+									hits = hits + 1
+									break
+								end
+							end
+						end
+					end
+					if allOwned and hits > 0 then
+						local p = type(tu.pair) == "table" and tu.pair or {}
 						local statW = ((tonumber(p.atk) or 0) * 320000)
 							+ ((tonumber(p.spd) or 0) * 260000)
 							+ ((tonumber(p.sp) or 0) * 200000)
 							+ ((tonumber(p.crit) or 0) * 180000)
-							+ (tu.pv and 90000 or 0) -- [THÊM MỚI]
-						local fullW = math.max(160000, math.floor(statW)) -- [THÊM MỚI]
-						if (hits + 1) >= #tu.keys then -- [THÊM MỚI] kích hoạt trọn bộ 2/2 hoặc 3/3 ngay lượt chọn này
-							bonus = bonus + fullW -- [THÊM MỚI]
-						elseif (#pickedList + (#tu.keys - hits)) <= 4 then -- [THÊM MỚI] bước đệm ghép bộ 3 tướng khi kho đã có đủ cả 3
-							bonus = bonus + math.floor(fullW * 0.45) -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			return bonus -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		if type(META_DB.TeamUps) ~= "table" then -- [THÊM MỚI]
-			return 0 -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+							+ (tu.pv and 90000 or 0)
+						local fullW = math.max(160000, math.floor(statW))
+						if (hits + 1) >= #tu.keys then
+							bonus = bonus + fullW
+						elseif (#pickedList + (#tu.keys - hits)) <= 4 then
+							bonus = bonus + math.floor(fullW * 0.45)
+						end
+					end
+				end
+			end
+			return bonus
+		end
+		if type(META_DB.TeamUps) ~= "table" then
+			return 0
+		end
 		for _, group in ipairs(META_DB.TeamUps) do
 			local hasCand = false
 			local partnerHits = 0
@@ -2345,22 +2417,22 @@ local function RunDataBridgeSnapshot()
 		return bonus
 	end
 
-	local hasMythicTank = false -- [THÊM MỚI]
-	for _, h in ipairs(ownedHeroesList) do -- [THÊM MỚI]
-		if h.Class == "tank" and h.RarityRank >= 4 then -- [THÊM MỚI]
-			hasMythicTank = true -- [THÊM MỚI]
-			break -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	local hasMythicTank = false
+	for _, h in ipairs(ownedHeroesList) do
+		if h.Class == "tank" and h.RarityRank >= 4 then
+			hasMythicTank = true
+			break
+		end
+	end
 
 	if #available > 0 then
 		local chosen = {}
 		local pickedSet = {}
 		local pickCount = math.min(4, #available)
-		local topRarity = available[1].RarityRank -- [THÊM MỚI]
-		local minRoleRarity = math.max(3, topRarity - 1) -- [THÊM MỚI] bảo vệ không lấy tướng vai trò thua chủ lực quá 1 bậc hiếm
+		local topRarity = available[1].RarityRank
+		local minRoleRarity = math.max(3, topRarity - 1)
 
-		local function pickRoleBest(roleCheck) -- [THÊM MỚI]
+		local function pickRoleBest(roleCheck)
 			for _, cand in ipairs(available) do
 				if not pickedSet[cand.Key] and roleCheck(cand) then
 					pickedSet[cand.Key] = true
@@ -2371,22 +2443,19 @@ local function RunDataBridgeSnapshot()
 			return nil
 		end
 
-		-- 1. Chốt 1 Tank mở giao tranh (nếu kho đã có Tank từ Legendary+ và không thua chủ lực quá 1 bậc)
-		pickRoleBest(function(h) -- [THÊM MỚI]
+		pickRoleBest(function(h)
 			return h.Class == "tank" and h.RarityRank >= minRoleRarity
 		end)
-		-- 2. Chốt 1 Healer / Support giữ nhịp hồi phục & phá giáp Boss (chấp nhận cả Epic Healer đã Awaken khi đội đang ở tầm Mythic)
-		pickRoleBest(function(h) -- [THÊM MỚI]
+		pickRoleBest(function(h)
 			local tierOk = (h.RarityRank >= minRoleRarity) or (h.RarityRank == 2 and h.Awakened and topRarity <= 4)
 			return (h.Class == "healer" or h.Class == "support") and tierOk
 		end)
-		-- 3. Lấp đầy các suất còn lại bằng Carry/Fighter mạnh nhất (có tính cộng hưởng kích duyên Team-Up)
-		while #chosen < pickCount do -- [THÊM MỚI]
+		while #chosen < pickCount do
 			local bestCand, bestEval = nil, -1
 			for _, cand in ipairs(available) do
 				if not pickedSet[cand.Key] then
-					local synBonus = (cand.RarityRank >= minRoleRarity) and calcTeamUpBonus(cand, chosen) or 0 -- [SỬA] đổi tên tránh trùng global syn
-					local eval = cand.PotentialScore + (cand.Level * 1200) + synBonus -- [SỬA]
+					local synBonus = (cand.RarityRank >= minRoleRarity) and calcTeamUpBonus(cand, chosen) or 0
+					local eval = cand.PotentialScore + (cand.Level * 1200) + synBonus
 					if eval > bestEval then
 						bestEval = eval
 						bestCand = cand
@@ -2400,11 +2469,10 @@ local function RunDataBridgeSnapshot()
 			table.insert(chosen, bestCand)
 		end
 
-		-- Xếp vị trí đứng từ trái sang phải (Slot 1..4): Tank -> Fighter -> Ranged/DPS -> Support -> Healer
-		local POS_WEIGHT = { tank = 5, fighter = 4, ranged = 3, support = 2, healer = 1 } -- [THÊM MỚI]
+		local POS_WEIGHT = { tank = 5, fighter = 4, ranged = 3, support = 2, healer = 1 }
 		table.sort(chosen, function(a, b)
-			local aPos = POS_WEIGHT[a.Class] or 3 -- [SỬA]
-			local bPos = POS_WEIGHT[b.Class] or 3 -- [SỬA]
+			local aPos = POS_WEIGHT[a.Class] or 3
+			local bPos = POS_WEIGHT[b.Class] or 3
 			if aPos ~= bPos then
 				return aPos > bPos
 			end
@@ -2425,17 +2493,16 @@ local function RunDataBridgeSnapshot()
 		snap.NeedTeamUpdate = teamDiff
 	end
 
-	-- [SỬA] Chọn Mythic tốt nhất chưa sở hữu để Craft với 10 Mythic Tokens (ưu tiên Tank Pure-White Devil/Phantom Knight nếu đội thiếu Tank Mythic)
 	if snap.MythicTokens >= snap.MythicCraftCost and Defs and type(Defs.MythicList) == "table" then
 		local bestKey, bestScore = nil, -1
 		for _, mKey in ipairs(Defs.MythicList) do
 			if type(mKey) == "string" and not heroByKey[mKey] then
 				local cdef = Defs.Chars and Defs.Chars[mKey]
 				local mName = (cdef and cdef.name) or mKey
-				local mClass = (cdef and tostring(cdef.class or "")) or "" -- [THÊM MỚI]
+				local mClass = (cdef and tostring(cdef.class or "")) or ""
 				local pIdx = heroPrio[string.lower(mName)]
-				local tankNeedBonus = ((not hasMythicTank) and mClass == "tank") and 500 or 0 -- [THÊM MỚI]
-				local sc = (pIdx and (1000 - pIdx) or 100) + tankNeedBonus -- [SỬA]
+				local tankNeedBonus = ((not hasMythicTank) and mClass == "tank") and 500 or 0
+				local sc = (pIdx and (1000 - pIdx) or 100) + tankNeedBonus
 				if sc > bestScore then
 					bestScore = sc
 					bestKey = mKey
@@ -2445,156 +2512,166 @@ local function RunDataBridgeSnapshot()
 		snap.CraftableMythicKey = bestKey
 	end
 
-	-- [THÊM MỚI] Bộ chia đều XP Scrolls cho đội 4 tướng (kéo con Level thấp đuổi bằng mặt bằng đội trước, ngang cấp rồi thì chia đều cùng lên!)
-	snap.ScrollPlan = {} -- [THÊM MỚI]
-	do -- [THÊM MỚI]
-		local totalSc = (snap.Scrolls.s or 0) + (snap.Scrolls.m or 0) + (snap.Scrolls.l or 0) -- [THÊM MỚI]
-		if totalSc > 0 then -- [THÊM MỚI]
-			local xpVal = { s = 300, m = 1500, l = 6000 } -- [SỬA] chuẩn giá dự phòng XP của Small (300) / Medium (1,500) / Large (6,000)
-			if Balance and type(Balance.ScrollById) == "table" then -- [THÊM MỚI]
-				for _, sid in ipairs({ "s", "m", "l" }) do -- [THÊM MỚI]
-					local sb = Balance.ScrollById[sid] -- [THÊM MỚI]
-					local v = type(sb) == "table" and tonumber(sb.xp or sb.val or sb.amount) or nil -- [THÊM MỚI]
-					if v and v > 0 then -- [THÊM MỚI]
-						xpVal[sid] = v -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			local xpMap = type(data.xp) == "table" and data.xp or {} -- [THÊM MỚI]
-			local function getXpNeeded(lv, rarRank) -- [THÊM MỚI]
-				if Balance and type(Balance.XpToNext) == "function" then -- [THÊM MỚI]
-					local ok1, n1 = SafeFnCall(Balance.XpToNext, lv, rarRank) -- [THÊM MỚI]
-					if ok1 and tonumber(n1) and tonumber(n1) > 0 then -- [THÊM MỚI]
-						return tonumber(n1) -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-					local ok2, n2 = SafeFnCall(Balance.XpToNext, lv) -- [THÊM MỚI]
-					if ok2 and tonumber(n2) and tonumber(n2) > 0 then -- [THÊM MỚI]
-						return tonumber(n2) -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				return math.max(50, lv * 120) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
+	snap.ScrollPlan = {}
+	do
+		local totalSc = (snap.Scrolls.s or 0) + (snap.Scrolls.m or 0) + (snap.Scrolls.l or 0)
+		if totalSc > 0 then
+			local xpVal = { s = 300, m = 1500, l = 6000 }
+			if Balance and type(Balance.ScrollById) == "table" then
+				for _, sid in ipairs({ "s", "m", "l" }) do
+					local sb = Balance.ScrollById[sid]
+					local v = type(sb) == "table" and tonumber(sb.xp or sb.val or sb.amount) or nil
+					if v and v > 0 then
+						xpVal[sid] = v
+					end
+				end
+			end
+			local xpMap = type(data.xp) == "table" and data.xp or {}
+			local function getXpNeeded(lv, rarRank)
+				if Balance and type(Balance.XpToNext) == "function" then
+					local ok1, n1 = SafeFnCall(Balance.XpToNext, lv, rarRank)
+					if ok1 and tonumber(n1) and tonumber(n1) > 0 then
+						return tonumber(n1)
+					end
+					local ok2, n2 = SafeFnCall(Balance.XpToNext, lv)
+					if ok2 and tonumber(n2) and tonumber(n2) > 0 then
+						return tonumber(n2)
+					end
+				end
+				return math.max(50, lv * 120)
+			end
 
-			local simUnits = {} -- [THÊM MỚI]
-			for idx, tk in ipairs(snap.BestTeam4) do -- [THÊM MỚI]
-				local h = heroByKey[tk] -- [THÊM MỚI]
-				if h and h.Level < h.MaxLevel then -- [THÊM MỚI]
-					table.insert(simUnits, { -- [THÊM MỚI]
-						Key = h.Key, -- [THÊM MỚI]
-						Order = idx, -- [THÊM MỚI]
-						Lv = h.Level, -- [THÊM MỚI]
-						MaxLv = h.MaxLevel, -- [THÊM MỚI]
-						Xp = math.max(0, tonumber(xpMap[h.Key]) or 0), -- [THÊM MỚI]
-						RarityRank = h.RarityRank, -- [THÊM MỚI]
-						Alloc = { l = 0, m = 0, s = 0 }, -- [THÊM MỚI]
-					}) -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			-- Dự phòng: nếu cả 4 tướng chính đã max cấp thì nâng 1 tướng dự bị mạnh nhất tiếp theo
-			if #simUnits == 0 then -- [THÊM MỚI]
-				for _, h in ipairs(available) do -- [THÊM MỚI]
-					if h.Level < h.MaxLevel then -- [THÊM MỚI]
-						table.insert(simUnits, { Key = h.Key, Order = 1, Lv = h.Level, MaxLv = h.MaxLevel, Xp = math.max(0, tonumber(xpMap[h.Key]) or 0), RarityRank = h.RarityRank, Alloc = { l = 0, m = 0, s = 0 } }) -- [THÊM MỚI]
-						break -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
+			local simUnits = {}
+			for idx, tk in ipairs(snap.BestTeam4) do
+				local h = heroByKey[tk]
+				if h and h.Level < h.MaxLevel then
+					table.insert(simUnits, {
+						Key = h.Key,
+						Order = idx,
+						Lv = h.Level,
+						MaxLv = h.MaxLevel,
+						Xp = math.max(0, tonumber(xpMap[h.Key]) or 0),
+						RarityRank = h.RarityRank,
+						Alloc = { l = 0, m = 0, s = 0 },
+					})
+				end
+			end
+			if #simUnits == 0 then
+				for _, h in ipairs(available) do
+					if h.Level < h.MaxLevel then
+						table.insert(simUnits, { Key = h.Key, Order = 1, Lv = h.Level, MaxLv = h.MaxLevel, Xp = math.max(0, tonumber(xpMap[h.Key]) or 0), RarityRank = h.RarityRank, Alloc = { l = 0, m = 0, s = 0 } })
+						break
+					end
+				end
+			end
 
-			local pool = { l = math.min(snap.Scrolls.l or 0, 200), m = math.min(snap.Scrolls.m or 0, 200), s = math.min(snap.Scrolls.s or 0, 200) } -- [THÊM MỚI]
-			local stepsGuard = 0 -- [THÊM MỚI]
-			while (pool.l + pool.m + pool.s) > 0 and stepsGuard < 400 do -- [THÊM MỚI]
-				stepsGuard = stepsGuard + 1 -- [THÊM MỚI]
-				local lowestUnit = nil -- [THÊM MỚI]
-				for _, u in ipairs(simUnits) do -- [THÊM MỚI] luôn chọn con có Level thấp nhất hiện tại trong đội 4 tướng
-					if u.Lv < u.MaxLv then -- [THÊM MỚI]
-						if (not lowestUnit) or (u.Lv < lowestUnit.Lv) or (u.Lv == lowestUnit.Lv and u.Order < lowestUnit.Order) then -- [THÊM MỚI]
-							lowestUnit = u -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				if not lowestUnit then -- [THÊM MỚI]
-					break -- [THÊM MỚI]
-				end -- [THÊM MỚI]
+			local pool = { l = math.min(snap.Scrolls.l or 0, 200), m = math.min(snap.Scrolls.m or 0, 200), s = math.min(snap.Scrolls.s or 0, 200) }
+			local stepsGuard = 0
+			while (pool.l + pool.m + pool.s) > 0 and stepsGuard < 400 do
+				stepsGuard = stepsGuard + 1
+				local lowestUnit = nil
+				for _, u in ipairs(simUnits) do
+					if u.Lv < u.MaxLv then
+						if (not lowestUnit) or (u.Lv < lowestUnit.Lv) or (u.Lv == lowestUnit.Lv and u.Order < lowestUnit.Order) then
+							lowestUnit = u
+						end
+					end
+				end
+				if not lowestUnit then
+					break
+				end
 
-				-- Cấp cuộn XP vừa đủ để lowestUnit tăng đúng +1 Level (tránh phí cuộn to khi chỉ thiếu ít XP), rồi vòng sau xét lại con thấp nhất
-				local startLv = lowestUnit.Lv -- [THÊM MỚI]
-				local innerGuard = 0 -- [THÊM MỚI]
-				while lowestUnit.Lv == startLv and lowestUnit.Lv < lowestUnit.MaxLv and (pool.l + pool.m + pool.s) > 0 and innerGuard < 80 do -- [THÊM MỚI]
-					innerGuard = innerGuard + 1 -- [THÊM MỚI]
-					local need = math.max(1, getXpNeeded(lowestUnit.Lv, lowestUnit.RarityRank) - lowestUnit.Xp) -- [THÊM MỚI]
-					local pickId = nil -- [THÊM MỚI]
-					if pool.l > 0 and (need >= xpVal.l * 0.70 or (pool.m == 0 and pool.s == 0)) then -- [THÊM MỚI]
-						pickId = "l" -- [THÊM MỚI]
-					elseif pool.m > 0 and (need >= xpVal.m * 0.60 or pool.s == 0) then -- [THÊM MỚI]
-						pickId = "m" -- [THÊM MỚI]
-					elseif pool.s > 0 then -- [THÊM MỚI]
-						pickId = "s" -- [THÊM MỚI]
-					elseif pool.m > 0 then -- [THÊM MỚI]
-						pickId = "m" -- [THÊM MỚI]
-					elseif pool.l > 0 then -- [THÊM MỚI]
-						pickId = "l" -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-					if not pickId then -- [THÊM MỚI]
-						break -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-					pool[pickId] = pool[pickId] - 1 -- [THÊM MỚI]
-					lowestUnit.Alloc[pickId] = lowestUnit.Alloc[pickId] + 1 -- [THÊM MỚI]
-					lowestUnit.Xp = lowestUnit.Xp + xpVal[pickId] -- [THÊM MỚI]
-					while lowestUnit.Lv < lowestUnit.MaxLv do -- [THÊM MỚI]
-						local req = getXpNeeded(lowestUnit.Lv, lowestUnit.RarityRank) -- [THÊM MỚI]
-						if lowestUnit.Xp >= req then -- [THÊM MỚI]
-							lowestUnit.Xp = lowestUnit.Xp - req -- [THÊM MỚI]
-							lowestUnit.Lv = lowestUnit.Lv + 1 -- [THÊM MỚI]
-						else -- [THÊM MỚI]
-							break -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
+				local startLv = lowestUnit.Lv
+				local innerGuard = 0
+				while lowestUnit.Lv == startLv and lowestUnit.Lv < lowestUnit.MaxLv and (pool.l + pool.m + pool.s) > 0 and innerGuard < 80 do
+					innerGuard = innerGuard + 1
+					local need = math.max(1, getXpNeeded(lowestUnit.Lv, lowestUnit.RarityRank) - lowestUnit.Xp)
+					local pickId = nil
+					if pool.l > 0 and (need >= xpVal.l * 0.70 or (pool.m == 0 and pool.s == 0)) then
+						pickId = "l"
+					elseif pool.m > 0 and (need >= xpVal.m * 0.60 or pool.s == 0) then
+						pickId = "m"
+					elseif pool.s > 0 then
+						pickId = "s"
+					elseif pool.m > 0 then
+						pickId = "m"
+					elseif pool.l > 0 then
+						pickId = "l"
+					end
+					if not pickId then
+						break
+					end
+					pool[pickId] = pool[pickId] - 1
+					lowestUnit.Alloc[pickId] = lowestUnit.Alloc[pickId] + 1
+					lowestUnit.Xp = lowestUnit.Xp + xpVal[pickId]
+					while lowestUnit.Lv < lowestUnit.MaxLv do
+						local req = getXpNeeded(lowestUnit.Lv, lowestUnit.RarityRank)
+						if lowestUnit.Xp >= req then
+							lowestUnit.Xp = lowestUnit.Xp - req
+							lowestUnit.Lv = lowestUnit.Lv + 1
+						else
+							break
+						end
+					end
+				end
+			end
 
-			for _, u in ipairs(simUnits) do -- [THÊM MỚI]
-				for _, sid in ipairs({ "l", "m", "s" }) do -- [THÊM MỚI]
-					if (u.Alloc[sid] or 0) > 0 then -- [THÊM MỚI]
-						table.insert(snap.ScrollPlan, { Key = u.Key, ScrollId = sid, Qty = u.Alloc[sid] }) -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+			for _, u in ipairs(simUnits) do
+				for _, sid in ipairs({ "l", "m", "s" }) do
+					if (u.Alloc[sid] or 0) > 0 then
+						table.insert(snap.ScrollPlan, { Key = u.Key, ScrollId = sid, Qty = u.Alloc[sid] })
+					end
+				end
+			end
+		end
+	end
 
-	-- [THÊM MỚI] Xét giai đoạn Xây Nền Móng Thông Minh (mục tiêu 160,000 Power + vượt World 1 9-5, có cầu chì tạm dừng đốt Gem khi phôi tướng đã ngon nhưng đang thiếu cấp/đồ)
-	do -- [THÊM MỚI]
-		local targetFoundPwr = math.max(59000, tonumber(Config.SummonAndRoll.FoundationTargetPower) or 160000) -- [THÊM MỚI]
-		local w1Cleared = (type(data.story) == "table" and (tonumber(data.story[45]) or 0) > 0) -- [THÊM MỚI] Stage 45 = 9-5 Normal
-		local strongCoreCount = 0 -- [THÊM MỚI]
-		local sumLv, sumGrade = 0, 0 -- [THÊM MỚI]
-		for _, tk in ipairs(snap.BestTeam4) do -- [THÊM MỚI]
-			local h = heroByKey[tk] -- [THÊM MỚI]
-			if h then -- [THÊM MỚI]
-				sumLv = sumLv + h.Level -- [THÊM MỚI]
-				sumGrade = sumGrade + h.Grade -- [THÊM MỚI]
-				if h.RarityRank >= 4 or h.IsMetaSupport or (h.RarityRank == 2 and h.Awakened) then -- [THÊM MỚI]
-					strongCoreCount = strongCoreCount + 1 -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		local teamCnt = math.max(1, #snap.BestTeam4) -- [THÊM MỚI]
-		local avgLv = sumLv / teamCnt -- [THÊM MỚI]
-		local avgGrade = sumGrade / teamCnt -- [THÊM MỚI]
-		snap.InFoundationWork = (snap.Power < targetFoundPwr) or (not w1Cleared) or (#snap.BestTeam4 < 4) -- [THÊM MỚI]
-		snap.FoundationTargetPower = targetFoundPwr -- [THÊM MỚI]
-		if snap.InFoundationWork then -- [THÊM MỚI]
-			-- Nếu chưa đủ 4 phôi tướng chuẩn Meta/Mythic+ HOẶC đội đã lên cấp cao (avgLv >= 52) mà vẫn kẹt dưới mốc Nền Móng -> quay x50 Standard nâng bậc & Grade!
-			-- Nếu đã cầm đủ 4 phôi tướng mạnh nhưng tướng mới quay còn cấp thấp (< 52) -> tạm dừng quay để giữ Gem và dồn đi cày XP/Gear/Medal đẩy Power trước!
-			snap.InFoundationSummon = (#snap.BestTeam4 < 4) or (strongCoreCount < 4) or (avgLv >= 52 and avgGrade < 4.5) -- [THÊM MỚI]
-			snap.FoundationPausedForLeveling = (not snap.InFoundationSummon) -- [THÊM MỚI]
-		else -- [THÊM MỚI]
-			snap.InFoundationSummon = false -- [THÊM MỚI]
-			snap.FoundationPausedForLeveling = false -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	do
+		local targetFoundPwr = math.max(59000, tonumber(Config.SummonAndRoll.FoundationTargetPower) or 160000)
+		local mythicCoreCount = 0
+		local legPlusCoreCount = 0
+		local hasMetaHealerSupport = false
+		local ownedMythicTotal = 0
+		for _, h in ipairs(ownedHeroesList) do
+			if h.RarityRank >= 4 then
+				ownedMythicTotal = ownedMythicTotal + 1
+			end
+		end
+		for _, tk in ipairs(snap.BestTeam4) do
+			local h = heroByKey[tk]
+			if h then
+				if h.RarityRank >= 4 then
+					mythicCoreCount = mythicCoreCount + 1
+				end
+				if h.RarityRank >= 3 or h.IsMetaSupport or (h.RarityRank == 2 and h.Awakened) then
+					legPlusCoreCount = legPlusCoreCount + 1
+				end
+				if h.RarityRank >= 3 and (h.Class == "healer" or h.Class == "support") then
+					hasMetaHealerSupport = true
+				end
+			end
+		end
+		local allMaxLv = (#snap.CurrentTeam4 >= 4)
+		if allMaxLv then
+			for _, tk in ipairs(snap.CurrentTeam4) do
+				local h = heroByKey[tk]
+				if (not h) or (h.Level < h.MaxLevel) then
+					allMaxLv = false
+					break
+				end
+			end
+		end
+		snap.AllMainTeamMaxLevel = allMaxLv
+		foundationMythicCount = mythicCoreCount
+		foundationNeedHeroBootstrap = (#snap.BestTeam4 < 4) or (legPlusCoreCount < 4) or (mythicCoreCount < 1)
+		foundationFinalSquadDone = (mythicCoreCount >= 4) or (mythicCoreCount >= 3 and hasMetaHealerSupport and ownedMythicTotal >= 5)
+		snap.FoundationMythicCount = mythicCoreCount
+		snap.FoundationTargetPower = targetFoundPwr
+		snap.InFoundationSummon = foundationNeedHeroBootstrap
+		snap.InFoundationWork = foundationNeedHeroBootstrap or (not foundationFinalSquadDone)
+		snap.FoundationPausedForLeveling = false
+	end
 
-	-- [SỬA] Đổ danh sách 4 tướng đang ra trận lên ScriptStorage.EquippedTeam (KHÔNG bao giờ ghi đè rỗng nếu đã có đội hình, chấm dứt nhảy Hero Slot!)
 	local eqTeam = {}
 	for i = 1, 4 do
 		local tk = snap.CurrentTeam4[i]
@@ -2611,7 +2688,6 @@ local function RunDataBridgeSnapshot()
 		ScriptStorage.EquippedTeam = eqTeam
 	end
 
-	-- Quét túi vật phẩm Secret/Divine có thể giao dịch (Pets.SecretStacks)
 	local bagSecrets = {}
 	if Pets and type(Pets.SecretStacks) == "table" and type(Pets.Eggs) == "function" then
 		for _, stackDef in pairs(Pets.SecretStacks) do
@@ -2620,8 +2696,8 @@ local function RunDataBridgeSnapshot()
 				local n = okCnt and math.floor(tonumber(cnt) or 0) or 0
 				if n > 0 then
 					local sName = tostring(stackDef.name or stackDef.key)
-					local scDef = (Defs and type(Defs.Chars) == "table" and stackDef.char) and Defs.Chars[stackDef.char] or nil -- [THÊM MỚI] nhận diện động mọi tướng Divine trong Bag
-					local isDiv = (stackDef.char == "soulking") or (type(scDef) == "table" and scDef.divine == true) -- [SỬA]
+					local scDef = (Defs and type(Defs.Chars) == "table" and stackDef.char) and Defs.Chars[stackDef.char] or nil
+					local isDiv = (stackDef.char == "soulking") or (type(scDef) == "table" and scDef.divine == true)
 					local rar = isDiv and "Divine" or "Secret"
 					table.insert(bagSecrets, {
 						StackKey = stackDef.key,
@@ -2630,15 +2706,15 @@ local function RunDataBridgeSnapshot()
 						Rarity = rar,
 						Count = n,
 					})
-					local keptHeroInBag = (keepHeroMap[string.lower(sName)] ~= nil) or (keepHeroMap[string.lower(tostring(stackDef.char or ""))] ~= nil) -- [THÊM MỚI] bảo vệ thẻ tướng trong Bag nếu có tên trong KeepList.Heroes
-					if not keptHeroInBag then -- [THÊM MỚI]
+					local keptHeroInBag = (keepHeroMap[string.lower(sName)] ~= nil) or (keepHeroMap[string.lower(tostring(stackDef.char or ""))] ~= nil)
+					if not keptHeroInBag then
 						table.insert(snap.BagSecretStacks, {
 							StackKey = stackDef.key,
 							CharKey = stackDef.char,
 							Name = sName,
 							Count = n,
 						})
-					end -- [THÊM MỚI]
+					end
 					RegisterRareFingerprint("bag:" .. tostring(stackDef.key) .. ":" .. tostring(n), "BagHero", sName, rar)
 				end
 			end
@@ -2646,7 +2722,6 @@ local function RunDataBridgeSnapshot()
 	end
 	ScriptStorage.BagHeroItems = bagSecrets
 
-	-- Bond Focus & Skill Tree (chỉ mở khi game bật Shared.SkillTree.Enabled)
 	snap.BondCurrentFocus = tostring(data.bondOn or "")
 	if Bond and type(Bond.LevelOf) == "function" then
 		local maxBond = tonumber(Bond.Max) or 10
@@ -2657,35 +2732,51 @@ local function RunDataBridgeSnapshot()
 				break
 			end
 		end
+		if not snap.BondFocusTarget and type(ownedHeroesList) == "table" then
+			local bestBenchKey, bestBenchEval = nil, -1
+			for _, h in ipairs(ownedHeroesList) do
+				if type(h) == "table" and h.Key then
+					local okBl, bl = SafeFnCall(Bond.LevelOf, data, h.Key)
+					local curBl = okBl and (tonumber(bl) or 0) or maxBond
+					if curBl < maxBond then
+						local eval = ((tonumber(h.RarityRank) or 1) * 1000000) + (curBl * 50000) + (tonumber(h.Score) or 0)
+						if eval > bestBenchEval then
+							bestBenchEval = eval
+							bestBenchKey = h.Key
+						end
+					end
+				end
+			end
+			snap.BondFocusTarget = bestBenchKey
+		end
 	end
-	-- [SỬA] Mở khóa SkillTree cho tướng đạt UnlockLevel (Lv.80) theo cấu trúc nodes thực tế trong Shared.SkillTree (V12)
-	local stUnlockLv = (SkillTree and tonumber(SkillTree.UnlockLevel)) or 80 -- [THÊM MỚI]
-	if SkillTree and type(SkillTree.Free) == "function" then -- [SỬA] bỏ điều kiện SkillTree.Enabled không tồn tại
+	local stUnlockLv = (SkillTree and tonumber(SkillTree.UnlockLevel)) or 80
+	if SkillTree and type(SkillTree.Free) == "function" then
 		for _, tk in ipairs(snap.CurrentTeam4) do
-			local hObj = heroByKey[tk] -- [THÊM MỚI]
-			if hObj and hObj.Level >= stUnlockLv then -- [THÊM MỚI]
+			local hObj = heroByKey[tk]
+			if hObj and hObj.Level >= stUnlockLv then
 				local okFr, freePts = SafeFnCall(SkillTree.Free, data, tk)
-				if okFr and (tonumber(freePts) or 0) > 0 then -- [SỬA]
+				if okFr and (tonumber(freePts) or 0) > 0 then
 					local tree = (type(SkillTree.TreeOf) == "function" and SafeFnResult(SkillTree.TreeOf, tk))
 						or (type(SkillTree.Trees) == "table" and SkillTree.Trees[hObj.Class])
-						or nil -- [SỬA] dùng SafeFnResult an toàn
-					if type(tree) == "table" then -- [SỬA]
+						or nil
+					if type(tree) == "table" then
 						local spentHero = type(data.skill) == "table" and type(data.skill[tk]) == "table" and data.skill[tk] or {}
 						for bIdx, branch in ipairs(tree) do
 							if type(branch) == "table" then
-								local bId = branch.id -- [THÊM MỚI]
-								local nodeCap = (type(branch.nodes) == "table" and #branch.nodes) or tonumber(SkillTree.PerBranch) or #branch -- [THÊM MỚI]
-								local rawProg = (bId and spentHero[bId]) or spentHero[bIdx] -- [THÊM MỚI]
-								local curRank = 0 -- [THÊM MỚI]
-								if type(rawProg) == "number" then -- [THÊM MỚI]
-									curRank = rawProg -- [THÊM MỚI]
-								elseif type(rawProg) == "table" then -- [THÊM MỚI]
-									for nIdx = 1, nodeCap do -- [THÊM MỚI]
-										if rawProg[nIdx] then curRank = curRank + 1 end -- [THÊM MỚI]
-									end -- [THÊM MỚI]
-								end -- [THÊM MỚI]
-								if nodeCap > 0 and curRank < nodeCap then -- [SỬA]
-									snap.SkillSpendTarget = { Key = tk, Branch = bId or bIdx, BranchIdx = bIdx } -- [SỬA]
+								local bId = branch.id
+								local nodeCap = (type(branch.nodes) == "table" and #branch.nodes) or tonumber(SkillTree.PerBranch) or #branch
+								local rawProg = (bId and spentHero[bId]) or spentHero[bIdx]
+								local curRank = 0
+								if type(rawProg) == "number" then
+									curRank = rawProg
+								elseif type(rawProg) == "table" then
+									for nIdx = 1, nodeCap do
+										if rawProg[nIdx] then curRank = curRank + 1 end
+									end
+								end
+								if nodeCap > 0 and curRank < nodeCap then
+									snap.SkillSpendTarget = { Key = tk, Branch = bId or bIdx, BranchIdx = bIdx }
 									break
 								end
 							end
@@ -2698,31 +2789,33 @@ local function RunDataBridgeSnapshot()
 						break
 					end
 				end
-			end -- [THÊM MỚI]
+			end
 		end
 	end
-	end) -- [THÊM MỚI]
+	end)
 
-	RunBridgeSection("PetsAndCharms", function() -- [THÊM MỚI]
-	-- [SỬA] Tính sức chứa túi Pet thật của Server (gồm cả CrownPerks Update 4, tắt tạm HasPass hook để không bị phình ảo từ UnlockAllGamepasses!)
-	local realPetCap = ((Pets and tonumber(Pets.BagCap)) or 100) + (snap.RawPassOwn.petbag and ((Pets and tonumber(Pets.BagBonus)) or 100) or 0) -- [SỬA] BagBonus thật = 100
-	if Pets and type(Pets.Cap) == "function" then -- [THÊM MỚI] dùng trực tiếp Shared.Pets.Cap(data) khi tắt tạm BypassPassHook
-		BypassPassHook = true -- [THÊM MỚI]
-		local okCap, srvPetCap = SafeFnCall(Pets.Cap, data) -- [THÊM MỚI]
-		BypassPassHook = false -- [THÊM MỚI]
-		if okCap and tonumber(srvPetCap) and tonumber(srvPetCap) >= 50 then -- [THÊM MỚI]
-			realPetCap = math.floor(tonumber(srvPetCap)) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	local curPetCount = (Pets and type(Pets.Count) == "function" and tonumber(SafeFnResult(Pets.Count, data))) or 0 -- [SỬA]
-	snap.PetRoom = math.max(0, realPetCap - curPetCount) -- [SỬA]
+	local bestOwnedPetRarity = 0
+	local bestOwnedPetStatCount = 0
+	local bestOwnedCharmRarity = 0
+	RunBridgeSection("PetsAndCharms", function()
+	local realPetCap = ((Pets and tonumber(Pets.BagCap)) or 100) + (snap.RawPassOwn.petbag and ((Pets and tonumber(Pets.BagBonus)) or 100) or 0)
+	if Pets and type(Pets.Cap) == "function" then
+		BypassPassHook = true
+		local okCap, srvPetCap = SafeFnCall(Pets.Cap, data)
+		BypassPassHook = false
+		if okCap and tonumber(srvPetCap) and tonumber(srvPetCap) >= 50 then
+			realPetCap = math.floor(tonumber(srvPetCap))
+		end
+	end
+	local curPetCount = (Pets and type(Pets.Count) == "function" and tonumber(SafeFnResult(Pets.Count, data))) or 0
+	snap.PetRoom = math.max(0, realPetCap - curPetCount)
 	snap.EquippedPetUid = tostring(data.petId or "")
-	local keepPetMap = BuildPriorityLookup(type(Config.KeepList) == "table" and Config.KeepList.Pets or nil) -- [SỬA] KeepList.Pets chỉ dùng để tự khóa & chặn Fuse/bán
-	local petPrio = BuildPriorityLookup(Config.SummonAndRoll.PriorityPets) -- [SỬA] không gộp KeepList.Pets vào thứ tự đeo Pet
+	local keepPetMap = BuildPriorityLookup(type(Config.KeepList) == "table" and Config.KeepList.Pets or nil)
+	local petPrio = BuildPriorityLookup(Config.SummonAndRoll.PriorityPets)
 	local ownedPets = {}
 	local petsBySpecies = {}
 	local equippedPetLabel = "None"
-	local equippedPetSprite = nil -- [THÊM MỚI]
+	local equippedPetSprite = nil
 	local maxPetStars = (Pets and tonumber(Pets.MaxStars)) or 5
 
 	if type(data.petBag) == "table" then
@@ -2732,54 +2825,60 @@ local function RunDataBridgeSnapshot()
 				local pKey = tostring(p.k)
 				local pDef = ((Pets and type(Pets.Defs) == "table") and Pets.Defs[pKey])
 					or (Pets and type(Pets.Def) == "function" and SafeFnResult(Pets.Def, pKey))
-					or nil -- [SỬA] fallback qua Pets.Def(pKey)
+					or nil
 				local pName = (type(pDef) == "table" and pDef.name) or pKey
-				-- [SỬA] FIX LỖI CHẾT TOÀN BỘ 10 PHÂN HỆ: Shared.Pets.Rarity(pKey) trả về BẢNG RarityInfo (không phải số!), nên so sánh rIdx >= 6 gây crash "attempt to compare number <= table"!
-				local rIdx = 1 -- [SỬA]
-				local rInfo = nil -- [SỬA]
-				if type(pDef) == "table" then -- [THÊM MỚI] đọc đúng trường pDef.rarity (1..6) trong Shared.Pets.Defs
-					local rawDefR = tonumber(pDef.rarity) or tonumber(pDef.r) -- [THÊM MỚI]
-					if rawDefR then -- [THÊM MỚI]
-						rIdx = math.clamp(math.floor(rawDefR), 1, 6) -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				if Pets and type(Pets.Rarity) == "function" then -- [THÊM MỚI] xử lý an toàn mọi kiểu trả về (table / number / string)
-					local pr = SafeFnResult(Pets.Rarity, pKey) -- [THÊM MỚI]
-					if type(pr) == "table" then -- [THÊM MỚI]
-						rInfo = pr -- [THÊM MỚI]
-						local tblR = tonumber(pr.r) or tonumber(pr.rank) or tonumber(pr.tier) or tonumber(pr.id) -- [THÊM MỚI]
-						if tblR then -- [THÊM MỚI]
-							rIdx = math.clamp(math.floor(tblR), 1, 6) -- [THÊM MỚI]
-						elseif type(pr.name) == "string" then -- [THÊM MỚI]
-							local rnLow = string.lower(pr.name) -- [THÊM MỚI]
-							rIdx = (rnLow == "divine" and 6) or (rnLow == "secret" and 5) or (rnLow == "mythic" and 4) or (rnLow == "legendary" and 3) or (rnLow == "epic" and 2) or rIdx -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					elseif type(pr) == "number" then -- [THÊM MỚI]
-						rIdx = math.clamp(math.floor(pr), 1, 6) -- [THÊM MỚI]
-					elseif type(pr) == "string" then -- [THÊM MỚI]
-						local rnLow = string.lower(pr) -- [THÊM MỚI]
-						rIdx = (rnLow == "divine" and 6) or (rnLow == "secret" and 5) or (rnLow == "mythic" and 4) or (rnLow == "legendary" and 3) or (rnLow == "epic" and 2) or rIdx -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				if not rInfo and Pets and type(Pets.RarityInfo) == "function" then -- [THÊM MỚI]
-					local ri = SafeFnResult(Pets.RarityInfo, rIdx) -- [THÊM MỚI]
-					if type(ri) == "table" then -- [THÊM MỚI]
-						rInfo = ri -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				if not rInfo and Pets and type(Pets.Rarities) == "table" then -- [SỬA]
-					rInfo = Pets.Rarities[rIdx] -- [SỬA]
-				end -- [THÊM MỚI]
+				local rIdx = 1
+				local rInfo = nil
+				if type(pDef) == "table" then
+					local rawDefR = tonumber(pDef.rarity) or tonumber(pDef.r)
+					if rawDefR then
+						rIdx = math.clamp(math.floor(rawDefR), 1, 6)
+					end
+				end
+				if Pets and type(Pets.Rarity) == "function" then
+					local pr = SafeFnResult(Pets.Rarity, pKey)
+					if type(pr) == "table" then
+						rInfo = pr
+						local tblR = tonumber(pr.r) or tonumber(pr.rank) or tonumber(pr.tier) or tonumber(pr.id)
+						if tblR then
+							rIdx = math.clamp(math.floor(tblR), 1, 6)
+						elseif type(pr.name) == "string" then
+							local rnLow = string.lower(pr.name)
+							rIdx = (rnLow == "divine" and 6) or (rnLow == "secret" and 5) or (rnLow == "mythic" and 4) or (rnLow == "legendary" and 3) or (rnLow == "epic" and 2) or rIdx
+						end
+					elseif type(pr) == "number" then
+						rIdx = math.clamp(math.floor(pr), 1, 6)
+					elseif type(pr) == "string" then
+						local rnLow = string.lower(pr)
+						rIdx = (rnLow == "divine" and 6) or (rnLow == "secret" and 5) or (rnLow == "mythic" and 4) or (rnLow == "legendary" and 3) or (rnLow == "epic" and 2) or rIdx
+					end
+				end
+				if not rInfo and Pets and type(Pets.RarityInfo) == "function" then
+					local ri = SafeFnResult(Pets.RarityInfo, rIdx)
+					if type(ri) == "table" then
+						rInfo = ri
+					end
+				end
+				if not rInfo and Pets and type(Pets.Rarities) == "table" then
+					rInfo = Pets.Rarities[rIdx]
+				end
 				local rName = (type(rInfo) == "table" and type(rInfo.name) == "string" and rInfo.name)
-					or (rIdx >= 6 and "Divine" or rIdx == 5 and "Secret" or rIdx == 4 and "Mythic" or rIdx == 3 and "Legendary" or rIdx == 2 and "Epic" or "Rare") -- [SỬA]
-				local shiny = (Pets and type(Pets.IsShiny) == "function" and SafeFnResult(Pets.IsShiny, p) == true) or (p.sh == true) -- [SỬA]
+					or (rIdx >= 6 and "Divine" or rIdx == 5 and "Secret" or rIdx == 4 and "Mythic" or rIdx == 3 and "Legendary" or rIdx == 2 and "Epic" or "Rare")
+				local shiny = (Pets and type(Pets.IsShiny) == "function" and SafeFnResult(Pets.IsShiny, p) == true) or (p.sh == true)
 				local stars = math.floor(tonumber(p.st) or 0)
 				local locked = (p.lk == true)
-				local quality = (Pets and type(Pets.Quality) == "function" and tonumber(SafeFnResult(Pets.Quality, p))) or 1 -- [SỬA]
+				local quality = (Pets and type(Pets.Quality) == "function" and tonumber(SafeFnResult(Pets.Quality, p))) or 1
 				local isEq = (uidStr == snap.EquippedPetUid)
+				local passiveStatCount = 0
+				if type(pDef) == "table" and type(pDef.passive) == "table" and type(pDef.passive.stats) == "table" then
+					for _ in pairs(pDef.passive.stats) do
+						passiveStatCount = passiveStatCount + 1
+					end
+				end
 
 				local pPrioIdx = petPrio[string.lower(pName)]
 				local score = (rIdx * 1000000)
+					+ (passiveStatCount * 80000)
 					+ (pPrioIdx and ((50 - pPrioIdx) * 15000) or 0)
 					+ (shiny and 450000 or 0)
 					+ (stars * 60000)
@@ -2791,6 +2890,7 @@ local function RunDataBridgeSnapshot()
 					Name = pName,
 					Rarity = rName,
 					RarityIdx = rIdx,
+					PassiveStats = passiveStatCount,
 					Shiny = shiny,
 					Stars = stars,
 					Locked = locked,
@@ -2801,23 +2901,22 @@ local function RunDataBridgeSnapshot()
 				petsBySpecies[pKey] = petsBySpecies[pKey] or {}
 				table.insert(petsBySpecies[pKey], pRec)
 
-				local keepByUser = (keepPetMap[string.lower(pName)] ~= nil) or (keepPetMap[string.lower(pKey)] ~= nil) -- [THÊM MỚI]
+				local keepByUser = (keepPetMap[string.lower(pName)] ~= nil) or (keepPetMap[string.lower(pKey)] ~= nil)
 				if isEq then
 					equippedPetLabel = string.format("%s%s%s", pName, shiny and " [S]" or "", stars > 0 and (" *" .. stars) or "")
-					-- [THÊM MỚI] Lấy ảnh pixel thật của Pet đang đeo qua Pets.Art / Pets.FormOfSh / Client.Assets
 					local petForm = (Pets and type(Pets.FormOfSh) == "function" and SafeFnResult(Pets.FormOfSh, p.sh))
 						or (Pets and type(Pets.FormOf) == "function" and SafeFnResult(Pets.FormOf, p))
-						or nil -- [SỬA]
-					local petArtKey = (Pets and type(Pets.Art) == "function" and SafeFnResult(Pets.Art, pKey, petForm)) or nil -- [SỬA]
+						or nil
+					local petArtKey = (Pets and type(Pets.Art) == "function" and SafeFnResult(Pets.Art, pKey, petForm)) or nil
 					equippedPetSprite = ResolveSpriteDescriptor(Assets, { petArtKey, pKey })
 				end
-				local isLimitedPet = (rIdx < 5) and ((type(pDef) == "table" and pDef.limited == true) or string.lower(tostring(rName)) == "limited") -- [THÊM MỚI]
-				pRec.IsLimited = isLimitedPet -- [THÊM MỚI]
-				pRec.KeepByUser = keepByUser -- [THÊM MỚI] KeepList.Pets để trống {} thì false, có điền tên thì tự khóa
-				if (rIdx >= 4 or isLimitedPet or keepByUser) and not locked then -- [SỬA] chỉ khóa Mythic+(r>=4)/Limited/KeepList.Pets; bỏ giữ Pet Shiny bậc thấp Rare..Legendary (r<=3) để thay ra là bán luôn
+				local isLimitedPet = (rIdx < 5) and ((type(pDef) == "table" and pDef.limited == true) or string.lower(tostring(rName)) == "limited")
+				pRec.IsLimited = isLimitedPet
+				pRec.KeepByUser = keepByUser
+				if (rIdx >= 4 or isLimitedPet or keepByUser) and not locked then
 					table.insert(snap.PetsToLock, uidStr)
 				end
-				RegisterRareFingerprint("pet:" .. uidStr, "Pet", pName, isLimitedPet and "Limited" or rName) -- [SỬA]
+				RegisterRareFingerprint("pet:" .. uidStr, "Pet", pName, isLimitedPet and "Limited" or rName)
 			end
 		end
 	end
@@ -2826,55 +2925,57 @@ local function RunDataBridgeSnapshot()
 	end)
 	ScriptStorage.OwnedPets = ownedPets
 	ScriptStorage.EquippedPet = equippedPetLabel
-	ScriptStorage.EquippedPetSprite = equippedPetSprite -- [THÊM MỚI]
+	ScriptStorage.EquippedPetSprite = equippedPetSprite
 	snap.BestPetUid = (ownedPets[1] and ownedPets[1].Uid) or ""
+	if ownedPets[1] then
+		bestOwnedPetRarity = ownedPets[1].RarityIdx or 0
+		bestOwnedPetStatCount = ownedPets[1].PassiveStats or 0
+	end
 
-	-- [THÊM MỚI] Dự phòng khóa cứng bản mạnh nhất của mỗi loài Pet xịn (Mythic / META_DB) để không bao giờ bị bán hay mất dù KeepList.Pets để trống {}
-	local lockUidSet = {} -- [THÊM MỚI]
-	for _, lUid in ipairs(snap.PetsToLock) do -- [THÊM MỚI]
-		lockUidSet[lUid] = true -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	local petByUid = {} -- [THÊM MỚI]
-	for _, pr in ipairs(ownedPets) do -- [THÊM MỚI]
-		petByUid[pr.Uid] = pr -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	for _, group in pairs(petsBySpecies) do -- [THÊM MỚI]
-		table.sort(group, function(a, b) -- [THÊM MỚI]
-			return a.Score > b.Score -- [THÊM MỚI]
-		end) -- [THÊM MỚI]
-		local topPet = group[1] -- [THÊM MỚI]
-		if topPet and not topPet.Locked and not lockUidSet[topPet.Uid] and (topPet.RarityIdx >= 4 or META_DB.Pets[topPet.Name] ~= nil) then -- [THÊM MỚI]
-			lockUidSet[topPet.Uid] = true -- [THÊM MỚI]
-			table.insert(snap.PetsToLock, topPet.Uid) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	local lockUidSet = {}
+	for _, lUid in ipairs(snap.PetsToLock) do
+		lockUidSet[lUid] = true
+	end
+	local petByUid = {}
+	for _, pr in ipairs(ownedPets) do
+		petByUid[pr.Uid] = pr
+	end
+	for _, group in pairs(petsBySpecies) do
+		table.sort(group, function(a, b)
+			return a.Score > b.Score
+		end)
+		local topPet = group[1]
+		if topPet and not topPet.Locked and not lockUidSet[topPet.Uid] and (topPet.RarityIdx >= 4 or META_DB.Pets[topPet.Name] ~= nil) then
+			lockUidSet[topPet.Uid] = true
+			table.insert(snap.PetsToLock, topPet.Uid)
+		end
+	end
 
-	-- Tìm các cặp Pet trùng hợp lệ để Fuse nâng Sao (chỉ gộp Pet Rare..Legendary kể cả Shiny thấp; giữ nguyên mọi bản Pet Mythic/Limited/Secret/Divine/KeepList để Trade & Đấu giá)
-	snap.PetFusePairs = {} -- [THÊM MỚI] hỗ trợ ghép tối đa 4 cặp/nhịp thay vì 1 cặp/8s
-	local fuseReservedUids = {} -- [THÊM MỚI]
+	snap.PetFusePairs = {}
+	local fuseReservedUids = {}
 	for _, group in pairs(petsBySpecies) do
 		if #group >= 2 then
-			local host = group[1] -- [SỬA] group đã được sắp giảm dần theo Score
-			if host.RarityIdx < 4 and not host.IsLimited and not host.KeepByUser and host.Stars < maxPetStars then -- [SỬA] cho phép nâng Sao cho Pet từ Legendary trở xuống (kể cả Shiny thấp), giữ nguyên Mythic+ 0 sao để Trade/Bán
-				local hostRemainingRoom = maxPetStars - host.Stars -- [THÊM MỚI]
+			local host = group[1]
+			if host.RarityIdx < 4 and not host.IsLimited and not host.KeepByUser and host.Stars < maxPetStars then
+				local hostRemainingRoom = maxPetStars - host.Stars
 				for i = #group, 2, -1 do
 					local fodder = group[i]
-					if hostRemainingRoom > 0 and not fodder.Locked and not lockUidSet[fodder.Uid] and not fuseReservedUids[fodder.Uid] and fodder.RarityIdx < 4 and not fodder.IsLimited and fodder.Stars == 0 and not fodder.Equipped and not fodder.KeepByUser then -- [SỬA] chặn Fuse từ bậc Mythic (>= 4) trở lên để giữ nhiều bản giao dịch/bán
-						fuseReservedUids[host.Uid] = true -- [THÊM MỚI]
-						fuseReservedUids[fodder.Uid] = true -- [THÊM MỚI]
-						hostRemainingRoom = hostRemainingRoom - 1 -- [THÊM MỚI]
-						local pairObj = { TargetUid = host.Uid, FodderUid = fodder.Uid, Name = host.Name } -- [THÊM MỚI]
-						table.insert(snap.PetFusePairs, pairObj) -- [THÊM MỚI]
-						if not snap.PetFusePair then -- [THÊM MỚI] giữ tương thích trường đơn
-							snap.PetFusePair = pairObj -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-						if #snap.PetFusePairs >= 4 then -- [THÊM MỚI]
+					if hostRemainingRoom > 0 and not fodder.Locked and not lockUidSet[fodder.Uid] and not fuseReservedUids[fodder.Uid] and fodder.RarityIdx < 4 and not fodder.IsLimited and fodder.Stars == 0 and not fodder.Equipped and not fodder.KeepByUser then
+						fuseReservedUids[host.Uid] = true
+						fuseReservedUids[fodder.Uid] = true
+						hostRemainingRoom = hostRemainingRoom - 1
+						local pairObj = { TargetUid = host.Uid, FodderUid = fodder.Uid, Name = host.Name }
+						table.insert(snap.PetFusePairs, pairObj)
+						if not snap.PetFusePair then
+							snap.PetFusePair = pairObj
+						end
+						if #snap.PetFusePairs >= 4 then
 							break
-						end -- [THÊM MỚI]
+						end
 					end
 				end
 			end
-			if #snap.PetFusePairs >= 4 then -- [SỬA]
+			if #snap.PetFusePairs >= 4 then
 				break
 			end
 		end
@@ -2882,10 +2983,10 @@ local function RunDataBridgeSnapshot()
 	if Pets and type(Pets.Extras) == "function" then
 		local okEx, exList = SafeFnCall(Pets.Extras, data)
 		if okEx and type(exList) == "table" then
-			for _, exEntry in ipairs(exList) do -- [SỬA] chỉ dùng để khóa bảo vệ Pet Mythic+/Limited/KeepList, tuyệt đối KHÔNG gọi lệnh gom bán Pet('extras')
+			for _, exEntry in ipairs(exList) do
 				local exUid = tostring(type(exEntry) == "table" and (exEntry.uid or exEntry.id or "") or exEntry)
 				local pr = petByUid[exUid]
-				if pr and (pr.RarityIdx >= 4 or pr.IsLimited or pr.KeepByUser or META_DB.Pets[pr.Name] ~= nil) then -- [SỬA] bỏ giữ Pet Shiny bậc thấp (r<=3)
+				if pr and (pr.RarityIdx >= 4 or pr.IsLimited or pr.KeepByUser or META_DB.Pets[pr.Name] ~= nil) then
 					if not pr.Locked and not lockUidSet[pr.Uid] then
 						lockUidSet[pr.Uid] = true
 						table.insert(snap.PetsToLock, pr.Uid)
@@ -2894,21 +2995,20 @@ local function RunDataBridgeSnapshot()
 			end
 		end
 	end
-	-- [SỬA] Tự bán từng con Pet Rare..Legendary (r<=3, bao gồm cả Shiny bậc thấp) cũ đã bị thay thế qua Pet("sell", uid); giữ nguyên Mythic+/Limited/KeepList & phôi Fuse!
 	local bestPetObj = ownedPets[1]
 	if bestPetObj then
-		local keepSpeciesForFuse = (bestPetObj.RarityIdx <= 3 and not bestPetObj.IsLimited and bestPetObj.Stars < maxPetStars) and bestPetObj.Key or nil -- [SỬA]
+		local keepSpeciesForFuse = (bestPetObj.RarityIdx <= 3 and not bestPetObj.IsLimited and bestPetObj.Stars < maxPetStars) and bestPetObj.Key or nil
 		for _, pr in ipairs(ownedPets) do
 			if pr.RarityIdx <= 3
 				and (not pr.Equipped)
 				and (pr.Uid ~= snap.BestPetUid)
-				and (not fuseReservedUids[pr.Uid]) -- [SỬA] bảo vệ toàn bộ phôi đang xếp hàng Fuse
-				and (not pr.IsLimited) -- [SỬA] bỏ điều kiện chặn bán Pet Shiny bậc thấp (r<=3)
+				and (not fuseReservedUids[pr.Uid])
+				and (not pr.IsLimited)
 				and (not pr.KeepByUser)
 				and (META_DB.Pets[pr.Name] == nil)
 				and (pr.Key ~= keepSpeciesForFuse)
 			then
-				if pr.Locked then -- Pet Rare..Legendary cũ lỡ bị bản trước khóa vì có sao -> mở khóa trước để nhịp sau bán từng con
+				if pr.Locked then
 					table.insert(snap.PetsToUnlock, pr.Uid)
 				else
 					table.insert(snap.PetsToSell, pr.Uid)
@@ -2916,88 +3016,89 @@ local function RunDataBridgeSnapshot()
 			end
 		end
 	end
-	snap.AvailableCapsules = {} -- [THÊM MỚI] hỗ trợ cả Charm Capsule thường (id=1, capSpins) lẫn Christmas Charm Capsule Update 4 (id=3, christmasCapsules) kiểu số nguyên!
-	if Pets and type(Pets.Capsules) == "table" then -- [SỬA]
-		for capIdx, capDef in ipairs(Pets.Capsules) do -- [SỬA]
-			if type(capDef) == "table" then -- [SỬA]
-				local numId = tonumber(capDef.id) or capIdx -- [THÊM MỚI] giữ đúng kiểu number (1, 3) của Shared.Pets.Capsules
-				local cnt = 0 -- [THÊM MỚI]
-				if type(Pets.CapsuleCount) == "function" then -- [THÊM MỚI]
-					local okCc, cc = SafeFnCall(Pets.CapsuleCount, data, numId) -- [THÊM MỚI]
-					if okCc and tonumber(cc) then -- [THÊM MỚI]
-						cnt = math.floor(tonumber(cc)) -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				if cnt <= 0 and type(capDef.field) == "string" then -- [THÊM MỚI]
-					cnt = math.floor(tonumber(data[capDef.field]) or 0) -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				if cnt <= 0 and numId == 1 then -- [THÊM MỚI]
-					cnt = snap.CapSpins or 0 -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				if cnt > 0 then -- [THÊM MỚI]
-					table.insert(snap.AvailableCapsules, { Id = numId, Count = cnt, Name = tostring(capDef.title or capDef.name or ("Capsule #" .. tostring(numId))) }) -- [THÊM MỚI]
-					if not snap.ActiveCapsuleId then -- [THÊM MỚI]
-						snap.ActiveCapsuleId = numId -- [SỬA] truyền number chuẩn thay vì tostring
-						snap.CapSpins = cnt -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
+	snap.AvailableCapsules = {}
+	if Pets and type(Pets.Capsules) == "table" then
+		for capIdx, capDef in ipairs(Pets.Capsules) do
+			if type(capDef) == "table" then
+				local numId = tonumber(capDef.id) or capIdx
+				local cnt = 0
+				if type(Pets.CapsuleCount) == "function" then
+					local okCc, cc = SafeFnCall(Pets.CapsuleCount, data, numId)
+					if okCc and tonumber(cc) then
+						cnt = math.floor(tonumber(cc))
+					end
+				end
+				if cnt <= 0 and type(capDef.field) == "string" then
+					cnt = math.floor(tonumber(data[capDef.field]) or 0)
+				end
+				if cnt <= 0 and numId == 1 then
+					cnt = snap.CapSpins or 0
+				end
+				if cnt > 0 then
+					table.insert(snap.AvailableCapsules, { Id = numId, Count = cnt, Name = tostring(capDef.title or capDef.name or ("Capsule #" .. tostring(numId))) })
+					if not snap.ActiveCapsuleId then
+						snap.ActiveCapsuleId = numId
+						snap.CapSpins = cnt
+					end
+				end
 			end
 		end
 	end
 
-	-- [THÊM MỚI] Tìm Pet Charm (% HP & ATK) mạnh nhất đang có trong kho để tự động đeo lên Pet đang kích hoạt (khớp PetSkinUI:L0398)
-	local activeCharmKey = "" -- [THÊM MỚI]
-	if Pets and #snap.EquippedPetUid > 0 and type(Pets.SkinKeys) == "table" and type(Pets.Eggs) == "function" then -- [THÊM MỚI]
-		local curSkin = (type(Pets.SkinOn) == "function" and SafeFnResult(Pets.SkinOn, data, snap.EquippedPetUid)) or "" -- [SỬA]
-		activeCharmKey = tostring(curSkin or "") -- [THÊM MỚI]
-		local function getCharmScore(sk) -- [THÊM MỚI]
-			if type(sk) ~= "string" or #sk == 0 then return 0, 0 end -- [THÊM MỚI]
-			local boost = (type(Pets.SkinBoostOf) == "function" and tonumber(SafeFnResult(Pets.SkinBoostOf, sk))) or 0 -- [SỬA]
-			local sDef = (type(Pets.Skins) == "table") and Pets.Skins[sk] or nil -- [THÊM MỚI]
-			local rar = (type(sDef) == "table" and tonumber(sDef.r)) or 0 -- [THÊM MỚI]
-			if boost <= 0 and rar > 0 and type(Pets.SkinBoostBy) == "table" then -- [THÊM MỚI]
-				boost = tonumber(Pets.SkinBoostBy[rar]) or 0 -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			return boost, rar -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		local curBoost, curRar = getCharmScore(activeCharmKey) -- [THÊM MỚI]
-		local bestKey, bestBoost, bestRar = nil, curBoost, curRar -- [THÊM MỚI]
-		for _, sk in ipairs(Pets.SkinKeys) do -- [THÊM MỚI]
-			if type(sk) == "string" and sk ~= activeCharmKey then -- [THÊM MỚI]
-				local okOwn, ownCnt = SafeFnCall(Pets.Eggs, data, "psk_" .. sk) -- [THÊM MỚI]
-				if okOwn and (tonumber(ownCnt) or 0) >= 1 then -- [THÊM MỚI]
-					local bVal, rVal = getCharmScore(sk) -- [THÊM MỚI]
-					if (bVal > bestBoost) or (bVal == bestBoost and rVal > bestRar) then -- [THÊM MỚI]
-						bestKey, bestBoost, bestRar = sk, bVal, rVal -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		if bestKey then -- [THÊM MỚI]
-			snap.BestPetCharmUpgrade = { -- [THÊM MỚI]
-				SkinKey = bestKey, -- [THÊM MỚI]
-				PetId = snap.EquippedPetUid, -- [THÊM MỚI]
-				BoostPct = math.floor(bestBoost * 100 + 0.5), -- [THÊM MỚI]
-			} -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	local activeCharmKey = ""
+	if Pets and type(Pets.SkinKeys) == "table" and type(Pets.Eggs) == "function" then
+		local curSkin = (#snap.EquippedPetUid > 0 and type(Pets.SkinOn) == "function" and SafeFnResult(Pets.SkinOn, data, snap.EquippedPetUid)) or ""
+		activeCharmKey = tostring(curSkin or "")
+		local function getCharmScore(sk)
+			if type(sk) ~= "string" or #sk == 0 then return 0, 0 end
+			local boost = (type(Pets.SkinBoostOf) == "function" and tonumber(SafeFnResult(Pets.SkinBoostOf, sk))) or 0
+			local sDef = (type(Pets.Skins) == "table") and Pets.Skins[sk] or nil
+			local rar = (type(sDef) == "table" and tonumber(sDef.r)) or 0
+			if boost <= 0 and rar > 0 and type(Pets.SkinBoostBy) == "table" then
+				boost = tonumber(Pets.SkinBoostBy[rar]) or 0
+			end
+			return boost, rar
+		end
+		local curBoost, curRar = getCharmScore(activeCharmKey)
+		local bestKey, bestBoost, bestRar = nil, curBoost, curRar
+		bestOwnedCharmRarity = curRar
+		for _, sk in ipairs(Pets.SkinKeys) do
+			if type(sk) == "string" then
+				local okOwn, ownCnt = SafeFnCall(Pets.Eggs, data, "psk_" .. sk)
+				if okOwn and (tonumber(ownCnt) or 0) >= 1 then
+					local bVal, rVal = getCharmScore(sk)
+					if rVal > bestOwnedCharmRarity then
+						bestOwnedCharmRarity = rVal
+					end
+					if sk ~= activeCharmKey and ((bVal > bestBoost) or (bVal == bestBoost and rVal > bestRar)) then
+						bestKey, bestBoost, bestRar = sk, bVal, rVal
+					end
+				end
+			end
+		end
+		if bestKey and #snap.EquippedPetUid > 0 then
+			snap.BestPetCharmUpgrade = {
+				SkinKey = bestKey,
+				PetId = snap.EquippedPetUid,
+				BoostPct = math.floor(bestBoost * 100 + 0.5),
+			}
+		end
+	end
 
-	-- [THÊM MỚI] Tạo chữ ký đội hình hiện tại (4 tướng + trạng thái Awaken + Pet + Charm) phục vụ mở Cổng Power tức thì khi nâng cấp đội
-	do -- [THÊM MỚI]
-		local sigParts = {} -- [THÊM MỚI]
-		for _, tk in ipairs(snap.CurrentTeam4) do -- [THÊM MỚI]
-			local hObj = heroByKey[tk] -- [THÊM MỚI]
-			table.insert(sigParts, tostring(tk) .. ":" .. ((hObj and hObj.Awakened) and "1" or "0")) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		table.insert(sigParts, "P=" .. tostring(snap.EquippedPetUid or "")) -- [THÊM MỚI]
-		table.insert(sigParts, "C=" .. tostring(activeCharmKey)) -- [THÊM MỚI]
-		snap.TeamSig = table.concat(sigParts, "|") -- [THÊM MỚI]
-		ScriptStorage.Stats.CurrentTeamSig = snap.TeamSig -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	end) -- [THÊM MỚI]
+	do
+		local sigParts = {}
+		for _, tk in ipairs(snap.CurrentTeam4) do
+			local hObj = heroByKey[tk]
+			table.insert(sigParts, tostring(tk) .. ":" .. ((hObj and hObj.Awakened) and "1" or "0"))
+		end
+		table.insert(sigParts, "P=" .. tostring(snap.EquippedPetUid or ""))
+		table.insert(sigParts, "C=" .. tostring(activeCharmKey))
+		snap.TeamSig = table.concat(sigParts, "|")
+		ScriptStorage.Stats.CurrentTeamSig = snap.TeamSig
+	end
+	end)
 
-	RunBridgeSection("Crests", function() -- [THÊM MỚI]
-	-- Quét Crests & crestPending (gộp KeepList.Crests + SummonAndRoll.KeepCrests)
+	RunBridgeSection("Crests", function()
 	local mergedKeepCrests = {}
 	if type(Config.KeepList) == "table" and type(Config.KeepList.Crests) == "table" then
 		for _, cn in ipairs(Config.KeepList.Crests) do
@@ -3009,10 +3110,9 @@ local function RunDataBridgeSnapshot()
 			table.insert(mergedKeepCrests, cn)
 		end
 	end
-	local keepCrestMap = BuildPriorityLookup(mergedKeepCrests) -- [SỬA]
+	local keepCrestMap = BuildPriorityLookup(mergedKeepCrests)
 	local crestDefs = (Crests and type(Crests.Defs) == "table") and Crests.Defs or {}
 
-	-- [SỬA] Đọc chuẩn ID Crest (hỗ trợ cả Crests.Of(data, heroKey), chuỗi ID lẫn bảng {id/t/c}) & chấm điểm Bậc hiếm + Chỉ số thật theo vai trò tướng!
 	local function resolveCurrentCrestRaw(heroKey)
 		if Crests and type(Crests.Of) == "function" then
 			local okOf, resOf = SafeFnCall(Crests.Of, data, heroKey)
@@ -3023,45 +3123,87 @@ local function RunDataBridgeSnapshot()
 		return (type(data.crests) == "table") and data.crests[heroKey] or nil
 	end
 
-	local function isRoleMatchedMythicCrest(cid, cName, heroClass) -- [THÊM MỚI] kiểm tra tướng đã đeo đúng viên Mythic chuẩn vai trò chưa (xác thực từ 14 Crests.Defs)
-		local idLow = string.lower(tostring(cid or "")) -- [THÊM MỚI]
-		local nmLow = string.lower(tostring(cName or "")) -- [THÊM MỚI]
-		local isDrums = (idLow == "crest_drums" or nmLow == "drums of liberation") -- [THÊM MỚI] +30% ATK, +25% SPD, +10% DODGE
-		local isTwin = (idLow == "crest_twin" or nmLow == "twin dragon sovereign") -- [THÊM MỚI] +40% SP, +30% EN, +12% CRIT
-		local isMoon = (idLow == "crest_moon" or nmLow == "moonlight miracle") -- [THÊM MỚI] +45% HP, +15% DEF, +5% LIFESTEAL
-		if heroClass == "tank" then -- [THÊM MỚI]
-			return isMoon -- [THÊM MỚI]
-		elseif heroClass == "support" then -- [THÊM MỚI]
-			return isTwin -- [THÊM MỚI]
-		elseif heroClass == "healer" then -- [THÊM MỚI]
-			return isTwin or isMoon -- [THÊM MỚI]
-		else -- [THÊM MỚI] fighter / ranged (Carry DPS)
-			return isDrums or isTwin -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	local function isRoleMatchedMythicCrest(cid, cName, heroClass)
+		local idLow = string.lower(tostring(cid or ""))
+		local nmLow = string.lower(tostring(cName or ""))
+		local isDrums = (idLow == "crest_drums" or nmLow == "drums of liberation")
+		local isTwin = (idLow == "crest_twin" or nmLow == "twin dragon sovereign")
+		local isMoon = (idLow == "crest_moon" or nmLow == "moonlight miracle")
+		if heroClass == "tank" then
+			return isMoon
+		elseif heroClass == "support" then
+			return isTwin
+		elseif heroClass == "healer" then
+			return isTwin or isMoon
+		else
+			return isDrums or isTwin
+		end
+	end
+
+	local function isGoodCrestForRole(r, cid, cName, heroClass)
+		if r >= 5 then return true end
+		if r == 4 then return isRoleMatchedMythicCrest(cid, cName, heroClass) end
+		local idLow = string.lower(tostring(cid or ""))
+		local nmLow = string.lower(tostring(cName or ""))
+		if r == 3 then
+			local isDragon = (idLow == "crest_dragon" or nmLow == "eternal dragon")
+			local isSusanoo = (idLow == "crest_susanoo" or nmLow == "perfect susanoo")
+			local isPhoenix = (idLow == "crest_phoenix" or nmLow == "phoenix of rebirth")
+			if heroClass == "tank" or heroClass == "healer" then
+				return isDragon or isSusanoo
+			elseif heroClass == "support" then
+				return isDragon or isSusanoo or isPhoenix
+			else
+				return isSusanoo or isPhoenix
+			end
+		elseif r == 2 then
+			local isWater = (idLow == "crest_water" or nmLow == "water breathing")
+			local isFrozen = (idLow == "crest_frozen" or nmLow == "frozen soul")
+			local isCrimson = (idLow == "crest_sharingan" or nmLow == "crimson insight")
+			if heroClass == "tank" then
+				return isCrimson or isWater
+			elseif heroClass == "support" or heroClass == "healer" then
+				return isFrozen
+			else
+				return isWater or isFrozen
+			end
+		elseif r == 1 then
+			local isFire = (idLow == "crest_fire" or nmLow == "will of fire")
+			local isThunder = (idLow == "crest_thunder" or nmLow == "thunder breathing")
+			local isWings = (idLow == "crest_wings" or nmLow == "wings of freedom")
+			if heroClass == "tank" or heroClass == "healer" then
+				return isFire
+			elseif heroClass == "support" then
+				return isWings or isFire
+			else
+				return isThunder or isWings
+			end
+		end
+		return false
+	end
 
 	local function getCrestInfo(rawCrest, heroClass)
 		if rawCrest == nil or rawCrest == "" then
-			return 0, "", 0, "" -- [SỬA] trả thêm cid để kiểm tra khớp vai trò chuẩn xác
+			return 0, "", 0, ""
 		end
-		local cid = "" -- [SỬA] ưu tiên trường khóa chữ khớp Crests.Defs (c / t / key / crest) trước trường số id để không chấm nhầm bậc 1!
-		if type(rawCrest) == "table" then -- [THÊM MỚI]
-			for _, candKey in ipairs({ rawCrest.c, rawCrest.t, rawCrest.key, rawCrest.crest, rawCrest.id }) do -- [THÊM MỚI]
-				if candKey ~= nil and tostring(candKey) ~= "" then -- [THÊM MỚI]
-					local sKey = tostring(candKey) -- [THÊM MỚI]
-					if crestDefs[sKey] ~= nil then -- [THÊM MỚI]
-						cid = sKey -- [THÊM MỚI]
-						break -- [THÊM MỚI]
-					elseif cid == "" then -- [THÊM MỚI]
-						cid = sKey -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		else -- [THÊM MỚI]
-			cid = tostring(rawCrest) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		local cid = ""
+		if type(rawCrest) == "table" then
+			for _, candKey in ipairs({ rawCrest.c, rawCrest.t, rawCrest.key, rawCrest.crest, rawCrest.id }) do
+				if candKey ~= nil and tostring(candKey) ~= "" then
+					local sKey = tostring(candKey)
+					if crestDefs[sKey] ~= nil then
+						cid = sKey
+						break
+					elseif cid == "" then
+						cid = sKey
+					end
+				end
+			end
+		else
+			cid = tostring(rawCrest)
+		end
 		if cid == "" then
-			return 0, "", 0, "" -- [SỬA]
+			return 0, "", 0, ""
 		end
 		local d = crestDefs[cid]
 		local r = (type(d) == "table" and (tonumber(d.r) or tonumber(d.rarity)))
@@ -3070,16 +3212,15 @@ local function RunDataBridgeSnapshot()
 		local cName = (type(d) == "table" and tostring(d.name or cid)) or cid
 		local isFrontTankOrHealer = (heroClass == "tank" or heroClass == "healer")
 
-		-- Tính điểm chỉ số chi tiết + độ hợp vai trò để khi 2 Crest CÙNG BẬC HIẾM luôn tự đổi sang viên hợp tướng hơn!
 		local statScore = 0
-		if r == 4 and isRoleMatchedMythicCrest(cid, cName, heroClass) then -- [SỬA] cộng điểm khớp vai trò để Mythic đúng hệ luôn đè Mythic lệch hệ
-			statScore = statScore + 260000 -- [THÊM MỚI]
-		elseif r >= 5 then -- [THÊM MỚI] phân ưu tiên nhẹ giữa 2 viên Secret theo công/thủ
-			local isVoid = (cid == "crest_void" or string.lower(cName) == "void monarch") -- [THÊM MỚI]
-			if (isFrontTankOrHealer and not isVoid) or ((not isFrontTankOrHealer) and isVoid) then -- [THÊM MỚI]
-				statScore = statScore + 120000 -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		if r == 4 and isRoleMatchedMythicCrest(cid, cName, heroClass) then
+			statScore = statScore + 260000
+		elseif r >= 5 then
+			local isVoid = (cid == "crest_void" or string.lower(cName) == "void monarch")
+			if (isFrontTankOrHealer and not isVoid) or ((not isFrontTankOrHealer) and isVoid) then
+				statScore = statScore + 120000
+			end
+		end
 
 		local function addStatTable(tbl)
 			if type(tbl) ~= "table" then
@@ -3098,7 +3239,6 @@ local function RunDataBridgeSnapshot()
 					elseif kLow:find("gem") or kLow:find("luck") or kLow:find("drop") or kLow:find("xp") then
 						mult = 750
 					end
-					-- Chuẩn hóa cả dạng hệ số thập phân (0.15 = 15%) lẫn phần trăm nguyên (15)
 					local pct = (math.abs(sv) <= 3) and (sv * 100) or sv
 					statScore = statScore + math.floor(pct * mult)
 				end
@@ -3132,16 +3272,14 @@ local function RunDataBridgeSnapshot()
 		local prioIdx = keepCrestMap[string.lower(cName)] or keepCrestMap[string.lower(cid)]
 		local keepBonus = prioIdx and (50000000 - (prioIdx * 100000)) or 0
 		local totalScore = keepBonus + (r * 1000000) + math.clamp(statScore, 0, 900000)
-		return r, cName, totalScore, cid -- [SỬA]
+		return r, cName, totalScore, cid
 	end
 
-	-- Lưu ý cơ chế game: Khi tướng CHƯA có Crest, gọi RollCrest("roll", heroKey) game tự đeo luôn không tạo crestPending.
-	-- Bảng crestPending ("KEEP OLD" vs "EQUIP NEW") CHỈ xuất hiện khi tướng ĐÃ đeo Crest cũ -> so tổng điểm (KeepList > Bậc hiếm > Chỉ số) để tự đổi sang cái xịn hơn!
 	if data.crestPending ~= nil then
 		local pHero, pCid = nil, nil
 		if type(data.crestPending) == "table" then
-			pHero = data.crestPending.k or data.crestPending.key or data.crestPending.hero -- [SỬA]
-			pCid = data.crestPending.c or data.crestPending.t or data.crestPending.crest or data.crestPending.id or data.crestPending -- [SỬA] ưu tiên khóa chuỗi c/t khớp Crests.Defs
+			pHero = data.crestPending.k or data.crestPending.key or data.crestPending.hero
+			pCid = data.crestPending.c or data.crestPending.t or data.crestPending.crest or data.crestPending.id or data.crestPending
 		elseif type(data.crestPending) == "string" then
 			pHero, pCid = data.crestPending:match("^([^|]+)|(.+)$")
 		end
@@ -3150,7 +3288,7 @@ local function RunDataBridgeSnapshot()
 			local curRaw = resolveCurrentCrestRaw(pHero)
 			local _, newName, newScore = getCrestInfo(pCid, hClass)
 			local _, oldName, oldScore = getCrestInfo(curRaw, hClass)
-			local shouldReplace = (newScore > oldScore) -- [SỬA] Crest mới bậc cao hơn HOẶC cùng bậc nhưng chỉ số ngon hơn (hoặc ưu tiên cao hơn trong KeepList) -> tự bấm replace!
+			local shouldReplace = (newScore > oldScore)
 			snap.CrestPending = {
 				Action = shouldReplace and "replace" or "keep",
 				HeroKey = pHero,
@@ -3158,110 +3296,166 @@ local function RunDataBridgeSnapshot()
 				OldName = oldName,
 			}
 		end
-	elseif #snap.CurrentTeam4 > 0 then -- [SỬA] bộ điều phối Crest 3 giai đoạn: (0) Lấp trống -> (1) Xoay vòng 1->2->3->4 lên Mythic đúng vai trò -> (2) Gom 1,000 Token xả săn Secret
-		local crestPityNow = (Crests and type(Crests.PityOf) == "function" and tonumber(SafeFnResult(Crests.PityOf, data))) or tonumber(data.crestPity) or 0 -- [SỬA]
-		local crestPityMax = (Crests and tonumber(Crests.Pity)) or 10000 -- [THÊM MỚI]
-		local nearSecretPity = (crestPityNow >= (crestPityMax - 12)) -- [THÊM MỚI] sát mốc nổ Secret Crest 10,000 -> ưu tiên dồn thẳng cho tướng DPS chủ lực!
-		local teamN = #snap.CurrentTeam4 -- [THÊM MỚI]
-		local slotStates = {} -- [THÊM MỚI]
-		local emptySlot = nil -- [THÊM MỚI]
-		local allRoleMythicOrBetter = true -- [THÊM MỚI]
-		local allSecret = true -- [THÊM MỚI]
-		local minUnfinishedRarity = 4 -- [THÊM MỚI]
-		for idx, tk in ipairs(snap.CurrentTeam4) do -- [THÊM MỚI]
-			local hObj = heroByKey[tk] -- [THÊM MỚI]
-			local hClass = (hObj and hObj.Class) or "fighter" -- [THÊM MỚI]
-			local curR, curName, _, curCid = getCrestInfo(resolveCurrentCrestRaw(tk), hClass) -- [THÊM MỚI]
-			-- [SỬA] Bỏ thông báo Webhook nổ Crest hiếm theo yêu cầu (giữ nguyên số Crest Tokens)
-			-- if curR >= 5 and curName ~= "" then
-			-- 	RegisterRareFingerprint("crest:" .. tostring(tk) .. ":" .. tostring(curName), "Crest", curName, curR >= 6 and "Divine" or "Secret")
-			-- end
-			local hasRoleMythic = (curR >= 5) or (curR == 4 and isRoleMatchedMythicCrest(curCid, curName, hClass)) or (keepCrestMap[string.lower(curName)] ~= nil) -- [THÊM MỚI]
-			if curR <= 0 and not emptySlot then -- [THÊM MỚI]
-				emptySlot = { SlotIdx = idx, HeroKey = tk, Name = (hObj and hObj.Name) or tk, CurR = 0 } -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			if not hasRoleMythic then -- [THÊM MỚI]
-				allRoleMythicOrBetter = false -- [THÊM MỚI]
-				if curR < minUnfinishedRarity then -- [THÊM MỚI]
-					minUnfinishedRarity = curR -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			if curR < 5 then -- [THÊM MỚI]
-				allSecret = false -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			slotStates[idx] = { -- [THÊM MỚI]
-				SlotIdx = idx, -- [THÊM MỚI]
-				HeroKey = tk, -- [THÊM MỚI]
-				Name = (hObj and hObj.Name) or tk, -- [THÊM MỚI]
-				Class = hClass, -- [THÊM MỚI]
-				Score = (hObj and hObj.Score) or 0, -- [THÊM MỚI]
-				CurR = curR, -- [THÊM MỚI]
-				HasRoleMythic = hasRoleMythic, -- [THÊM MỚI]
-			} -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+	elseif #snap.CurrentTeam4 > 0 and ScriptStorage.Stats.FoundationStage ~= nil then
+		local fStage = ScriptStorage.Stats.FoundationStage or 1
+		local crestPityNow = (Crests and type(Crests.PityOf) == "function" and tonumber(SafeFnResult(Crests.PityOf, data))) or tonumber(data.crestPity) or 0
+		local crestPityMax = (Crests and tonumber(Crests.Pity)) or 10000
+		local nearSecretPity = (crestPityNow >= (crestPityMax - 12))
+		local allSlots = {}
+		local eligibleSlots = {}
+		for idx, tk in ipairs(snap.CurrentTeam4) do
+			local hObj = heroByKey[tk]
+			local hClass = (hObj and hObj.Class) or "fighter"
+			local hRar = (hObj and tonumber(hObj.RarityRank)) or 1
+			local curR, curName, _, curCid = getCrestInfo(resolveCurrentCrestRaw(tk), hClass)
+			local isGoodCur = isGoodCrestForRole(curR, curCid, curName, hClass)
+			local hasRoleMythic = (curR >= 5) or (curR == 4 and isRoleMatchedMythicCrest(curCid, curName, hClass)) or (keepCrestMap[string.lower(curName)] ~= nil)
+			local isStageDone = (fStage == 1) and (curR >= 3) or hasRoleMythic
+			local rec = {
+				SlotIdx = idx,
+				HeroKey = tk,
+				Name = (hObj and hObj.Name) or tk,
+				Class = hClass,
+				HeroRarity = hRar,
+				Score = (hObj and hObj.Score) or 0,
+				CurR = curR,
+				IsGoodAtCurR = isGoodCur,
+				HasRoleMythic = hasRoleMythic,
+				StageDone = isStageDone,
+			}
+			table.insert(allSlots, rec)
+			if (fStage ~= 2) or (hRar >= 4) then
+				table.insert(eligibleSlots, rec)
+			end
+		end
 
-		-- Đồng bộ crestSkip động: ở giai đoạn leo nấc chỉ skip bậc thấp hơn hẳn tướng yếu nhất; sang giai đoạn săn Secret mới skip toàn bộ 1..3
-		snap.DesiredCrestSkipMax = allRoleMythicOrBetter and 3 or math.clamp(minUnfinishedRarity - 1, 0, 3) -- [THÊM MỚI]
+		local desiredSkip = { [1] = false, [2] = false, [3] = false }
+		if #eligibleSlots > 0 then
+			for rCheck = 1, 3 do
+				local allGoodAtOrAbove = true
+				for _, st in ipairs(eligibleSlots) do
+					if not (st.CurR > rCheck or (st.CurR == rCheck and st.IsGoodAtCurR)) then
+						allGoodAtOrAbove = false
+						break
+					end
+				end
+				desiredSkip[rCheck] = allGoodAtOrAbove
+			end
+		end
+		snap.DesiredCrestSkip = desiredSkip
 
-		if allSecret or snap.CrestTokens <= 0 then -- [THÊM MỚI]
-			ScriptStorage.Stats.CrestBatchActive = false -- [THÊM MỚI]
-		elseif nearSecretPity then -- [THÊM MỚI] sát mốc bảo hiểm 10,000 -> dồn thẳng cho Carry DPS mạnh nhất chưa có Secret
-			local bestDps = nil -- [THÊM MỚI]
-			for _, st in ipairs(slotStates) do -- [THÊM MỚI]
-				if st.CurR < 5 then -- [THÊM MỚI]
-					local isDps = (st.Class == "ranged" or st.Class == "fighter") and 1 or 0 -- [THÊM MỚI]
-					local bDps = (bestDps and (bestDps.Class == "ranged" or bestDps.Class == "fighter")) and 1 or 0 -- [THÊM MỚI]
-					if (not bestDps) or (isDps > bDps) or (isDps == bDps and st.Score > bestDps.Score) then -- [THÊM MỚI]
-						bestDps = st -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			if bestDps then -- [THÊM MỚI]
-				snap.CrestRollTarget = { HeroKey = bestDps.HeroKey, Name = bestDps.Name, Phase = "PityCarry", CurR = bestDps.CurR, SlotIdx = bestDps.SlotIdx, TeamCount = teamN, RollsToPity = math.max(1, crestPityMax - crestPityNow) } -- [SỬA] lưu đúng số lượt còn thiếu tới mốc 10,000 để không đốt dư Token
-			end -- [THÊM MỚI]
-		elseif emptySlot then -- [THÊM MỚI] Giai đoạn 0: có tướng chính chưa đeo Crest -> quay 1 phát gắn ngay lần lượt 1 -> 2 -> 3 -> 4
-			ScriptStorage.Stats.CrestBatchActive = false -- [THÊM MỚI]
-			snap.CrestRollTarget = { HeroKey = emptySlot.HeroKey, Name = emptySlot.Name, Phase = "FillEmpty", CurR = 0, SlotIdx = emptySlot.SlotIdx, TeamCount = teamN } -- [THÊM MỚI]
-		elseif not allRoleMythicOrBetter then -- [THÊM MỚI] Giai đoạn 1: xoay vòng 1 -> 2 -> 3 -> 4 nâng từng nấc, TỰ SKIP con đã có Mythic đúng vai trò!
-			ScriptStorage.Stats.CrestBatchActive = false -- [THÊM MỚI]
-			local startIdx = math.clamp(tonumber(ScriptStorage.Stats.CrestRoundRobinIdx) or 1, 1, teamN) -- [THÊM MỚI]
-			for offset = 0, teamN - 1 do -- [THÊM MỚI]
-				local sIdx = ((startIdx - 1 + offset) % teamN) + 1 -- [THÊM MỚI]
-				local st = slotStates[sIdx] -- [THÊM MỚI]
-				if st and not st.HasRoleMythic then -- [THÊM MỚI] con nào đã có Mythic đúng vai trò -> bỏ qua ngay sang con kế tiếp!
-					snap.CrestRollTarget = { HeroKey = st.HeroKey, Name = st.Name, Phase = "StepUp", CurR = st.CurR, SlotIdx = sIdx, TeamCount = teamN } -- [THÊM MỚI]
-					break -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		else -- [THÊM MỚI] Giai đoạn 2: cả 4 tướng đã có Mythic đúng vai trò -> tích đủ >= 1,000 Token mới mở chế độ xả săn Secret Crest!
-			local batchNeed = math.max(100, tonumber(Config.SummonAndRoll.CrestSecretBatchThreshold) or 1000) -- [THÊM MỚI]
-			if snap.CrestTokens >= batchNeed then -- [THÊM MỚI]
-				ScriptStorage.Stats.CrestBatchActive = true -- [THÊM MỚI]
-			elseif snap.CrestTokens <= 20 then -- [THÊM MỚI] xả cạn về ngưỡng đệm 20 Token thì đóng phiên, gom lại mẻ 1,000 mới
-				ScriptStorage.Stats.CrestBatchActive = false -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			if ScriptStorage.Stats.CrestBatchActive and snap.CrestTokens > 20 then -- [THÊM MỚI] ưu tiên săn Secret cho Carry DPS mạnh nhất -> Support -> Healer -> Tank
-				local secretOrder = {} -- [THÊM MỚI]
-				for _, st in ipairs(slotStates) do -- [THÊM MỚI]
-					if st.CurR < 5 then table.insert(secretOrder, st) end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				local ROLE_SECRET_PRIO = { ranged = 4, fighter = 4, support = 3, healer = 2, tank = 1 } -- [THÊM MỚI]
-				table.sort(secretOrder, function(a, b) -- [THÊM MỚI]
-					local pa, pb = ROLE_SECRET_PRIO[a.Class] or 3, ROLE_SECRET_PRIO[b.Class] or 3 -- [THÊM MỚI]
-					if pa ~= pb then return pa > pb end -- [THÊM MỚI]
-					return a.Score > b.Score -- [THÊM MỚI]
-				end) -- [THÊM MỚI]
-				local topTarget = secretOrder[1] -- [THÊM MỚI]
-				if topTarget then -- [THÊM MỚI]
-					snap.CrestRollTarget = { HeroKey = topTarget.HeroKey, Name = topTarget.Name, Phase = "SecretBatch", CurR = topTarget.CurR, SlotIdx = topTarget.SlotIdx, TeamCount = teamN } -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		local emptySlot, commonSlot = nil, nil
+		local allEligibleDone = (#eligibleSlots > 0)
+		local allEligibleSecret = (#eligibleSlots > 0)
+		for _, st in ipairs(eligibleSlots) do
+			if st.CurR <= 0 and not emptySlot then emptySlot = st end
+			if st.CurR == 1 and not commonSlot then commonSlot = st end
+			if not st.StageDone then allEligibleDone = false end
+			if st.CurR < 5 then allEligibleSecret = false end
+		end
+
+		local eligN = math.max(1, #eligibleSlots)
+		if #eligibleSlots == 0 or allEligibleSecret or snap.CrestTokens <= 0 then
+			ScriptStorage.Stats.CrestBatchActive = false
+			ScriptStorage.Stats.CrestBurstHero = nil
+			ScriptStorage.Stats.CrestBurstSteps = 0
+		elseif nearSecretPity then
+			local bestDps = nil
+			for _, st in ipairs(allSlots) do
+				if st.CurR < 5 then
+					local isMyth = (st.HeroRarity >= 4) and 1 or 0
+					local isDps = (st.Class == "ranged" or st.Class == "fighter") and 1 or 0
+					local bMyth = (bestDps and bestDps.HeroRarity >= 4) and 1 or 0
+					local bDps = (bestDps and (bestDps.Class == "ranged" or bestDps.Class == "fighter")) and 1 or 0
+					if (not bestDps) or (isMyth > bMyth) or (isMyth == bMyth and (isDps > bDps or (isDps == bDps and st.Score > bestDps.Score))) then
+						bestDps = st
+					end
+				end
+			end
+			if bestDps then
+				snap.CrestRollTarget = { HeroKey = bestDps.HeroKey, Name = bestDps.Name, Phase = "PityCarry", CurR = bestDps.CurR, SlotIdx = bestDps.SlotIdx, TeamCount = eligN, RollsToPity = math.max(1, crestPityMax - crestPityNow) }
+			end
+		elseif emptySlot then
+			ScriptStorage.Stats.CrestBatchActive = false
+			snap.CrestRollTarget = { HeroKey = emptySlot.HeroKey, Name = emptySlot.Name, Phase = "FillEmpty", CurR = 0, SlotIdx = emptySlot.SlotIdx, TeamCount = eligN }
+		elseif commonSlot then
+			ScriptStorage.Stats.CrestBatchActive = false
+			snap.CrestRollTarget = { HeroKey = commonSlot.HeroKey, Name = commonSlot.Name, Phase = "CommonStep", CurR = 1, SlotIdx = commonSlot.SlotIdx, TeamCount = eligN }
+		elseif not allEligibleDone then
+			ScriptStorage.Stats.CrestBatchActive = false
+			local activeBurstSt = nil
+			if ScriptStorage.Stats.CrestBurstHero then
+				for _, st in ipairs(eligibleSlots) do
+					if st.HeroKey == ScriptStorage.Stats.CrestBurstHero then
+						activeBurstSt = st
+						break
+					end
+				end
+				local tokenSpent = math.max(0, (tonumber(ScriptStorage.Stats.CrestBurstStartTokens) or snap.CrestTokens) - snap.CrestTokens)
+				local stepsSpent = tonumber(ScriptStorage.Stats.CrestBurstSteps) or 0
+				if (not activeBurstSt) or activeBurstSt.StageDone or tokenSpent >= 100 or stepsSpent >= 100 then
+					ScriptStorage.Stats.CrestBurstHero = nil
+					ScriptStorage.Stats.CrestBurstSteps = 0
+					ScriptStorage.Stats.CrestRoundRobinIdx = ((tonumber(ScriptStorage.Stats.CrestRoundRobinIdx) or 1) % eligN) + 1
+					activeBurstSt = nil
+				end
+			end
+			if (not activeBurstSt) and snap.CrestTokens >= 100 then
+				local startIdx = math.clamp(tonumber(ScriptStorage.Stats.CrestRoundRobinIdx) or 1, 1, eligN)
+				for offset = 0, eligN - 1 do
+					local sIdx = ((startIdx - 1 + offset) % eligN) + 1
+					local st = eligibleSlots[sIdx]
+					if st and not st.StageDone then
+						ScriptStorage.Stats.CrestBurstHero = st.HeroKey
+						ScriptStorage.Stats.CrestBurstStartTokens = snap.CrestTokens
+						ScriptStorage.Stats.CrestBurstSteps = 0
+						ScriptStorage.Stats.CrestRoundRobinIdx = sIdx
+						activeBurstSt = st
+						break
+					end
+				end
+			end
+			if activeBurstSt then
+				snap.CrestRollTarget = {
+					HeroKey = activeBurstSt.HeroKey,
+					Name = activeBurstSt.Name,
+					Phase = "StepUp",
+					CurR = activeBurstSt.CurR,
+					SlotIdx = activeBurstSt.SlotIdx,
+					TeamCount = eligN,
+					TargetR = (fStage == 1) and 3 or 4,
+					SkipEpic = (desiredSkip[2] == true),
+					SkipLeg = (desiredSkip[3] == true),
+				}
+			end
+		elseif fStage >= 2 then
+			local batchNeed = math.max(100, tonumber(Config.SummonAndRoll.CrestSecretBatchThreshold) or 1000)
+			if snap.CrestTokens >= batchNeed then
+				ScriptStorage.Stats.CrestBatchActive = true
+			elseif snap.CrestTokens <= 20 then
+				ScriptStorage.Stats.CrestBatchActive = false
+			end
+			if ScriptStorage.Stats.CrestBatchActive and snap.CrestTokens > 20 then
+				local secretOrder = {}
+				for _, st in ipairs(eligibleSlots) do
+					if st.CurR < 5 then table.insert(secretOrder, st) end
+				end
+				local ROLE_SECRET_PRIO = { ranged = 4, fighter = 4, support = 3, healer = 2, tank = 1 }
+				table.sort(secretOrder, function(a, b)
+					local pa, pb = ROLE_SECRET_PRIO[a.Class] or 3, ROLE_SECRET_PRIO[b.Class] or 3
+					if pa ~= pb then return pa > pb end
+					return a.Score > b.Score
+				end)
+				local topTarget = secretOrder[1]
+				if topTarget then
+					snap.CrestRollTarget = { HeroKey = topTarget.HeroKey, Name = topTarget.Name, Phase = "SecretBatch", CurR = topTarget.CurR, SlotIdx = topTarget.SlotIdx, TeamCount = eligN }
+				end
+			end
+		end
 	end
-	end) -- [THÊM MỚI]
+	end)
 
-	RunBridgeSection("Kitchen", function() -- [THÊM MỚI]
-	-- Quét Kitchen / Ramen (món đang ăn, món trong túi & món đủ nguyên liệu nấu)
+	RunBridgeSection("Kitchen", function()
 	if Ramen then
 		if type(Ramen.Meal) == "function" then
 			local okM, curMeal = SafeFnCall(Ramen.Meal, data, now)
@@ -3293,11 +3487,16 @@ local function RunDataBridgeSnapshot()
 			end
 		end
 	end
-	end) -- [THÊM MỚI]
+	end)
 
-	local ownedGearList = {} -- [SỬA] đưa ra ngoài phạm vi chung để Raid kiểm tra Secret Gear đã sở hữu
-	RunBridgeSection("GearAndBlacksmith", function() -- [THÊM MỚI]
-	-- Quét Gear, trang bị đang đeo trên đội hình chính, đồ cần khóa/nâng/Limit Break/Reforge
+	local ownedGearList = {}
+	local mainTeamFilledSlots = 0
+	local mainTeamMinGearRarity = 0
+	local mainTeamMinGearScore = 0
+	local mainTeamMythicCount = 0
+	local usableMythicGearCount = 0
+	local mainTeamMythicUpgradeGemsNeeded = 0
+	RunBridgeSection("GearAndBlacksmith", function()
 	local wearerByGear = {}
 	local heroSlots = {}
 	if type(data.equip) == "table" then
@@ -3316,7 +3515,7 @@ local function RunDataBridgeSnapshot()
 		end
 	end
 
-	local keepGearMap = BuildPriorityLookup(type(Config.KeepList) == "table" and Config.KeepList.Gear or nil) -- [THÊM MỚI]
+	local keepGearMap = BuildPriorityLookup(type(Config.KeepList) == "table" and Config.KeepList.Gear or nil)
 	local gearById = {}
 	local gearByType = {}
 	if type(data.gear) == "table" then
@@ -3324,15 +3523,15 @@ local function RunDataBridgeSnapshot()
 			if type(g) == "table" and g.t then
 				local gIdStr = tostring(gearId)
 				local gType = tostring(g.t)
-				local gDef = (Equip and type(Equip.Def) == "function") and SafeFnResult(Equip.Def, gType) or nil -- [SỬA]
+				local gDef = (Equip and type(Equip.Def) == "function") and SafeFnResult(Equip.Def, gType) or nil
 				local gName = (type(gDef) == "table" and gDef.name) or gType
 				local rIdx = tonumber(g.r) or 1
 				local gearRarities = (Meta and type(Meta.GearRarities) == "table" and Meta.GearRarities)
 					or (Equip and type(Equip.GearRarities) == "table" and Equip.GearRarities)
-					or nil -- [SỬA] đọc đúng bảng 8 bậc từ Shared.Meta.GearRarities
-				local rInfo = gearRarities and gearRarities[rIdx] or nil -- [SỬA]
+					or nil
+				local rInfo = gearRarities and gearRarities[rIdx] or nil
 				local rName = (type(rInfo) == "table" and tostring(rInfo.name))
-					or (rIdx >= 8 and "Divine" or rIdx == 7 and "Secret" or rIdx == 6 and "Limited" or rIdx == 5 and "Mythic" or rIdx == 4 and "Legendary" or rIdx == 3 and "Epic" or rIdx == 2 and "Rare" or "Common") -- [SỬA] chuẩn 8 bậc Gear (5=Mythic, 6=Limited, 7=Secret, 8=Divine)
+					or (rIdx >= 8 and "Divine" or rIdx == 7 and "Secret" or rIdx == 6 and "Limited" or rIdx == 5 and "Mythic" or rIdx == 4 and "Legendary" or rIdx == 3 and "Epic" or rIdx == 2 and "Rare" or "Common")
 				local upLv = math.floor(tonumber(g.l) or 0)
 				local locked = (g.lk == true)
 				local gradeId = ""
@@ -3344,7 +3543,41 @@ local function RunDataBridgeSnapshot()
 				end
 				local keepGearByUser = (keepGearMap[string.lower(gName)] ~= nil) or (keepGearMap[string.lower(gType)] ~= nil)
 				local metaG = META_DB.Gear[gName]
-				local score = (rIdx * 1000000) -- [SỬA] bỏ cộng +150,000 của KeepList.Gear để KeepList chỉ khóa đồ trong kho, không ép đeo đồ yếu
+				local statCount = 0
+				local hasHpSt, hasDefSt = false, false
+				if type(gDef) == "table" and type(gDef.stats) == "table" then
+					for _, stName in pairs(gDef.stats) do
+						statCount = statCount + 1
+						local sn = string.lower(tostring(stName))
+						if sn == "hp" then hasHpSt = true end
+						if sn == "dr" or sn == "heal" or sn == "dodge" then hasDefSt = true end
+					end
+				end
+				local EXPLICIT_DEF_GEAR = {
+					eq_tw_mantle = true, eq_ef_helm = true, eq_ds_mantle = true, eq_v2_mask = true, eq_n2_book = true, eq_nr_mantle = true, eq_rd_heart = true, eq_tw_pendant = true,
+					eq_sb_mantle = true, eq_sb_throne = true, eq_wb_carapace = true, eq_sk_bulwark = true, eq_vd_cape = true, eq_sk_cloak = true, eq_sk_rose = true, eq_sk_crown = true,
+					eq_sb_robe = true, eq_el_plate = true, eq_s2_hat = true, eq_gb_cloak = true, eq_en_gauntlet = true, eq_ed_crown = true, eq_sl_crown = true, eq_ew_mane = true,
+				}
+				local gearRole = (EXPLICIT_DEF_GEAR[gType] or (hasHpSt and hasDefSt)) and "def" or "atk"
+				local GEAR_FOUNDATION_TIER = {
+					eq_tw_bow = 10, eq_tw_mantle = 10,
+					eq_rd_gun = 9, eq_ff_core = 9, eq_n2_aces = 9, eq_ef_helm = 9,
+					eq_db_core = 8, eq_c2_cube = 8, eq_op_ring = 8, eq_cm_mantle = 8, eq_s2_headband = 8, eq_se_wrap = 8,
+					eq_ds_mantle = 8, eq_v2_mask = 8, eq_n2_book = 8, eq_nr_mantle = 8,
+					eq_gb_cube = 7, eq_rd_heart = 7,
+					eq_gl_katana = 5,
+				}
+				local tierRank = GEAR_FOUNDATION_TIER[gType]
+				if not tierRank then
+					if rIdx >= 7 then tierRank = 20
+					elseif rIdx == 6 then tierRank = (statCount >= 4) and 10 or 4
+					elseif rIdx == 5 then tierRank = (statCount >= 4) and 8 or 4
+					else tierRank = rIdx end
+				end
+				local permBonus = (rIdx >= 5 and rIdx <= 6 and tierRank >= 8) and 220000 or 0
+				local score = (rIdx * 1000000)
+					+ permBonus
+					+ ((rIdx >= 5 and rIdx <= 6) and (tierRank * 25000) or 0)
 					+ ((metaG and metaG.Weight or 0) * 100)
 					+ (upLv * 20000)
 					+ (GradeTierScore(gradeId) * 15000)
@@ -3353,22 +3586,33 @@ local function RunDataBridgeSnapshot()
 					type(gDef) == "table" and (gDef.img or gDef.icon or gDef.art) or nil,
 					gType,
 				}
-				local gearSpriteInfo = ResolveSpriteDescriptor(Assets, gearImgCandidates) -- [THÊM MỚI] ảnh thật của trang bị (VD Wisteria Ward)
+				local gearSpriteInfo = ResolveSpriteDescriptor(Assets, gearImgCandidates)
+				local refOreCost = 25
+				if rIdx >= 5 and Meta and type(Meta.ReforgeCostOf) == "function" then
+					local okRc, rcTbl = SafeFnCall(Meta.ReforgeCostOf, g)
+					if okRc and type(rcTbl) == "table" and tonumber(rcTbl.ore) and tonumber(rcTbl.ore) > 0 then
+						refOreCost = math.floor(tonumber(rcTbl.ore))
+					end
+				end
 				local gRec = {
 					Id = gIdStr,
 					TypeKey = gType,
 					Name = gName,
 					Rarity = rName,
 					RarityIdx = rIdx,
+					StatCount = statCount,
+					GearRole = gearRole,
+					TierRank = tierRank,
 					UpgradeLevel = upLv,
 					Grade = gradeId,
+					ReforgeOreCost = refOreCost,
 					Locked = locked,
-					KeepByUser = keepGearByUser, -- [THÊM MỚI]
-					IconKey = gearImgCandidates[1] or gType, -- [THÊM MỚI]
-					SpriteInfo = gearSpriteInfo, -- [THÊM MỚI]
+					KeepByUser = keepGearByUser,
+					IconKey = gearImgCandidates[1] or gType,
+					SpriteInfo = gearSpriteInfo,
 					Wearer = wearer and wearer.HeroKey or nil,
 					WearerSlot = wearer and wearer.Slot or nil,
-					InMainTeam = (wearer ~= nil and inTeamSet[wearer.HeroKey] ~= nil), -- [THÊM MỚI] đánh dấu đúng 8 món đang mặc trên 4 tướng đội chính
+					InMainTeam = (wearer ~= nil and inTeamSet[wearer.HeroKey] ~= nil),
 					Score = score,
 				}
 				table.insert(ownedGearList, gRec)
@@ -3376,12 +3620,12 @@ local function RunDataBridgeSnapshot()
 				gearByType[gType] = gearByType[gType] or {}
 				table.insert(gearByType[gType], gRec)
 
-				local isSpecial = keepGearByUser or (rIdx >= 6) or (gradeId == "X") or (type(gDef) == "table" and (gDef.limited or gDef.secret or gDef.divine)) -- [SỬA] chỉ tự khóa từ bậc Limited(6)/Secret(7)/Divine(8), Tier X và KeepList.Gear
+				local isSpecial = keepGearByUser or (rIdx >= 6) or (gradeId == "X") or (type(gDef) == "table" and (gDef.limited or gDef.secret or gDef.divine))
 				if isSpecial and not locked then
 					table.insert(snap.GearToLock, gIdStr)
 				end
-				local rareGearTag = ((type(gDef) == "table" and gDef.limited) and not RARE_RARITIES[rName]) and "Limited" or rName -- [THÊM MỚI]
-				RegisterRareFingerprint("gear:" .. gIdStr, "Gear", gName, rareGearTag) -- [SỬA]
+				local rareGearTag = ((type(gDef) == "table" and gDef.limited) and not RARE_RARITIES[rName]) and "Limited" or rName
+				RegisterRareFingerprint("gear:" .. gIdStr, "Gear", gName, rareGearTag)
 			end
 		end
 	end
@@ -3390,7 +3634,6 @@ local function RunDataBridgeSnapshot()
 	end)
 	ScriptStorage.OwnedGear = ownedGearList
 
-	-- Tính toán tối ưu hóa gắn trang bị (2 ô / tướng trong đội hình chính, không trùng loại trang bị trên 1 tướng)
 	local reservedGear = {}
 	for _, tk in ipairs(snap.CurrentTeam4) do
 		local slots = heroSlots[tk] or {}
@@ -3403,22 +3646,42 @@ local function RunDataBridgeSnapshot()
 	end
 	for _, tk in ipairs(snap.CurrentTeam4) do
 		local slots = heroSlots[tk] or {}
-		local plannedSlots = { [1] = slots[1], [2] = slots[2] } -- [THÊM MỚI] cập nhật tạm ô 1 sau khi chọn để ô 2 không xếp trùng cùng TypeKey
+		local hObj = heroByKey[tk]
+		local isSupportOrTank = hObj and (hObj.Class == "tank" or hObj.Class == "healer" or hObj.Class == "support") or false
+		local plannedSlots = { [1] = slots[1], [2] = slots[2] }
 		local otherType = {}
+		local function evalEquipForRole(piece, wantRole)
+			if not piece then return -1 end
+			local roleBonus = (piece.GearRole == wantRole) and 220000 or 0
+			local fourStatBonus = ((piece.StatCount or 4) >= 4) and 40000 or 0
+			return piece.Score + roleBonus + fourStatBonus
+		end
 		for sIdx = 1, 2 do
-			local curId = plannedSlots[sIdx] -- [SỬA]
+			local curId = plannedSlots[sIdx]
 			local curG = curId and gearById[curId] or nil
-			local otherId = plannedSlots[sIdx == 1 and 2 or 1] -- [SỬA]
+			local otherId = plannedSlots[sIdx == 1 and 2 or 1]
 			local otherG = otherId and gearById[otherId] or nil
 			otherType[sIdx] = otherG and otherG.TypeKey or nil
+			local wantRole = "atk"
+			if isSupportOrTank then
+				if otherG and otherG.GearRole == "def" then
+					wantRole = "atk"
+				elseif otherG and otherG.GearRole == "atk" then
+					wantRole = "def"
+				else
+					wantRole = (sIdx == 1) and "def" or "atk"
+				end
+			end
 
-			local bestCand = nil
+			local curEval = curG and evalEquipForRole(curG, wantRole) or -1
+			local bestCand, bestEval = nil, curEval + 5000
 			for _, cand in ipairs(ownedGearList) do
 				local usedByTeam = reservedGear[cand.Id]
-				if (usedByTeam == nil) and (cand.Wearer == nil) and (cand.TypeKey ~= otherType[sIdx]) then -- [SỬA] chỉ mặc đồ đã nằm trong Balo (Wearer == nil) để tránh khóa chéo với BenchGearToUnequip
-					if (not curG) or (cand.Score > curG.Score + 5000) then -- [SỬA] hạ ngưỡng 50000 -> 5000 để tự thay ngay cả đồ cùng bậc Rarity nhưng Tier chữ (D->S/X) hoặc cấp + cao hơn!
+				if (usedByTeam == nil) and (cand.Wearer == nil) and (cand.TypeKey ~= otherType[sIdx]) then
+					local candEval = evalEquipForRole(cand, wantRole)
+					if (not curG) or (candEval > bestEval) then
 						bestCand = cand
-						break
+						bestEval = candEval
 					end
 				end
 			end
@@ -3427,78 +3690,116 @@ local function RunDataBridgeSnapshot()
 				if curG then
 					reservedGear[curG.Id] = nil
 				end
-				plannedSlots[sIdx] = bestCand.Id -- [THÊM MỚI] ghi nhận ngay để ô kế tiếp tránh trùng loại TypeKey
+				plannedSlots[sIdx] = bestCand.Id
 				table.insert(snap.GearEquipOps, {
 					HeroKey = tk,
 					Slot = sIdx,
 					GearId = bestCand.Id,
 					Name = bestCand.Name,
 				})
-				if #snap.GearEquipOps >= 8 then -- [SỬA] nâng từ 2 lên đủ 8 ô/nhịp để mặc kín trang bị cho cả 4 tướng ngay trong 1 lượt
+				if #snap.GearEquipOps >= 8 then
 					break
 				end
 			end
 		end
-		if #snap.GearEquipOps >= 8 then -- [SỬA]
+		if #snap.GearEquipOps >= 8 then
 			break
 		end
 	end
 
-	-- Chọn 1 trang bị đang đeo trên đội hình chính để nâng cấp (+1..MaxSafeUpgradeLevel) hoặc Limit Break
 	local maxSafeLv = Config.Blacksmith.MaxSafeUpgradeLevel or 5
+	local upCostFn = (Meta and type(Meta.UpgradeCost) == "function" and Meta.UpgradeCost) or (Equip and type(Equip.UpgradeCost) == "function" and Equip.UpgradeCost) or nil
+	local function calcGearStepCost(rIdx, lvNow, rawPiece)
+		if upCostFn then
+			local sample = (rawPiece and lvNow == (tonumber(rawPiece.l) or 0)) and rawPiece or { r = rIdx, l = lvNow }
+			local okUc, uc = SafeFnCall(upCostFn, sample)
+			if okUc and tonumber(uc) and tonumber(uc) > 0 then
+				return math.floor(tonumber(uc))
+			end
+		end
+		local baseStep = (rIdx >= 7 and 3200) or (rIdx >= 5 and 2400) or (rIdx == 4 and 160) or 80
+		return baseStep * (lvNow + 1)
+	end
+	local upgradeCands = {}
+	local mythicCapByType = {}
+	for _, g in ipairs(ownedGearList) do
+		if g.RarityIdx >= 5 then
+			mythicCapByType[g.TypeKey] = math.min(4, (mythicCapByType[g.TypeKey] or 0) + 1)
+		end
+	end
+	usableMythicGearCount = 0
+	for _, cntType in pairs(mythicCapByType) do
+		usableMythicGearCount = usableMythicGearCount + cntType
+	end
+	usableMythicGearCount = math.min(8, usableMythicGearCount)
+	mainTeamMythicCount = 0
+	mainTeamMythicUpgradeGemsNeeded = 0
 	for _, tk in ipairs(snap.CurrentTeam4) do
 		local slots = heroSlots[tk] or {}
 		for sIdx = 1, 2 do
 			local gId = slots[sIdx]
 			local g = gId and gearById[gId] or nil
 			if g then
-				if (not snap.GearUpgradeId) and g.RarityIdx <= 4 and g.UpgradeLevel < maxSafeLv then -- [SỬA] chỉ nâng cấp đồ từ Legendary trở xuống (Common..Legendary), giữ nguyên Mythic+ ở +0 để Trade/Bán
-					local rawPiece = type(data.gear) == "table" and data.gear[g.Id] or nil
-					local upCost = 1000
-					local upCostFn = (Meta and type(Meta.UpgradeCost) == "function" and Meta.UpgradeCost) or (Equip and type(Equip.UpgradeCost) == "function" and Equip.UpgradeCost) or nil -- [SỬA] hàm thật nằm ở Meta.UpgradeCost
-					if upCostFn and rawPiece then -- [SỬA]
-						local okUc, uc = SafeFnCall(upCostFn, rawPiece) -- [SỬA]
-						if okUc and tonumber(uc) then
-							upCost = math.floor(tonumber(uc))
+				if g.RarityIdx >= 5 then
+					mainTeamMythicCount = mainTeamMythicCount + 1
+					if g.UpgradeLevel < maxSafeLv then
+						local rawP = type(data.gear) == "table" and data.gear[g.Id] or nil
+						for lvStep = g.UpgradeLevel, maxSafeLv - 1 do
+							mainTeamMythicUpgradeGemsNeeded = mainTeamMythicUpgradeGemsNeeded + calcGearStepCost(g.RarityIdx, lvStep, rawP)
 						end
-					end
-					local minReserve = snap.InFoundationWork and 0 or math.max(0, tonumber(Config.SummonAndRoll.MinGemsReserve) or 0) -- [SỬA] trong giai đoạn Nền Móng cho phép trích Gems lẻ nâng Gear lên +5
-					if (snap.Gems - minReserve) >= upCost then
-						snap.GearUpgradeId = g.Id
-						snap.GearUpgradeName = g.Name
 					end
 				end
-				local maxUpLv = (Meta and tonumber(Meta.GearMaxLevel)) or 5 -- [THÊM MỚI] phải đạt +5 mới mở Limit Break
-				local maxBrkLv = (Meta and tonumber(Meta.GearBreakMax)) or 10 -- [THÊM MỚI] trần tối đa +10
-				if (not snap.GearLimitBreak) and g.RarityIdx <= 4 and g.UpgradeLevel >= maxUpLv and g.UpgradeLevel < maxBrkLv and gearByType[g.TypeKey] and #gearByType[g.TypeKey] >= 2 then -- [SỬA] xác thực Diagnostic #2: cho phép Limit Break +5->+10 (0 Gems, 1 phôi) với Common..Legendary (r<=4); tuyệt đối giữ nguyên Mythic+ (r>=5) để Trade
-					local dupCandidates = {} -- [THÊM MỚI] ưu tiên lấy bản trùng yếu nhất (cấp thấp nhất, điểm thấp nhất) làm phôi trước
+				if g.UpgradeLevel < maxSafeLv then
+					local rawPiece = type(data.gear) == "table" and data.gear[g.Id] or nil
+					local upCost = calcGearStepCost(g.RarityIdx, g.UpgradeLevel, rawPiece)
+					local petPriorityFloor = (snap.Level >= 50 and bestOwnedPetRarity < 4 and snap.Gems < 60000) and 25000 or 0
+					local minReserve = (g.RarityIdx >= 5 or snap.Level < 50) and petPriorityFloor or math.max(petPriorityFloor, tonumber(Config.SummonAndRoll.MinGemsReserve) or 0)
+					if (snap.Gems - minReserve) >= upCost then
+						table.insert(upgradeCands, {
+							Id = g.Id,
+							Name = g.Name,
+							RarityIdx = g.RarityIdx,
+							UpgradeLevel = g.UpgradeLevel,
+							Steps = math.max(1, maxSafeLv - g.UpgradeLevel),
+						})
+					end
+				end
+				local maxUpLv = (Meta and tonumber(Meta.GearMaxLevel)) or 5
+				local maxBrkLv = (Meta and tonumber(Meta.GearBreakMax)) or 10
+				if (not snap.GearLimitBreak) and g.RarityIdx <= 4 and g.UpgradeLevel >= maxUpLv and g.UpgradeLevel < maxBrkLv and gearByType[g.TypeKey] and #gearByType[g.TypeKey] >= 2 then
+					local dupCandidates = {}
 					for _, dup in ipairs(gearByType[g.TypeKey]) do
-						if dup.Id ~= g.Id and not dup.Locked and not dup.Wearer and not dup.KeepByUser and dup.RarityIdx <= 4 then -- [SỬA]
-							table.insert(dupCandidates, dup) -- [THÊM MỚI]
+						if dup.Id ~= g.Id and not dup.Locked and not dup.Wearer and not dup.KeepByUser and dup.RarityIdx <= 4 then
+							table.insert(dupCandidates, dup)
 						end
 					end
-					if #dupCandidates > 0 then -- [THÊM MỚI]
-						table.sort(dupCandidates, function(a, b) -- [THÊM MỚI]
-							if a.UpgradeLevel ~= b.UpgradeLevel then return a.UpgradeLevel < b.UpgradeLevel end -- [THÊM MỚI]
-							return a.Score < b.Score -- [THÊM MỚI]
-						end) -- [THÊM MỚI]
-						snap.GearLimitBreak = { Id = g.Id, Fodders = { dupCandidates[1].Id }, Name = g.Name } -- [SỬA]
+					if #dupCandidates > 0 then
+						table.sort(dupCandidates, function(a, b)
+							if a.UpgradeLevel ~= b.UpgradeLevel then return a.UpgradeLevel < b.UpgradeLevel end
+							return a.Score < b.Score
+						end)
+						snap.GearLimitBreak = { Id = g.Id, Fodders = { dupCandidates[1].Id }, Name = g.Name }
 					end
 				end
 			end
 		end
 	end
+	if #upgradeCands > 0 then
+		table.sort(upgradeCands, function(a, b)
+			if a.RarityIdx ~= b.RarityIdx then return a.RarityIdx > b.RarityIdx end
+			return a.UpgradeLevel < b.UpgradeLevel
+		end)
+		snap.GearUpgradeId = upgradeCands[1].Id
+		snap.GearUpgradeName = upgradeCands[1].Name
+		snap.GearUpgradeSteps = upgradeCands[1].Steps
+	end
 
-	-- [SỬA] Quy trình quản lý Trang bị tăng tiến & Rã từng món thông minh theo thực lực đội hình:
-	--   1. Đầu game chưa mặc đủ 8 ô cho 4 tướng chính: giữ lại 100% mọi món rớt ra (kể cả Common D), tắt toàn bộ ô tick Auto-Salvage ("SABCD") để lấp kín 8 ô.
-	--   2. Khi có đồ mạnh hơn: thay thế dần lên đội chính; đồ cũ rớt xuống Balo chỉ gọi Gear("salvage", id) bán TỪNG MÓN khi cả 4 tướng đã kín 8 ô VÀ món đó thua rõ rệt (thấp bậc hiếm hơn toàn đội, hoặc cùng bậc thấp nhất nhưng thua từ >= 2 hạng chữ trở lên, VD cả đội đã lên Common B thì mới bán dần Common D).
-	--   3. Ô tick Auto-Salvage của game (autokeep) chỉ được bật tự động khi chênh lệch >= 2 mức (VD: đang mặc Common B mới bỏ giữ Common D -> "SABC"; phải lên đủ 8 món Legendary r>=4 mới tick full D-S của Common -> ""; lên đủ 8 món Mythic+ r>=5 mới tick full D-S của Epic -> ""; Mythic+ luôn giữ "SABCD").
 	local mainTeamEquippedTypes = {}
 	local filledTeamGearSlots = 0
 	local minMainTeamGearScore = math.huge
-	local minMainTeamRarity = math.huge -- [THÊM MỚI] bậc hiếm thấp nhất trong 8 ô trang bị đội chính
-	local minMainTeamGradeAtFloor = math.huge -- [THÊM MỚI] hạng chữ thấp nhất ở bậc hiếm sàn của đội chính
-	local minMainTeamGradeAll = math.huge -- [THÊM MỚI] hạng chữ thấp nhất tính trên toàn bộ 8 ô đội chính
+	local minMainTeamRarity = math.huge
+	local minMainTeamGradeAtFloor = math.huge
+	local minMainTeamGradeAll = math.huge
 	for _, tk in ipairs(snap.CurrentTeam4) do
 		local slots = heroSlots[tk] or {}
 		for sIdx = 1, 2 do
@@ -3508,100 +3809,98 @@ local function RunDataBridgeSnapshot()
 				if g.Score < minMainTeamGearScore then
 					minMainTeamGearScore = g.Score
 				end
-				local gGradeScore = math.max(1, GradeTierScore(g.Grade)) -- [THÊM MỚI] D=1, C=2, B=3, A=4, S=5, S+=6, X=7
-				if gGradeScore < minMainTeamGradeAll then -- [THÊM MỚI]
-					minMainTeamGradeAll = gGradeScore -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				if g.RarityIdx < minMainTeamRarity then -- [THÊM MỚI]
-					minMainTeamRarity = g.RarityIdx -- [THÊM MỚI]
-					minMainTeamGradeAtFloor = gGradeScore -- [THÊM MỚI]
-				elseif g.RarityIdx == minMainTeamRarity and gGradeScore < minMainTeamGradeAtFloor then -- [THÊM MỚI]
-					minMainTeamGradeAtFloor = gGradeScore -- [THÊM MỚI]
-				end -- [THÊM MỚI]
+				local gGradeScore = math.max(1, GradeTierScore(g.Grade))
+				if gGradeScore < minMainTeamGradeAll then
+					minMainTeamGradeAll = gGradeScore
+				end
+				if g.RarityIdx < minMainTeamRarity then
+					minMainTeamRarity = g.RarityIdx
+					minMainTeamGradeAtFloor = gGradeScore
+				elseif g.RarityIdx == minMainTeamRarity and gGradeScore < minMainTeamGradeAtFloor then
+					minMainTeamGradeAtFloor = gGradeScore
+				end
 				if Config.Blacksmith.AutoLimitBreakWithDupes and g.RarityIdx <= 4 and g.UpgradeLevel < ((Meta and tonumber(Meta.GearBreakMax)) or 10) then
 					mainTeamEquippedTypes[g.TypeKey] = true
 				end
 			end
 		end
 	end
-	local teamHasFull4Heroes = (#snap.CurrentTeam4 >= 4) -- [THÊM MỚI] chỉ coi là đủ biên chế 8 ô khi đã có đủ 4 tướng ra sân
-	local teamGearFull = teamHasFull4Heroes and (filledTeamGearSlots >= 8) -- [SỬA] bảo vệ tân thủ chưa đủ 4 tướng/8 món không bị rã mất đồ dự phòng
-	if not teamGearFull then -- [THÊM MỚI]
-		minMainTeamRarity = 0 -- [THÊM MỚI]
-		minMainTeamGradeAtFloor = 0 -- [THÊM MỚI]
-		minMainTeamGradeAll = 0 -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	local teamHasFull4Heroes = (#snap.CurrentTeam4 >= 4)
+	local teamGearFull = teamHasFull4Heroes and (filledTeamGearSlots >= 8)
+	if not teamGearFull then
+		minMainTeamRarity = 0
+		minMainTeamGradeAtFloor = 0
+		minMainTeamGradeAll = 0
+	end
+	mainTeamFilledSlots = filledTeamGearSlots
+	mainTeamMinGearRarity = minMainTeamRarity
+	mainTeamMinGearScore = (minMainTeamGearScore == math.huge) and 0 or minMainTeamGearScore
 
-	-- [THÊM MỚI] Tính bảng chuỗi giữ đồ chuẩn cách 2 bậc cho Gear("autokeep", tbl)
-	local function keepTiersWithTwoStepGap(floorGradeScore) -- [THÊM MỚI] chỉ bỏ tick các hạng chữ thấp hơn sàn ít nhất 2 nấc (VD sàn B=3 -> bỏ D=1 -> giữ "SABC")
-		local cutoff = (tonumber(floorGradeScore) or 0) - 2 -- [THÊM MỚI]
-		if cutoff <= 0 then -- [THÊM MỚI]
-			return "SABCD" -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		local out = {} -- [THÊM MỚI]
-		local TIER_SCORES = { { "S", 5 }, { "A", 4 }, { "B", 3 }, { "C", 2 }, { "D", 1 } } -- [THÊM MỚI]
-		for _, pair in ipairs(TIER_SCORES) do -- [THÊM MỚI]
-			if pair[2] > cutoff then -- [THÊM MỚI]
-				table.insert(out, pair[1]) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		return (#out > 0) and table.concat(out, "") or "S" -- [THÊM MỚI] chưa cách đủ 2 dòng bậc hiếm thì luôn giữ ít nhất hạng S
-	end -- [THÊM MỚI]
+	local function keepTiersWithTwoStepGap(floorGradeScore)
+		local cutoff = (tonumber(floorGradeScore) or 0) - 2
+		if cutoff <= 0 then
+			return "SABCD"
+		end
+		local out = {}
+		local TIER_SCORES = { { "S", 5 }, { "A", 4 }, { "B", 3 }, { "C", 2 }, { "D", 1 } }
+		for _, pair in ipairs(TIER_SCORES) do
+			if pair[2] > cutoff then
+				table.insert(out, pair[1])
+			end
+		end
+		return (#out > 0) and table.concat(out, "") or "S"
+	end
 
-	local desiredKeep = { common = "SABCD", epic = "SABCD", legendary = "SABCD", mythic = "SABCD" } -- [THÊM MỚI] mặc định mới chơi giữ 100% mọi đồ
-	if teamGearFull then -- [THÊM MỚI]
-		-- Hàng Common (Row 1): chỉ tick full "" khi cả 8 ô đã lên từ Legendary (r>=4) trở lên; khi ở Epic (r==3) giữ "SA"; khi còn mặc Common/Rare chỉ bỏ hạng chữ cách >= 2 mức
-		if minMainTeamRarity >= 4 then -- [THÊM MỚI]
-			desiredKeep.common = "" -- [THÊM MỚI] đủ 8 món Legendary+ -> cho phép tick full D-S của Common
-		elseif minMainTeamRarity == 3 then -- [THÊM MỚI]
-			desiredKeep.common = "SA" -- [THÊM MỚI] đang mặc Epic -> chỉ bỏ Common B/C/D, giữ S/A
-		else -- [THÊM MỚI]
-			desiredKeep.common = keepTiersWithTwoStepGap(minMainTeamGradeAtFloor) -- [THÊM MỚI] VD cả 8 ô Common B -> "SABC" (chỉ bỏ D)
-		end -- [THÊM MỚI]
-		-- Hàng Epic (Row 2): chỉ tick full "" khi cả 8 ô đã lên từ Mythic+ (r>=5) trở lên (cách 2 bậc Epic -> Legendary -> Mythic)
-		if minMainTeamRarity >= 5 then -- [THÊM MỚI]
-			desiredKeep.epic = "" -- [THÊM MỚI]
-		elseif minMainTeamRarity == 4 then -- [THÊM MỚI]
-			desiredKeep.epic = "SA" -- [THÊM MỚI]
-		elseif minMainTeamRarity == 3 then -- [THÊM MỚI]
-			desiredKeep.epic = keepTiersWithTwoStepGap(minMainTeamGradeAtFloor) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		-- Hàng Legendary (Row 3): chỉ tick full "" khi cả 8 ô đã lên Secret/Divine (r>=7); ở Mythic/Limited giữ "SA"; ở Legendary xét cách 2 hạng chữ
-		if minMainTeamRarity >= 7 then -- [THÊM MỚI]
-			desiredKeep.legendary = "" -- [THÊM MỚI]
-		elseif minMainTeamRarity >= 5 then -- [THÊM MỚI]
-			desiredKeep.legendary = "SA" -- [THÊM MỚI]
-		elseif minMainTeamRarity == 4 then -- [THÊM MỚI]
-			desiredKeep.legendary = keepTiersWithTwoStepGap(minMainTeamGradeAtFloor) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		-- Hàng Mythic (Row 4): luôn giữ nguyên "SABCD" mọi hạng chữ để mặc, tẩy chỉ số hoặc Trade/Exchange!
-		desiredKeep.mythic = "SABCD" -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	snap.DesiredAutoKeep = desiredKeep -- [THÊM MỚI]
-	local curAk = type(data.autoKeep) == "table" and data.autoKeep or nil -- [THÊM MỚI]
-	local akMatches = false -- [THÊM MỚI]
-	if curAk == nil then -- [THÊM MỚI] autoKeep == nil trên Server tương đương chưa tick ô nào ("SABCD" cả 4 hàng)
-		akMatches = (desiredKeep.common == "SABCD" and desiredKeep.epic == "SABCD" and desiredKeep.legendary == "SABCD" and desiredKeep.mythic == "SABCD") -- [THÊM MỚI]
-	else -- [THÊM MỚI]
-		local function akVal(k) return (curAk[k] == nil) and "SABCD" or tostring(curAk[k]) end -- [THÊM MỚI] Server lược khóa giữ đủ "SABCD" thành nil (xác minh V8 L31)
-		akMatches = (akVal("common") == desiredKeep.common) -- [SỬA]
-			and (akVal("epic") == desiredKeep.epic) -- [SỬA]
-			and (akVal("legendary") == desiredKeep.legendary) -- [SỬA]
-			and (akVal("mythic") == desiredKeep.mythic) -- [SỬA]
-	end -- [THÊM MỚI]
-	snap.AutoKeepConfigured = akMatches -- [SỬA] nếu khác với DesiredAutoKeep (kể cả acc cũ lỡ bị tick common="") thì tự đồng bộ sửa lại ngay!
+	local desiredKeep = { common = "SABCD", epic = "SABCD", legendary = "SABCD", mythic = "SABCD" }
+	if teamGearFull then
+		if minMainTeamRarity >= 4 then
+			desiredKeep.common = ""
+		elseif minMainTeamRarity == 3 then
+			desiredKeep.common = "SA"
+		else
+			desiredKeep.common = keepTiersWithTwoStepGap(minMainTeamGradeAtFloor)
+		end
+		if minMainTeamRarity >= 5 then
+			desiredKeep.epic = ""
+		elseif minMainTeamRarity == 4 then
+			desiredKeep.epic = "SA"
+		elseif minMainTeamRarity == 3 then
+			desiredKeep.epic = keepTiersWithTwoStepGap(minMainTeamGradeAtFloor)
+		end
+		if minMainTeamRarity >= 7 then
+			desiredKeep.legendary = ""
+		elseif minMainTeamRarity >= 5 then
+			desiredKeep.legendary = "SA"
+		elseif minMainTeamRarity == 4 then
+			desiredKeep.legendary = keepTiersWithTwoStepGap(minMainTeamGradeAtFloor)
+		end
+		desiredKeep.mythic = "SABCD"
+	end
+	snap.DesiredAutoKeep = desiredKeep
+	local curAk = type(data.autoKeep) == "table" and data.autoKeep or nil
+	local akMatches = false
+	if curAk == nil then
+		akMatches = (desiredKeep.common == "SABCD" and desiredKeep.epic == "SABCD" and desiredKeep.legendary == "SABCD" and desiredKeep.mythic == "SABCD")
+	else
+		local function akVal(k) return (curAk[k] == nil) and "SABCD" or tostring(curAk[k]) end
+		akMatches = (akVal("common") == desiredKeep.common)
+			and (akVal("epic") == desiredKeep.epic)
+			and (akVal("legendary") == desiredKeep.legendary)
+			and (akVal("mythic") == desiredKeep.mythic)
+	end
+	snap.AutoKeepConfigured = akMatches
 
-	local realGearBagCap = 350 + (snap.RawPassOwn.bag and ((Meta and tonumber(Meta.BagBonus)) or 250) or 0) -- [THÊM MỚI] sức chứa túi Gear thật trên Server (350 hoặc 600 + CrownPerks)
-	if Meta and type(Meta.BagCap) == "function" then -- [THÊM MỚI] dùng trực tiếp Shared.Meta.BagCap(data) khi tắt tạm BypassPassHook (khớp Update 4 Screens.Menus.Gear:L0139)
-		BypassPassHook = true -- [THÊM MỚI]
-		local okGCap, srvGearCap = SafeFnCall(Meta.BagCap, data) -- [THÊM MỚI]
-		BypassPassHook = false -- [THÊM MỚI]
-		if okGCap and tonumber(srvGearCap) and tonumber(srvGearCap) >= 100 then -- [THÊM MỚI]
-			realGearBagCap = math.floor(tonumber(srvGearCap)) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	local bagNearlyFull = (#ownedGearList >= (realGearBagCap - 12)) -- [THÊM MỚI]
-	local eighthBestScore = (ownedGearList[8] and ownedGearList[8].Score) or 0 -- [THÊM MỚI] ngưỡng bảo vệ top 8 món mạnh nhất khi chưa đủ 4 tướng
+	local realGearBagCap = 350 + (snap.RawPassOwn.bag and ((Meta and tonumber(Meta.BagBonus)) or 250) or 0)
+	if Meta and type(Meta.BagCap) == "function" then
+		BypassPassHook = true
+		local okGCap, srvGearCap = SafeFnCall(Meta.BagCap, data)
+		BypassPassHook = false
+		if okGCap and tonumber(srvGearCap) and tonumber(srvGearCap) >= 100 then
+			realGearBagCap = math.floor(tonumber(srvGearCap))
+		end
+	end
+	local bagNearlyFull = (#ownedGearList >= (realGearBagCap - 12))
+	local eighthBestScore = (ownedGearList[8] and ownedGearList[8].Score) or 0
 
 	local pendingEquipIds = {}
 	for _, op in ipairs(snap.GearEquipOps) do
@@ -3610,26 +3909,26 @@ local function RunDataBridgeSnapshot()
 
 	snap.BenchGearToUnequip = {}
 	snap.BagGearToSalvage = {}
-	for idxG = #ownedGearList, 1, -1 do -- [SỬA] duyệt từ món yếu nhất lên trước để bán dần đồ thấp nhất từng món một
-		local g = ownedGearList[idxG] -- [THÊM MỚI]
-		if g.Wearer and g.WearerSlot then -- đang mặc trên người tướng
-			if inTeamSet[g.Wearer] == nil and not pendingEquipIds[g.Id] then -- tướng dự bị -> tháo về Balo trước để nhịp sau xét mặc/Limit Break/Bán
+	for idxG = #ownedGearList, 1, -1 do
+		local g = ownedGearList[idxG]
+		if g.Wearer and g.WearerSlot then
+			if inTeamSet[g.Wearer] == nil and not pendingEquipIds[g.Id] then
 				table.insert(snap.BenchGearToUnequip, { HeroKey = g.Wearer, Slot = g.WearerSlot, GearId = g.Id })
 			end
-		else -- đã nằm trong Balo (Wearer == nil) -> chỉ gọi lệnh bán từng món Gear("salvage", id) cho đồ r<=4 khi đã thua rõ rệt so với 8 món đang mặc!
-			local gGradeScore = math.max(1, GradeTierScore(g.Grade)) -- [THÊM MỚI]
-			local clearlyWeakerThanTeam = teamGearFull and ( -- [THÊM MỚI]
-				(g.RarityIdx < minMainTeamRarity) -- [THÊM MỚI] thấp bậc hiếm hơn toàn bộ 8 món đội chính
-				or (g.RarityIdx == minMainTeamRarity and gGradeScore <= (minMainTeamGradeAtFloor - 2)) -- [THÊM MỚI] cùng bậc hiếm sàn nhưng thua >= 2 hạng chữ (VD đội mặc Common B -> bán Common D)
-				or (g.UpgradeLevel > 0 and g.Score < (minMainTeamGearScore - 15000)) -- [THÊM MỚI] đồ cũ đã nâng cấp bị cả 8 món mới vượt xa -> rã thu hồi Gems + Ore
-				or (bagNearlyFull and g.Score < minMainTeamGearScore) -- [THÊM MỚI] túi sắp chạm trần 350 -> dọn dần món yếu hơn đội chính
-			) -- [THÊM MỚI]
-			local emergencyBagFull = (not teamGearFull) and bagNearlyFull and (idxG > 12) and (g.Score < eighthBestScore) -- [THÊM MỚI]
+		else
+			local gGradeScore = math.max(1, GradeTierScore(g.Grade))
+			local clearlyWeakerThanTeam = teamGearFull and (
+				(g.RarityIdx < minMainTeamRarity)
+				or (g.RarityIdx == minMainTeamRarity and gGradeScore <= (minMainTeamGradeAtFloor - 2))
+				or (g.UpgradeLevel > 0 and g.Score < (minMainTeamGearScore - 15000))
+				or (bagNearlyFull and g.Score < minMainTeamGearScore)
+			)
+			local emergencyBagFull = (not teamGearFull) and bagNearlyFull and (idxG > 12) and (g.Score < eighthBestScore)
 			if (not pendingEquipIds[g.Id])
 				and (not g.Locked)
 				and (not g.KeepByUser)
 				and (g.RarityIdx <= 4)
-				and (clearlyWeakerThanTeam or emergencyBagFull) -- [SỬA] tuyệt đối không bán sạch đồ thấp đầu game khi chưa có đồ cao hơn thay thế!
+				and (clearlyWeakerThanTeam or emergencyBagFull)
 				and (not mainTeamEquippedTypes[g.TypeKey])
 			then
 				table.insert(snap.BagGearToSalvage, g.Id)
@@ -3637,28 +3936,27 @@ local function RunDataBridgeSnapshot()
 		end
 	end
 
-	-- [THÊM MỚI] Rèn phụ kiện từ Map Fragments khi 4 tướng chính chưa đeo kín 8 ô (khớp Client.BlacksmithUI:658, 709)
 	if filledTeamGearSlots < (math.min(4, #snap.CurrentTeam4) * 2)
 		and Equip and type(Equip.Order) == "table" and type(Equip.Maps) == "table"
 		and Meta and type(Meta.CraftCostOf) == "function" and type(Meta.Frags) == "function" and type(Meta.MapReached) == "function"
-	then -- [THÊM MỚI]
-		for idx = #Equip.Order, 1, -1 do -- [THÊM MỚI]
-			local pKey = Equip.Order[idx] -- [THÊM MỚI]
-			local okCost, cost = SafeFnCall(Meta.CraftCostOf, pKey) -- [THÊM MỚI]
-			if okCost and type(cost) == "table" and cost.map and tonumber(cost.frags) and tonumber(cost.frags) > 0 then -- [THÊM MỚI]
-				local mapObj = Equip.Maps[cost.map] -- [THÊM MỚI]
-				if not (type(mapObj) == "table" and mapObj.boss) then -- [THÊM MỚI]
-					local okReach, reached = SafeFnCall(Meta.MapReached, data, cost.map) -- [THÊM MỚI]
-					local okFr, haveFrags = SafeFnCall(Meta.Frags, data, cost.map) -- [THÊM MỚI]
-					local oreNeed = tonumber(cost.ore) or 0 -- [THÊM MỚI]
-					if okReach and reached == true and okFr and (tonumber(haveFrags) or 0) >= tonumber(cost.frags) and snap.Ore >= oreNeed then -- [THÊM MỚI]
-						snap.CraftableGearPieceKey = pKey -- [THÊM MỚI]
-						break -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	then
+		for idx = #Equip.Order, 1, -1 do
+			local pKey = Equip.Order[idx]
+			local okCost, cost = SafeFnCall(Meta.CraftCostOf, pKey)
+			if okCost and type(cost) == "table" and cost.map and tonumber(cost.frags) and tonumber(cost.frags) > 0 then
+				local mapObj = Equip.Maps[cost.map]
+				if not (type(mapObj) == "table" and mapObj.boss) then
+					local okReach, reached = SafeFnCall(Meta.MapReached, data, cost.map)
+					local okFr, haveFrags = SafeFnCall(Meta.Frags, data, cost.map)
+					local oreNeed = tonumber(cost.ore) or 0
+					if okReach and reached == true and okFr and (tonumber(haveFrags) or 0) >= tonumber(cost.frags) and snap.Ore >= oreNeed then
+						snap.CraftableGearPieceKey = pKey
+						break
+					end
+				end
+			end
+		end
+	end
 
 	if data.smithPending ~= nil and type(data.smithPending) == "table" then
 		local sp = data.smithPending
@@ -3673,11 +3971,10 @@ local function RunDataBridgeSnapshot()
 		end
 		local takeNew = GradeTierScore(newGrade) > GradeTierScore(curG and curG.Grade or "")
 		snap.GearSmithPending = { Action = takeNew and "take" or "keep" }
-	end -- [SỬA] đã đồng bộ snap.AutoKeepConfigured động theo DesiredAutoKeep ở khối trên
-	end) -- [THÊM MỚI]
+	end
+	end)
 
-	RunBridgeSection("ModesAndStory", function() -- [THÊM MỚI]
-	-- Quét World Boss, Tailed Beast Rush, Elemental Rush, Story 1..65 & Tavern Quest Board
+	RunBridgeSection("ModesAndStory", function()
 	if WorldBoss then
 		local okUp, isUp = SafeFnCall(WorldBoss.Up, now)
 		snap.WorldBossUp = (okUp and isUp == true)
@@ -3686,98 +3983,95 @@ local function RunDataBridgeSnapshot()
 	end
 
 	if BossRush then
-		local okRl, rl = SafeFnCall(BossRush.RestLeft, data.rushClearAt, now) -- [SỬA] truyền timestamp data.rushClearAt khớp Screens.BossRushUI:L0695 & Shared.BossRush:L0436
+		local okRl, rl = SafeFnCall(BossRush.RestLeft, data.rushClearAt, now)
 		snap.RushRestLeft = (okRl and tonumber(rl)) or 0
 	end
 
-	local elemKeysCount = (Pets and type(Pets.Eggs) == "function" and tonumber(SafeFnResult(Pets.Eggs, data, "ekey"))) or snap.ElemKeys -- [SỬA] đọc đúng kho Elemental Key qua Pets.Eggs(data, "ekey")
-	snap.ElemKeys = math.floor(tonumber(elemKeysCount) or 0) -- [THÊM MỚI]
-	local elemMinPower = math.max(350000, (ElemRush and tonumber(ElemRush.Rec)) or 350000) -- [SỬA] thống nhất 1 ngưỡng Power duy nhất giữa DataBridge và RunKaitunTick
-	if ElemRush and type(ElemRush.Bosses) == "table" and snap.Power >= elemMinPower then -- [SỬA]
-		local elemList = (type(ElemRush.List) == "table" and ElemRush.List) or { "er_puck", "er_ifrit", "er_adam", "er_guanyin", "er_statue" } -- [THÊM MỚI]
-		for _, bossKey in ipairs(elemList) do -- [SỬA] duyệt theo thứ tự chuẩn ElemRush.List
-			local bDef = ElemRush.Bosses[bossKey] -- [THÊM MỚI]
+	local elemKeysCount = (Pets and type(Pets.Eggs) == "function" and tonumber(SafeFnResult(Pets.Eggs, data, "ekey"))) or snap.ElemKeys
+	snap.ElemKeys = math.floor(tonumber(elemKeysCount) or 0)
+	local elemMinPower = math.max(350000, (ElemRush and tonumber(ElemRush.Rec)) or 350000)
+	if ElemRush and type(ElemRush.Bosses) == "table" and snap.Power >= elemMinPower then
+		local elemList = (type(ElemRush.List) == "table" and ElemRush.List) or { "er_puck", "er_ifrit", "er_adam", "er_guanyin", "er_statue" }
+		for _, bossKey in ipairs(elemList) do
+			local bDef = ElemRush.Bosses[bossKey]
 			if type(bDef) == "table" then
 				local winsLeft = 0
 				if type(ElemRush.WinsLeft) == "function" then
-					local okWl, wl = SafeFnCall(ElemRush.WinsLeft, data, bossKey, data.day) -- [SỬA] truyền đủ tham số data.day theo Client.ElemRushUI:669
+					local okWl, wl = SafeFnCall(ElemRush.WinsLeft, data, bossKey, data.day)
 					winsLeft = (okWl and tonumber(wl)) or 0
 				end
-				if winsLeft > 0 or snap.ElemKeys > 0 then -- [SỬA] tự kiểm tra đội đơn hệ; nếu chưa gán hoặc chưa đủ 4 tướng khắc hệ thì tự gom 4 tướng mạnh nhất hệ bDef.weak lưu vào ô phụ!
-					local curErTeam = (type(ElemRush.TeamOf) == "function" and SafeFnResult(ElemRush.TeamOf, data, bossKey)) or nil -- [SỬA]
-					local okTk, tkRes = false, false -- [THÊM MỚI]
-					if type(ElemRush.TeamOk) == "function" and Elements then -- [THÊM MỚI]
-						okTk, tkRes = SafeFnCall(ElemRush.TeamOk, data, bossKey, Elements, curErTeam) -- [THÊM MỚI] truyền đủ 4 tham số chuẩn Client.ElemRushUI:653
-					end -- [THÊM MỚI]
-					local monoTeamValid = (okTk and tkRes == true and type(curErTeam) == "table" and #curErTeam >= 4) -- [THÊM MỚI]
-					local autoMonoTeam, autoSlot = nil, nil -- [THÊM MỚI]
-					if Elements and type(Elements.Of) == "function" then -- [THÊM MỚI]
-						local weakElem = tostring(bDef.weak or "") -- [THÊM MỚI]
-						local pickedMonoObjs = {} -- [THÊM MỚI]
-						for _, h in ipairs(ownedHeroesList) do -- [THÊM MỚI] ownedHeroesList đã sắp giảm dần theo Score
-							if not h.Away then -- [THÊM MỚI]
-								local okEl, hElem = SafeFnCall(Elements.Of, h.Key) -- [THÊM MỚI]
-								if okEl and tostring(hElem) == weakElem then -- [THÊM MỚI]
-									table.insert(pickedMonoObjs, h) -- [THÊM MỚI]
-									if #pickedMonoObjs >= 4 then -- [THÊM MỚI]
-										break -- [THÊM MỚI]
-									end -- [THÊM MỚI]
-								end -- [THÊM MỚI]
-							end -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-						if #pickedMonoObjs == 4 then -- [THÊM MỚI] xếp vị trí Tank -> Fighter -> Ranged -> Support -> Healer và lưu vào ô đội hình phụ (3 hoặc 4)
-							local ER_POS = { tank = 5, fighter = 4, ranged = 3, support = 2, healer = 1 } -- [THÊM MỚI]
-							table.sort(pickedMonoObjs, function(a, b) -- [THÊM MỚI]
-								local ap, bp = ER_POS[a.Class] or 3, ER_POS[b.Class] or 3 -- [THÊM MỚI]
-								if ap ~= bp then return ap > bp end -- [THÊM MỚI]
-								return a.Score > b.Score -- [THÊM MỚI]
-							end) -- [THÊM MỚI]
-							local pickedKeys = { pickedMonoObjs[1].Key, pickedMonoObjs[2].Key, pickedMonoObjs[3].Key, pickedMonoObjs[4].Key } -- [THÊM MỚI]
-							local activeSlot = tonumber(data.teamSlot) or 1 -- [THÊM MỚI]
-							local erSlot = (activeSlot == 4) and 3 or 4 -- [THÊM MỚI] không bao giờ ghi đè vào Slot đội hình chính đang dùng
-							local curBoundSlot = (type(ElemRush.SlotOf) == "function" and tonumber(SafeFnResult(ElemRush.SlotOf, data, bossKey))) or 0 -- [SỬA]
-							local sameTeam = (monoTeamValid and curBoundSlot == erSlot and type(curErTeam) == "table" and #curErTeam == 4) -- [THÊM MỚI]
-							if sameTeam then -- [THÊM MỚI]
-								for idx = 1, 4 do -- [THÊM MỚI]
-									if curErTeam[idx] ~= pickedKeys[idx] then -- [THÊM MỚI]
-										sameTeam = false -- [THÊM MỚI]
-										break -- [THÊM MỚI]
-									end -- [THÊM MỚI]
-								end -- [THÊM MỚI]
-							end -- [THÊM MỚI]
-							if not sameTeam then -- [THÊM MỚI]
-								autoSlot = erSlot -- [THÊM MỚI]
-								autoMonoTeam = pickedKeys -- [THÊM MỚI]
-							end -- [THÊM MỚI]
-							monoTeamValid = true -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-					if monoTeamValid and not IsTargetPowerGated("elem:" .. tostring(bDef.key or bossKey), snap.Power, snap.TeamSig) then -- [SỬA] dùng Cổng Power riêng cho từng Boss hệ thay vì khóa lây 5 phút
+				if winsLeft > 0 or snap.ElemKeys > 0 then
+					local curErTeam = (type(ElemRush.TeamOf) == "function" and SafeFnResult(ElemRush.TeamOf, data, bossKey)) or nil
+					local okTk, tkRes = false, false
+					if type(ElemRush.TeamOk) == "function" and Elements then
+						okTk, tkRes = SafeFnCall(ElemRush.TeamOk, data, bossKey, Elements, curErTeam)
+					end
+					local monoTeamValid = (okTk and tkRes == true and type(curErTeam) == "table" and #curErTeam >= 4)
+					local autoMonoTeam, autoSlot = nil, nil
+					if Elements and type(Elements.Of) == "function" then
+						local weakElem = tostring(bDef.weak or "")
+						local pickedMonoObjs = {}
+						for _, h in ipairs(ownedHeroesList) do
+							if not h.Away then
+								local okEl, hElem = SafeFnCall(Elements.Of, h.Key)
+								if okEl and tostring(hElem) == weakElem then
+									table.insert(pickedMonoObjs, h)
+									if #pickedMonoObjs >= 4 then
+										break
+									end
+								end
+							end
+						end
+						if #pickedMonoObjs == 4 then
+							local ER_POS = { tank = 5, fighter = 4, ranged = 3, support = 2, healer = 1 }
+							table.sort(pickedMonoObjs, function(a, b)
+								local ap, bp = ER_POS[a.Class] or 3, ER_POS[b.Class] or 3
+								if ap ~= bp then return ap > bp end
+								return a.Score > b.Score
+							end)
+							local pickedKeys = { pickedMonoObjs[1].Key, pickedMonoObjs[2].Key, pickedMonoObjs[3].Key, pickedMonoObjs[4].Key }
+							local activeSlot = tonumber(data.teamSlot) or 1
+							local erSlot = (activeSlot == 4) and 3 or 4
+							local curBoundSlot = (type(ElemRush.SlotOf) == "function" and tonumber(SafeFnResult(ElemRush.SlotOf, data, bossKey))) or 0
+							local sameTeam = (monoTeamValid and curBoundSlot == erSlot and type(curErTeam) == "table" and #curErTeam == 4)
+							if sameTeam then
+								for idx = 1, 4 do
+									if curErTeam[idx] ~= pickedKeys[idx] then
+										sameTeam = false
+										break
+									end
+								end
+							end
+							if not sameTeam then
+								autoSlot = erSlot
+								autoMonoTeam = pickedKeys
+							end
+							monoTeamValid = true
+						end
+					end
+					if monoTeamValid and not IsTargetPowerGated("elem:" .. tostring(bDef.key or bossKey), snap.Power, snap.TeamSig) then
 						snap.ElemRushTarget = {
 							BossKey = tostring(bDef.key or bossKey),
 							Name = tostring(bDef.name or bossKey),
 							WinsLeft = winsLeft,
-							MinPower = elemMinPower, -- [THÊM MỚI]
-							AssignSlot = autoSlot, -- [THÊM MỚI]
-							AssignTeam = autoMonoTeam, -- [THÊM MỚI]
+							MinPower = elemMinPower,
+							AssignSlot = autoSlot,
+							AssignTeam = autoMonoTeam,
 						}
 						break
-					end -- [THÊM MỚI]
+					end
 				end
 			end
 		end
 	end
 
-	-- [SỬA] Quét Story 1..65 x 4 độ khó:
-	--   1) NextStoryTarget: đẩy màn mới chưa qua (khi Power >= RecPower) hoặc bù 3 sao Normal lấy Pet Egg
-	--   2) BestReplayStoryTarget: màn Story cao nhất đã thắng để farm liên tục thay thế Infinite (ưu tiên độ khó cao & màn Boss X-5 nhiều Scroll/Frag/Gear)
-	if Story and type(Story.RecPower) == "function" then -- [SỬA]
+	if Story and type(Story.RecPower) == "function" then
 		local maxStage = tonumber(Story.Count) or 65
 		local bestPush = nil
 		local bestEggFarm = nil
-		local bestReplay = nil -- [THÊM MỚI]
-		local bestClearedScore = -1 -- [THÊM MỚI] theo dõi màn Story cao nhất đã qua cho ô STORY
-		local bestClearedStage = 0 -- [THÊM MỚI]
+		local bestReplay = nil
+		local bestClearedScore = -1
+		local bestClearedStage = 0
 		for diffId = 1, 4 do
 			local diffOk = (diffId == 1)
 			if diffId > 1 and type(Story.DiffUnlocked) == "function" then
@@ -3790,227 +4084,219 @@ local function RunDataBridgeSnapshot()
 				local progTbl = (type(Story.Prog) == "function" and SafeFnResult(Story.Prog, data, diffId))
 					or (type(diffObj) == "table" and type(diffObj.key) == "string" and type(data[diffObj.key]) == "table" and data[diffObj.key])
 					or (diffId == 1 and type(data.story) == "table" and data.story)
-					or {} -- [SỬA] dùng SafeFnResult an toàn
-				if type(progTbl) ~= "table" then -- [THÊM MỚI] đảm bảo luôn là bảng trước khi lập chỉ mục progTbl[st]
-					progTbl = {} -- [THÊM MỚI]
-				end -- [THÊM MỚI]
+					or {}
+				if type(progTbl) ~= "table" then
+					progTbl = {}
+				end
 				for st = 1, maxStage do
-					local stars = tonumber(progTbl[st]) or 0 -- [SỬA]
-					if stars == 0 and type(Story.StarsFor) == "function" then -- [THÊM MỚI] fallback
-						local okSf, sf = SafeFnCall(Story.StarsFor, data, st, diffId) -- [THÊM MỚI]
-						if okSf and tonumber(sf) then -- [THÊM MỚI]
-							stars = tonumber(sf) -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-					if stars > 0 then -- [THÊM MỚI] cập nhật màn Story cao nhất đã qua
-						local clrScore = (diffId * 1000) + st -- [THÊM MỚI]
-						if clrScore > bestClearedScore then -- [THÊM MỚI]
-							bestClearedScore = clrScore -- [THÊM MỚI]
-							bestClearedStage = st -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-					local un = (st == 1) or ((tonumber(progTbl[st - 1]) or 0) > 0) -- [THÊM MỚI] màn st mở khi màn st-1 cùng độ khó đã qua
-					if type(Story.Unlocked) == "function" then -- [SỬA]
-						local okUn, unRes = SafeFnCall(Story.Unlocked, progTbl, st, diffId) -- [SỬA] truyền đúng bảng sao progTbl thay vì data gốc (xác minh từ Diagnostic V5: Unlocked(data,2,1)=nil, Unlocked(prog1,2,1)=true!)
-						if okUn and type(unRes) == "boolean" then -- [SỬA]
-							un = unRes -- [SỬA]
-						end -- [SỬA]
+					local stars = tonumber(progTbl[st]) or 0
+					if stars == 0 and type(Story.StarsFor) == "function" then
+						local okSf, sf = SafeFnCall(Story.StarsFor, data, st, diffId)
+						if okSf and tonumber(sf) then
+							stars = tonumber(sf)
+						end
 					end
-					if un == true then -- [SỬA]
+					if stars > 0 then
+						local clrScore = (diffId * 1000) + st
+						if clrScore > bestClearedScore then
+							bestClearedScore = clrScore
+							bestClearedStage = st
+						end
+					end
+					local un = (st == 1) or ((tonumber(progTbl[st - 1]) or 0) > 0)
+					if type(Story.Unlocked) == "function" then
+						local okUn, unRes = SafeFnCall(Story.Unlocked, progTbl, st, diffId)
+						if okUn and type(unRes) == "boolean" then
+							un = unRes
+						end
+					end
+					if un == true then
 						local okRp, rp = SafeFnCall(Story.RecPower, st, diffId)
-						local recPwr = (okRp and tonumber(rp)) or 3800 -- [SỬA]
-						local stGateKey = "story:" .. tostring(st) .. ":" .. tostring(diffId) -- [THÊM MỚI] cổng Power độc lập từng màn Story (không khóa cứng 90s!)
-						local stGated = IsTargetPowerGated(stGateKey, snap.Power, snap.TeamSig) -- [THÊM MỚI]
-						if stars == 0 and snap.Power >= recPwr and not stGated then -- [SỬA] đủ RecPower & không bị Cổng Power chặn thì đẩy ngay màn mới
-							if (not bestPush) or (recPwr < bestPush.RecPower) then -- [THÊM MỚI]
-								bestPush = { Stage = st, DiffId = diffId, DiffName = diffName, RecPower = recPwr, IsEggFarm = false, IsReplay = false } -- [SỬA]
-							end -- [THÊM MỚI]
-						elseif stars > 0 then -- [THÊM MỚI] màn đã thắng -> xét bù 3 sao lấy Pet Egg hoặc chọn làm bến farm Replay thay Infinite
-							if stars < 3 and diffId == 1 and not bestEggFarm and snap.Power >= (recPwr * 1.15) and not stGated then -- [SỬA]
-								bestEggFarm = { Stage = st, DiffId = diffId, DiffName = diffName, RecPower = recPwr, IsEggFarm = true, IsReplay = false } -- [SỬA]
-							end -- [THÊM MỚI]
-							if snap.Power >= (recPwr * 0.90) and not stGated then -- [SỬA] chọn màn đã thắng có độ khó & thứ tự cao nhất (ưu tiên màn Boss X-5) để farm lặp lại
-								local isBossSt = ((st % 5) == 0) -- [THÊM MỚI]
-								local replayScore = (diffId * 10000) + (st * 10) + (isBossSt and 4 or 0) -- [THÊM MỚI]
-								if (not bestReplay) or (replayScore > bestReplay.ReplayScore) then -- [THÊM MỚI]
-									bestReplay = { Stage = st, DiffId = diffId, DiffName = diffName, RecPower = recPwr, IsEggFarm = false, IsReplay = true, ReplayScore = replayScore } -- [THÊM MỚI]
-								end -- [THÊM MỚI]
-							end -- [THÊM MỚI]
+						local recPwr = (okRp and tonumber(rp)) or 3800
+						local stGateKey = "story:" .. tostring(st) .. ":" .. tostring(diffId)
+						local stGated = IsTargetPowerGated(stGateKey, snap.Power, snap.TeamSig)
+						if stars == 0 and snap.Power >= recPwr and not stGated then
+							if (not bestPush) or (recPwr < bestPush.RecPower) then
+								bestPush = { Stage = st, DiffId = diffId, DiffName = diffName, RecPower = recPwr, IsEggFarm = false, IsReplay = false }
+							end
+						elseif stars > 0 then
+							if stars < 3 and diffId == 1 and not bestEggFarm and snap.Power >= (recPwr * 1.15) and not stGated then
+								bestEggFarm = { Stage = st, DiffId = diffId, DiffName = diffName, RecPower = recPwr, IsEggFarm = true, IsReplay = false }
+							end
+							if snap.Power >= (recPwr * 0.90) and not stGated then
+								local replayScore = (recPwr * 1000) + (st * 10) + diffId
+								if (not bestReplay) or (replayScore > bestReplay.ReplayScore) then
+									bestReplay = { Stage = st, DiffId = diffId, DiffName = diffName, RecPower = recPwr, IsEggFarm = false, IsReplay = true, ReplayScore = replayScore }
+								end
+							end
 						end
 					end
 				end
 			end
 		end
 		snap.NextStoryTarget = bestPush or bestEggFarm
-		snap.BestReplayStoryTarget = bestReplay -- [THÊM MỚI]
-		if bestClearedStage > 0 then -- [THÊM MỚI]
-			pd.BestStoryText = FormatStoryStage(bestClearedStage) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		snap.BestReplayStoryTarget = bestReplay
+		if bestClearedStage > 0 then
+			pd.BestStoryText = FormatStoryStage(bestClearedStage)
+		end
 	end
-	end) -- [THÊM MỚI]
+	end)
 
-	-- [THÊM MỚI] Quét toàn bộ sự kiện Pixelmas Update 4 (Quests, Shop Daily/Lifetime, Quỹ dự phòng 3,475 Shards cho ngày mai & Frost Crystal)
-	local pxInfo = nil -- [THÊM MỚI]
-	RunBridgeSection("Pixelmas", function() -- [THÊM MỚI]
-	if Pixelmas and type(Pixelmas.Active) == "function" then -- [THÊM MỚI]
-		local okAct, isAct = SafeFnCall(Pixelmas.Active, now) -- [THÊM MỚI] truyền đúng tham số now xác minh từ V6B/V6C
-		if okAct and isAct == true then -- [THÊM MỚI]
-			local secPerDay = tonumber(Pixelmas.SecondsPerDay) or 86400 -- [THÊM MỚI]
-			local curDay = math.floor(now / secPerDay) -- [THÊM MỚI] khớp PixelmasUI:L2116 (State.Now() // Pixelmas.SecondsPerDay)
-			local pxData = type(data.pixelmas) == "table" and data.pixelmas or nil -- [THÊM MỚI]
-			local shards = math.floor(tonumber(pxData and pxData.shards) or 0) -- [THÊM MỚI]
-			local opened = math.floor(tonumber(pxData and pxData.opened) or 0) -- [THÊM MỚI]
-			local endAt = tonumber(Pixelmas.EndAt) or tonumber(LocalPlayer:GetAttribute("PixelmasEnd")) or 0 -- [THÊM MỚI]
-			local isFinalDay = (endAt > 0 and (endAt - now) < secPerDay) -- [THÊM MỚI] ngày cuối sự kiện không cần giữ quỹ ngày mai
+	local pxInfo = nil
+	RunBridgeSection("Pixelmas", function()
+	if Pixelmas and type(Pixelmas.Active) == "function" then
+		local okAct, isAct = SafeFnCall(Pixelmas.Active, now)
+		if okAct and isAct == true then
+			local secPerDay = tonumber(Pixelmas.SecondsPerDay) or 86400
+			local curDay = math.floor(now / secPerDay)
+			local pxData = type(data.pixelmas) == "table" and data.pixelmas or nil
+			local shards = math.floor(tonumber(pxData and pxData.shards) or 0)
+			local opened = math.floor(tonumber(pxData and pxData.opened) or 0)
+			local endAt = tonumber(Pixelmas.EndAt) or tonumber(LocalPlayer:GetAttribute("PixelmasEnd")) or 0
+			local isFinalDay = (endAt > 0 and (endAt - now) < secPerDay)
 
-			-- 1. Quét 6 dòng nhiệm vụ ngày Pixelmas (1..5 nhiệm vụ + 6 Bonus +120 Shards)
-			local claimSlots = {} -- [THÊM MỚI]
-			local needsKrampusQuest = false -- [THÊM MỚI]
-			local needsWavesQuest = false -- [THÊM MỚI] riêng quest Clear Waves (chỉ đếm ở Infinite/Story, mất ~3 giây ở 50x)
-			local needsWaveKillQuest = false -- [THÊM MỚI]
-			if type(Pixelmas.Rows) == "function" then -- [THÊM MỚI]
-				local okRows, rows = SafeFnCall(Pixelmas.Rows, data.quest, pxData, curDay) -- [THÊM MỚI] khớp PixelmasUI:L2123
-				if okRows and type(rows) == "table" then -- [THÊM MỚI]
-					for idx, row in ipairs(rows) do -- [THÊM MỚI]
-						if type(row) == "table" and not row.claimed then -- [THÊM MỚI]
-							local prog = tonumber(row.progress) or 0 -- [THÊM MỚI]
-							local goal = tonumber(row.goal) or 1 -- [THÊM MỚI]
-							if prog >= goal then -- [THÊM MỚI]
-								table.insert(claimSlots, { Slot = idx, Title = tostring(row.title or ("Slot " .. idx)), Reward = tonumber(row.reward) or 0 }) -- [THÊM MỚI]
-							else -- [THÊM MỚI]
-								local stKey = tostring(row.stat or "") -- [THÊM MỚI]
-								if stKey == "krampus" then -- [THÊM MỚI]
-									needsKrampusQuest = true -- [THÊM MỚI]
-								elseif stKey == "waves" then -- [THÊM MỚI]
-									needsWavesQuest = true -- [THÊM MỚI]
-									needsWaveKillQuest = true -- [THÊM MỚI]
-								elseif stKey == "kills" or stKey == "specials" or stKey == "bosses" then -- [THÊM MỚI]
-									needsWaveKillQuest = true -- [THÊM MỚI]
-								end -- [THÊM MỚI]
-							end -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
+			local claimSlots = {}
+			local needsKrampusQuest = false
+			local needsWavesQuest = false
+			local needsWaveKillQuest = false
+			if type(Pixelmas.Rows) == "function" then
+				local okRows, rows = SafeFnCall(Pixelmas.Rows, data.quest, pxData, curDay)
+				if okRows and type(rows) == "table" then
+					for idx, row in ipairs(rows) do
+						if type(row) == "table" and not row.claimed then
+							local prog = tonumber(row.progress) or 0
+							local goal = tonumber(row.goal) or 1
+							if prog >= goal then
+								table.insert(claimSlots, { Slot = idx, Title = tostring(row.title or ("Slot " .. idx)), Reward = tonumber(row.reward) or 0 })
+							else
+								local stKey = tostring(row.stat or "")
+								if stKey == "krampus" then
+									needsKrampusQuest = true
+								elseif stKey == "waves" then
+									needsWavesQuest = true
+									needsWaveKillQuest = true
+								elseif stKey == "kills" or stKey == "specials" or stKey == "bosses" then
+									needsWaveKillQuest = true
+								end
+							end
+						end
+					end
+				end
+			end
 
-			-- 2. Quét Pixelmas Shop theo đúng thứ tự yêu cầu:
-			--    DAILY (reset mỗi 24h lúc 07:00 VN): Pet Egg -> Arena Ticket -> 1,000 Ore -> 250 Crest Tokens
-			--    LIFETIME (cố định cả sự kiện, chỉ tiêu phần Shards dư trên quỹ dự phòng 3,475 cho ngày mai): Mythic Token -> Charm Capsule -> Santa Saw Pup -> Yule King
-			local function unwrapFlagNum(val, fallback) -- [THÊM MỚI]
-				if type(val) == "number" then return math.floor(val) end -- [THÊM MỚI]
-				if type(val) == "table" and type(val.Get) == "function" then -- [THÊM MỚI]
-					local okG, gv = SafeFnCall(val.Get, val) -- [THÊM MỚI]
-					if okG and tonumber(gv) then return math.floor(tonumber(gv)) end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				return fallback -- [THÊM MỚI]
-			end -- [THÊM MỚI]
+			local function unwrapFlagNum(val, fallback)
+				if type(val) == "number" then return math.floor(val) end
+				if type(val) == "table" and type(val.Get) == "function" then
+					local okG, gv = SafeFnCall(val.Get, val)
+					if okG and tonumber(gv) then return math.floor(tonumber(gv)) end
+				end
+				return fallback
+			end
 
-			local shopById = {} -- [THÊM MỚI]
-			local dailyFullCost = 0 -- [THÊM MỚI] tổng Shards cần cho 1 ngày full DAILY (3,475)
-			local dailyRemCost = 0 -- [THÊM MỚI] Shards còn cần để mua sạch DAILY hôm nay
-			local lifetimeRemCost = 0 -- [THÊM MỚI] Shards còn cần để mua sạch LIFETIME
-			if type(Pixelmas.Shop) == "table" and type(Pixelmas.Purchased) == "function" then -- [THÊM MỚI]
-				for _, item in ipairs(Pixelmas.Shop) do -- [THÊM MỚI]
-					if type(item) == "table" and item.Id then -- [THÊM MỚI]
-						local idStr = tostring(item.Id) -- [THÊM MỚI]
-						local price = unwrapFlagNum(item.Price, 100) -- [THÊM MỚI]
-						local limit = unwrapFlagNum(item.Limit, 1) -- [THÊM MỚI]
-						local isDaily = (item.Daily == true) -- [THÊM MỚI]
-						local okP, boughtVal = SafeFnCall(Pixelmas.Purchased, pxData, idStr, isDaily, curDay) -- [THÊM MỚI] khớp PixelmasUI:L1301
-						local bought = (okP and tonumber(boughtVal)) and math.floor(tonumber(boughtVal)) or 0 -- [THÊM MỚI]
-						local rem = math.max(0, limit - bought) -- [THÊM MỚI]
-						shopById[idStr] = { -- [THÊM MỚI]
-							Id = idStr, -- [THÊM MỚI]
-							Name = tostring(item.Name or idStr), -- [THÊM MỚI]
-							Daily = isDaily, -- [THÊM MỚI]
-							Price = price, -- [THÊM MỚI]
-							Limit = limit, -- [THÊM MỚI]
-							Bought = bought, -- [THÊM MỚI]
-							Remaining = rem, -- [THÊM MỚI]
-						} -- [THÊM MỚI]
-						if isDaily then -- [THÊM MỚI]
-							dailyFullCost = dailyFullCost + (price * limit) -- [THÊM MỚI]
-							dailyRemCost = dailyRemCost + (price * rem) -- [THÊM MỚI]
-						else -- [THÊM MỚI]
-							lifetimeRemCost = lifetimeRemCost + (price * rem) -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
+			local shopById = {}
+			local dailyFullCost = 0
+			local dailyRemCost = 0
+			local lifetimeRemCost = 0
+			if type(Pixelmas.Shop) == "table" and type(Pixelmas.Purchased) == "function" then
+				for _, item in ipairs(Pixelmas.Shop) do
+					if type(item) == "table" and item.Id then
+						local idStr = tostring(item.Id)
+						local price = unwrapFlagNum(item.Price, 100)
+						local limit = unwrapFlagNum(item.Limit, 1)
+						local isDaily = (item.Daily == true)
+						local okP, boughtVal = SafeFnCall(Pixelmas.Purchased, pxData, idStr, isDaily, curDay)
+						local bought = (okP and tonumber(boughtVal)) and math.floor(tonumber(boughtVal)) or 0
+						local rem = math.max(0, limit - bought)
+						shopById[idStr] = {
+							Id = idStr,
+							Name = tostring(item.Name or idStr),
+							Daily = isDaily,
+							Price = price,
+							Limit = limit,
+							Bought = bought,
+							Remaining = rem,
+						}
+						if isDaily then
+							dailyFullCost = dailyFullCost + (price * limit)
+							dailyRemCost = dailyRemCost + (price * rem)
+						else
+							lifetimeRemCost = lifetimeRemCost + (price * rem)
+						end
+					end
+				end
+			end
 
-			local tomorrowReserve = isFinalDay and 0 or dailyFullCost -- [THÊM MỚI] giữ sàn 3,475 Shards cho ngày mai reset (trừ ngày cuối)
-			local nextShopBuy = nil -- [THÊM MỚI]
-			local DAILY_BUY_ORDER = { "egg", "ticket", "ore", "crest" } -- [THÊM MỚI] thứ tự mua Daily chốt với người dùng: Pet Egg -> Arena Ticket -> Ore -> Crest
-			for _, idStr in ipairs(DAILY_BUY_ORDER) do -- [THÊM MỚI]
-				local it = shopById[idStr] -- [THÊM MỚI]
-				if it and it.Remaining > 0 and shards >= it.Price then -- [THÊM MỚI]
-					nextShopBuy = { CurDay = curDay, Id = it.Id, Purchased = it.Bought, Price = it.Price, Name = it.Name, Daily = true } -- [THÊM MỚI]
-					break -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			if (not nextShopBuy) and dailyRemCost <= 0 then -- [THÊM MỚI] mua xong sạch DAILY hôm nay -> xét mua LIFETIME bằng phần Shards vượt trên quỹ ngày mai!
-				local LIFETIME_BUY_ORDER = { "mythic", "capsule", "santa", "yule" } -- [THÊM MỚI]
-				for _, idStr in ipairs(LIFETIME_BUY_ORDER) do -- [THÊM MỚI]
-					local it = shopById[idStr] -- [THÊM MỚI]
-					if it and it.Remaining > 0 and (shards - it.Price) >= tomorrowReserve then -- [THÊM MỚI]
-						nextShopBuy = { CurDay = curDay, Id = it.Id, Purchased = it.Bought, Price = it.Price, Name = it.Name, Daily = false } -- [THÊM MỚI]
-						break -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
+			local tomorrowReserve = isFinalDay and 0 or dailyFullCost
+			local nextShopBuy = nil
+			local DAILY_BUY_ORDER = { "egg", "ticket", "ore", "crest" }
+			for _, idStr in ipairs(DAILY_BUY_ORDER) do
+				local it = shopById[idStr]
+				if it and it.Remaining > 0 and shards >= it.Price then
+					nextShopBuy = { CurDay = curDay, Id = it.Id, Purchased = it.Bought, Price = it.Price, Name = it.Name, Daily = true }
+					break
+				end
+			end
+			if (not nextShopBuy) and dailyRemCost <= 0 then
+				local LIFETIME_BUY_ORDER = { "mythic", "capsule", "santa", "yule" }
+				for _, idStr in ipairs(LIFETIME_BUY_ORDER) do
+					local it = shopById[idStr]
+					if it and it.Remaining > 0 and (shards - it.Price) >= tomorrowReserve then
+						nextShopBuy = { CurDay = curDay, Id = it.Id, Purchased = it.Bought, Price = it.Price, Name = it.Name, Daily = false }
+						break
+					end
+				end
+			end
 
-			-- 3. Quay Frost Crystal khi đã mua xong full Shop (DAILY hôm nay + LIFETIME) và dư Shards trên quỹ dự phòng ngày mai!
-			local crystalPrice = (type(Pixelmas.CrystalPrice) == "function" and tonumber(SafeFnResult(Pixelmas.CrystalPrice))) or 200 -- [SỬA]
-			local crystalOpenBatch = nil -- [THÊM MỚI]
-			if (not nextShopBuy) and dailyRemCost <= 0 and (lifetimeRemCost <= 0 or isFinalDay) and crystalPrice > 0 then -- [THÊM MỚI]
-				local surplus = shards - tomorrowReserve -- [THÊM MỚI]
-				if surplus >= crystalPrice then -- [THÊM MỚI]
-					local batchN = (surplus >= crystalPrice * 10 and 10) or (surplus >= crystalPrice * 3 and 3) or 1 -- [THÊM MỚI] khớp nút {1, 3, 10} trong PixelmasUI:L1977
-					crystalOpenBatch = { Count = batchN, Opened = opened, Price = crystalPrice } -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
+			local crystalPrice = (type(Pixelmas.CrystalPrice) == "function" and tonumber(SafeFnResult(Pixelmas.CrystalPrice))) or 200
+			local crystalOpenBatch = nil
+			if (not nextShopBuy) and dailyRemCost <= 0 and (lifetimeRemCost <= 0 or isFinalDay) and crystalPrice > 0 then
+				local surplus = shards - tomorrowReserve
+				if surplus >= crystalPrice then
+					local batchN = (surplus >= crystalPrice * 10 and 10) or (surplus >= crystalPrice * 3 and 3) or 1
+					crystalOpenBatch = { Count = batchN, Opened = opened, Price = crystalPrice }
+				end
+			end
 
-			pxInfo = { -- [THÊM MỚI]
-				Active = true, -- [THÊM MỚI]
-				CurDay = curDay, -- [THÊM MỚI]
-				Shards = shards, -- [THÊM MỚI]
-				Opened = opened, -- [THÊM MỚI]
-				ClaimSlots = claimSlots, -- [THÊM MỚI]
-				NeedsKrampusQuest = needsKrampusQuest, -- [THÊM MỚI]
-				NeedsWavesQuest = needsWavesQuest, -- [THÊM MỚI]
-				NeedsWaveKillQuest = needsWaveKillQuest, -- [THÊM MỚI]
-				DailyFullCost = dailyFullCost, -- [THÊM MỚI]
-				DailyRemainingCost = dailyRemCost, -- [THÊM MỚI]
-				LifetimeRemainingCost = lifetimeRemCost, -- [THÊM MỚI]
-				TomorrowReserve = tomorrowReserve, -- [THÊM MỚI]
-				ShardsNeedForDailyAndTomorrow = dailyRemCost + tomorrowReserve, -- [THÊM MỚI]
-				NextShopBuy = nextShopBuy, -- [THÊM MỚI]
-				CrystalOpenBatch = crystalOpenBatch, -- [THÊM MỚI]
-			} -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	snap.Pixelmas = pxInfo -- [THÊM MỚI]
-	end) -- [THÊM MỚI]
+			pxInfo = {
+				Active = true,
+				CurDay = curDay,
+				Shards = shards,
+				Opened = opened,
+				ClaimSlots = claimSlots,
+				NeedsKrampusQuest = needsKrampusQuest,
+				NeedsWavesQuest = needsWavesQuest,
+				NeedsWaveKillQuest = needsWaveKillQuest,
+				DailyFullCost = dailyFullCost,
+				DailyRemainingCost = dailyRemCost,
+				LifetimeRemainingCost = lifetimeRemCost,
+				TomorrowReserve = tomorrowReserve,
+				ShardsNeedForDailyAndTomorrow = dailyRemCost + tomorrowReserve,
+				NextShopBuy = nextShopBuy,
+				CrystalOpenBatch = crystalOpenBatch,
+			}
+		end
+	end
+	snap.Pixelmas = pxInfo
+	end)
 
-	-- [SỬA] Tính toán kế hoạch Solo Raid chuẩn xác từ Shared.Raid + Dự đoán khắc hệ/đội hình + Cổng Power (KHÔNG khóa cứng theo phút!) + Chiến lược Krampus Blizzard
-	RunBridgeSection("Raid", function() -- [THÊM MỚI]
-		local VERIFIED_RAID_REC = { -- [SỬA] cập nhật chuẩn Rec. Power Krampus từ 3 ảnh thực tế & Raid.Rec('krampus', 1..3)
-			krampus = { [1] = 35000, [2] = 81000, [3] = 158000 }, -- [SỬA] Normal 35,000 / Nightmare 81,000 / Blizzard 158,000
-			raid_gun = { [1] = 30000, [2] = 69000, [3] = 135000 }, -- [THÊM MỚI] Arsenal Horror
-			rb_golem = { [1] = 37000, [2] = 86000, [3] = 168000 }, -- [THÊM MỚI] Siege Golem
-			rb_twin = { [1] = 57000, [2] = 132000, [3] = 258000 }, -- [THÊM MỚI] Twin Devils
-			rb_void = { [1] = 35000, [2] = 80000, [3] = 155000 }, -- [THÊM MỚI]
-			rb_skull = { [1] = 35000, [2] = 80000, [3] = 155000 }, -- [THÊM MỚI]
-		} -- [THÊM MỚI]
-		local RAID_KEY_LABELS = { -- [THÊM MỚI]
-			krampus = "Krampus", -- [THÊM MỚI] Boss Raid sự kiện Update 4 rơi Glacier Leash & Frost Shards
-			raid_gun = "Arsenal Horror", -- [THÊM MỚI]
-			rb_golem = "Siege Golem", -- [THÊM MỚI]
-			rb_twin = "Twin Devils", -- [THÊM MỚI]
-			rb_void = "Void", -- [THÊM MỚI]
-			rb_skull = "Skeleton Knight", -- [THÊM MỚI]
-		} -- [THÊM MỚI]
-		local function getDiffLabel(bKey, dId) -- [SỬA] Krampus bậc 3 là "Blizzard" (các Boss khác là "Abyss")
+	RunBridgeSection("Raid", function()
+		local VERIFIED_RAID_REC = {
+			krampus = { [1] = 35000, [2] = 81000, [3] = 158000 },
+			raid_gun = { [1] = 30000, [2] = 69000, [3] = 135000 },
+			rb_golem = { [1] = 37000, [2] = 86000, [3] = 168000 },
+			rb_twin = { [1] = 57000, [2] = 132000, [3] = 258000 },
+			rb_void = { [1] = 35000, [2] = 80000, [3] = 155000 },
+			rb_skull = { [1] = 35000, [2] = 80000, [3] = 155000 },
+		}
+		local RAID_KEY_LABELS = {
+			krampus = "Krampus",
+			raid_gun = "Arsenal Horror",
+			rb_golem = "Siege Golem",
+			rb_twin = "Twin Devils",
+			rb_void = "Void",
+			rb_skull = "Skeleton Knight",
+		}
+		local function getDiffLabel(bKey, dId)
 			if dId == 3 then
 				return (bKey == "krampus") and "Blizzard" or "Abyss"
 			elseif dId == 2 then
@@ -4018,493 +4304,480 @@ local function RunDataBridgeSnapshot()
 			end
 			return "Normal"
 		end
-		local liveBossKeys = (Raid and type(Raid.List) == "table" and #Raid.List > 0 and Raid.List) or { "raid_gun", "rb_golem", "rb_twin" } -- [THÊM MỚI]
-		local liveSet = {} -- [THÊM MỚI]
-		for _, bk in ipairs(liveBossKeys) do -- [THÊM MỚI]
-			liveSet[tostring(bk)] = true -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		local krampusLive = false -- [THÊM MỚI]
-		if Raid and type(Raid.Bosses) == "table" and Raid.Bosses.krampus ~= nil then -- [SỬA] truyền chuẩn now cho Pixelmas.Active(now)
-			local krFlag = Raid.KrampusEnabled -- [THÊM MỚI]
-			local krOn = (type(krFlag) == "table" and ((type(krFlag.Get) == "function" and SafeFnResult(krFlag.Get, krFlag) == true) or krFlag.Value == true)) or (krFlag == true) -- [SỬA]
-			local pxActiveNow = (pxInfo ~= nil and pxInfo.Active == true) -- [SỬA] không gọi thiếu tham số now như bản cũ!
-			if krOn and pxActiveNow then -- [THÊM MỚI]
-				liveSet["krampus"] = true -- [THÊM MỚI]
-				krampusLive = true -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		local liveBossKeys = (Raid and type(Raid.List) == "table" and #Raid.List > 0 and Raid.List) or { "raid_gun", "rb_golem", "rb_twin" }
+		local liveSet = {}
+		for _, bk in ipairs(liveBossKeys) do
+			liveSet[tostring(bk)] = true
+		end
+		local krampusLive = false
+		if Raid and type(Raid.Bosses) == "table" and Raid.Bosses.krampus ~= nil then
+			local krFlag = Raid.KrampusEnabled
+			local krOn = (type(krFlag) == "table" and ((type(krFlag.Get) == "function" and SafeFnResult(krFlag.Get, krFlag) == true) or krFlag.Value == true)) or (krFlag == true)
+			local pxActiveNow = (pxInfo ~= nil and pxInfo.Active == true)
+			if krOn and pxActiveNow then
+				liveSet["krampus"] = true
+				krampusLive = true
+			end
+		end
 
-		local curTeamObjs = {} -- [THÊM MỚI] danh sách 4 tướng đang ra trận để tính EffectivePower khắc hệ + vai trò
-		for _, tk in ipairs(snap.CurrentTeam4) do -- [THÊM MỚI]
-			if heroByKey[tk] then -- [THÊM MỚI]
-				table.insert(curTeamObjs, heroByKey[tk]) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		local curTeamObjs = {}
+		for _, tk in ipairs(snap.CurrentTeam4) do
+			if heroByKey[tk] then
+				table.insert(curTeamObjs, heroByKey[tk])
+			end
+		end
 
-		local function getRaidRec(bKey, dId) -- [THÊM MỚI]
-			if Raid and type(Raid.Rec) == "function" then -- [THÊM MỚI]
-				local okRr, rr = SafeFnCall(Raid.Rec, bKey, dId) -- [THÊM MỚI]
-				if okRr and tonumber(rr) and tonumber(rr) > 0 then -- [THÊM MỚI]
-					return math.floor(tonumber(rr)) -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			return (VERIFIED_RAID_REC[bKey] and VERIFIED_RAID_REC[bKey][dId]) or 30000 -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		local function getRaidRec(bKey, dId)
+			if Raid and type(Raid.Rec) == "function" then
+				local okRr, rr = SafeFnCall(Raid.Rec, bKey, dId)
+				if okRr and tonumber(rr) and tonumber(rr) > 0 then
+					return math.floor(tonumber(rr))
+				end
+			end
+			return (VERIFIED_RAID_REC[bKey] and VERIFIED_RAID_REC[bKey][dId]) or 30000
+		end
 
-		local function isRaidTierBlocked(bKey, dId) -- [SỬA] dùng hoàn toàn Cổng Power thông minh (KHÔNG khóa cứng 10 phút!)
+		local function isRaidTierBlocked(bKey, dId)
 			return IsTargetPowerGated("raid:" .. tostring(bKey) .. ":" .. tostring(dId), snap.Power, snap.TeamSig)
-		end -- [SỬA]
+		end
 
-		local function pickBestDiffForBoss(bKey) -- [SỬA] dùng Sức mạnh thực chiến (EffectivePower tính khắc hệ Elements + Tank/Healer) & Cổng Power!
-			local effPwr = EstimateEffectivePowerForBoss(snap.Power, bKey, curTeamObjs, Elements, Raid) -- [THÊM MỚI]
-			local prefD = tostring(Config.Combat.PreferredDifficulty or "Highest") -- [THÊM MỚI]
-			if prefD ~= "Highest" then -- [THÊM MỚI]
-				local fixedId = ((prefD == "Abyss" or prefD == "Blizzard") and 3) or (prefD == "Nightmare" and 2) or 1 -- [SỬA]
-				local rc = getRaidRec(bKey, fixedId) -- [THÊM MỚI]
-				if effPwr >= rc and not isRaidTierBlocked(bKey, fixedId) then -- [SỬA]
-					return fixedId, rc -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				return nil, rc -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			for dId = 3, 1, -1 do -- [THÊM MỚI]
-				local rc = getRaidRec(bKey, dId) -- [THÊM MỚI]
-				if effPwr >= rc and not isRaidTierBlocked(bKey, dId) then -- [SỬA]
-					return dId, rc -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			return nil, getRaidRec(bKey, 1) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		local function pickBestDiffForBoss(bKey)
+			local effPwr = EstimateEffectivePowerForBoss(snap.Power, bKey, curTeamObjs, Elements, Raid)
+			local prefD = tostring(Config.Combat.PreferredDifficulty or "Highest")
+			if prefD ~= "Highest" then
+				local fixedId = ((prefD == "Abyss" or prefD == "Blizzard") and 3) or (prefD == "Nightmare" and 2) or 1
+				local rc = getRaidRec(bKey, fixedId)
+				if effPwr >= rc and not isRaidTierBlocked(bKey, fixedId) then
+					return fixedId, rc
+				end
+				return nil, rc
+			end
+			for dId = 3, 1, -1 do
+				local rc = getRaidRec(bKey, dId)
+				if effPwr >= rc and not isRaidTierBlocked(bKey, dId) then
+					return dId, rc
+				end
+			end
+			return nil, getRaidRec(bKey, 1)
+		end
 
-		-- 0. Chiến lược Krampus Raid Update 4 theo đúng yêu cầu:
-		--    - Đủ sức thắng BLIZZARD (158,000, diffId=3) -> LUÔN ưu tiên farm Krampus Blizzard kiếm Shards mua full Shop + quay Frost Crystal!
-		--    - Chưa thắng được BLIZZARD -> chỉ ưu tiên Krampus (Normal 35K / Nightmare 81K) tới khi mua xong DAILY hôm nay + đủ quỹ 3,475 Shards cho ngày mai (+ xong Quest Krampus), sau đó quay lại farm thường kéo lực chiến lên 158K!
-		local krampusUrgentPlan = nil -- [THÊM MỚI]
-		if krampusLive and pxInfo then -- [THÊM MỚI]
-			local krDiff, krRec = pickBestDiffForBoss("krampus") -- [THÊM MỚI]
-			local canBlizzard = (krDiff == 3) -- [THÊM MỚI]
-			local needDailyOrTomorrowShards = (pxInfo.Shards < pxInfo.ShardsNeedForDailyAndTomorrow) or (pxInfo.DailyRemainingCost > 0) -- [THÊM MỚI]
-			local wantKrampusNow = canBlizzard or (krDiff ~= nil and (needDailyOrTomorrowShards or pxInfo.NeedsKrampusQuest)) -- [THÊM MỚI]
-			pxInfo.CanBeatBlizzard = canBlizzard -- [THÊM MỚI]
-			pxInfo.BestKrampusDiff = krDiff -- [THÊM MỚI]
-			pxInfo.WantKrampusPriority = wantKrampusNow -- [THÊM MỚI]
-			if wantKrampusNow and krDiff ~= nil then -- [THÊM MỚI]
-				krampusUrgentPlan = { -- [THÊM MỚI]
-					BossKey = "krampus", -- [THÊM MỚI]
-					DiffId = krDiff, -- [THÊM MỚI]
-					RecPower = krRec, -- [THÊM MỚI]
-					UrgentMedal = false, -- [THÊM MỚI]
-					UrgentPixelmas = true, -- [THÊM MỚI]
-					IsBlizzardFarm = canBlizzard, -- [THÊM MỚI]
-				} -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		local krampusUrgentPlan = nil
+		if krampusLive and pxInfo then
+			local krDiff, krRec = pickBestDiffForBoss("krampus")
+			local canBlizzard = (krDiff == 3)
+			local needDailyOrTomorrowShards = (pxInfo.Shards < pxInfo.ShardsNeedForDailyAndTomorrow) or (pxInfo.DailyRemainingCost > 0)
+			local wantKrampusNow = canBlizzard or (krDiff ~= nil and (needDailyOrTomorrowShards or pxInfo.NeedsKrampusQuest))
+			pxInfo.CanBeatBlizzard = canBlizzard
+			pxInfo.BestKrampusDiff = krDiff
+			pxInfo.WantKrampusPriority = wantKrampusNow
+			if wantKrampusNow and krDiff ~= nil then
+				krampusUrgentPlan = {
+					BossKey = "krampus",
+					DiffId = krDiff,
+					RecPower = krRec,
+					UrgentMedal = false,
+					UrgentPixelmas = true,
+					IsBlizzardFarm = canBlizzard,
+				}
+			end
+		end
 
-		-- 1. Kiểm tra tướng Lv.60 chưa Awaken đang cần đúng Medal của Raid Boss nào
-		local medalBossWanted = nil -- [THÊM MỚI]
-		for _, h in ipairs(ownedHeroesList) do -- [THÊM MỚI]
-			if h.NeedsRaidMedal then -- [THÊM MỚI]
-				local mb = nil -- [THÊM MỚI]
-				if Raid and type(Raid.MedalBoss) == "function" then -- [THÊM MỚI]
-					local okMb, resMb = SafeFnCall(Raid.MedalBoss, h.Key) -- [THÊM MỚI]
-					if okMb and type(resMb) == "string" and liveSet[resMb] then -- [THÊM MỚI]
-						mb = resMb -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				if not mb then -- [THÊM MỚI]
-					local metaH = META_DB.Heroes[h.Name] or META_DB.Heroes[h.BaseName] -- [THÊM MỚI]
-					local raidFallbackMap = { ["Twin Devils"] = "rb_twin", ["Siege Golem"] = "rb_golem", ["Arsenal Horror"] = "raid_gun", ["Void"] = "rb_void", ["Skeleton Knight"] = "rb_skull" } -- [SỬA] phủ đủ 5 Boss Raid rơi Awakening Medal
-					local candMb = metaH and metaH.AwakenRaid and raidFallbackMap[metaH.AwakenRaid] or nil -- [THÊM MỚI]
-					if candMb and liveSet[candMb] then -- [SỬA]
-						mb = candMb -- [SỬA]
-					end -- [SỬA]
-				end -- [THÊM MỚI]
-				if mb then -- [THÊM MỚI]
-					local dId, rc = pickBestDiffForBoss(mb) -- [THÊM MỚI]
-					if dId then -- [THÊM MỚI]
-						medalBossWanted = { BossKey = mb, DiffId = dId, RecPower = rc, UrgentMedal = true } -- [THÊM MỚI]
-						break -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		local medalBossWanted = nil
+		for _, h in ipairs(ownedHeroesList) do
+			if h.NeedsRaidMedal then
+				local mb = nil
+				if Raid and type(Raid.MedalBoss) == "function" then
+					local okMb, resMb = SafeFnCall(Raid.MedalBoss, h.Key)
+					if okMb and type(resMb) == "string" and liveSet[resMb] then
+						mb = resMb
+					end
+				end
+				if not mb then
+					local metaH = META_DB.Heroes[h.Name] or META_DB.Heroes[h.BaseName]
+					local raidFallbackMap = { ["Twin Devils"] = "rb_twin", ["Siege Golem"] = "rb_golem", ["Arsenal Horror"] = "raid_gun", ["Void"] = "rb_void", ["Skeleton Knight"] = "rb_skull" }
+					local candMb = metaH and metaH.AwakenRaid and raidFallbackMap[metaH.AwakenRaid] or nil
+					if candMb and liveSet[candMb] then
+						mb = candMb
+					end
+				end
+				if mb then
+					local dId, rc = pickBestDiffForBoss(mb)
+					if dId then
+						medalBossWanted = { BossKey = mb, DiffId = dId, RecPower = rc, UrgentMedal = true }
+						break
+					end
+				end
+			end
+		end
 
-		-- Ưu tiên: Nếu chưa đạt Blizzard mà đang cần Medal để Awaken nâng lực chiến lên Blizzard -> lấy Medal xong quay lại Krampus; nếu đang thiếu Daily/Tomorrow Shards hoặc đã đạt Blizzard -> ưu tiên Krampus số 1!
-		local prefName = tostring(Config.Combat.PreferredRaid or "Auto") -- [SỬA]
-		local chosenPlan = nil -- [SỬA]
-		if prefName == "Auto" then -- [THÊM MỚI]
-			if krampusUrgentPlan and (krampusUrgentPlan.IsBlizzardFarm or not medalBossWanted) then -- [THÊM MỚI]
-				chosenPlan = krampusUrgentPlan -- [THÊM MỚI]
-			elseif medalBossWanted then -- [THÊM MỚI]
-				chosenPlan = medalBossWanted -- [THÊM MỚI]
-			elseif krampusUrgentPlan then -- [THÊM MỚI]
-				chosenPlan = krampusUrgentPlan -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		else -- [THÊM MỚI]
-			chosenPlan = medalBossWanted -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		local prefName = tostring(Config.Combat.PreferredRaid or "Auto")
+		local chosenPlan = nil
+		if prefName == "Auto" then
+			if krampusUrgentPlan and (krampusUrgentPlan.IsBlizzardFarm or not medalBossWanted) then
+				chosenPlan = krampusUrgentPlan
+			elseif medalBossWanted then
+				chosenPlan = medalBossWanted
+			elseif krampusUrgentPlan then
+				chosenPlan = krampusUrgentPlan
+			end
+		else
+			chosenPlan = medalBossWanted
+		end
 
-		if not chosenPlan then -- [THÊM MỚI]
-			local orderKeys = {} -- [THÊM MỚI]
-			if prefName ~= "Auto" then -- [THÊM MỚI]
-				local kMap = { ["Krampus"] = "krampus", ["Twin Devils"] = "rb_twin", ["Siege Golem"] = "rb_golem", ["Arsenal Horror"] = "raid_gun", ["Skeleton Knight"] = "rb_skull", ["Void"] = "rb_void" } -- [SỬA] hỗ trợ thêm Krampus Raid Update 4
-				if kMap[prefName] then -- [THÊM MỚI]
-					table.insert(orderKeys, kMap[prefName]) -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			-- Nếu chưa đạt Blizzard và đã tích đủ quỹ Daily+Ngày mai -> tạm ưu tiên Raid thường (Twin/Golem/Arsenal) rơi Gear mạnh nâng Power lên 158K trước!
-			local allowKrampusFallback = (prefName == "Krampus") or (not pxInfo) or (pxInfo.WantKrampusPriority == true) -- [THÊM MỚI]
-			local ownedGearTypeSet = {} -- [THÊM MỚI]
-			for _, g in ipairs(ownedGearList) do -- [THÊM MỚI]
-				ownedGearTypeSet[g.TypeKey] = true -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			local secretMap = (Raid and type(Raid.SecretPiece) == "table" and Raid.SecretPiece) or { krampus = "glacier_leash", rb_twin = "eq_tw_scythe", raid_gun = "eq_rd_maw", rb_golem = "eq_gl_staff" } -- [SỬA]
-			for _, bk in ipairs({ "krampus", "rb_twin", "raid_gun", "rb_golem", "rb_void", "rb_skull" }) do -- [SỬA]
-				if liveSet[bk] and (bk ~= "krampus" or allowKrampusFallback) and secretMap[bk] and not ownedGearTypeSet[secretMap[bk]] then -- [SỬA]
-					table.insert(orderKeys, bk) -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			for _, bk in ipairs({ "krampus", "rb_twin", "rb_golem", "raid_gun" }) do -- [SỬA]
-				if liveSet[bk] and (bk ~= "krampus" or allowKrampusFallback) then -- [SỬA]
-					table.insert(orderKeys, bk) -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			local firstUnblocked, firstCleared = nil, nil -- [THÊM MỚI]
-			local hasActiveRaidGate = false -- [SỬA] kiểm tra Cổng Power riêng cho nhóm Raid
-			for gk in pairs(ScriptStorage.Stats.TargetPowerGates) do -- [THÊM MỚI]
-				if string.sub(gk, 1, 5) == "raid:" then -- [THÊM MỚI]
-					hasActiveRaidGate = true -- [THÊM MỚI]
-					break -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			local triedBk = {} -- [THÊM MỚI]
-			for _, bk in ipairs(orderKeys) do -- [THÊM MỚI]
-				if not triedBk[bk] then -- [THÊM MỚI]
-					triedBk[bk] = true -- [THÊM MỚI]
-					local dId, rc = pickBestDiffForBoss(bk) -- [THÊM MỚI]
-					if dId then -- [THÊM MỚI]
-						local candPlan = { BossKey = bk, DiffId = dId, RecPower = rc, UrgentMedal = false } -- [THÊM MỚI]
-						if not firstUnblocked then -- [THÊM MỚI]
-							firstUnblocked = candPlan -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-						if ScriptStorage.Stats.ClearedRaidTiers[tostring(bk) .. ":" .. tostring(dId)] then -- [THÊM MỚI]
-							firstCleared = candPlan -- [THÊM MỚI]
-							break -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-						if not hasActiveRaidGate then -- [SỬA] bình thường chưa thua bậc nào thì đánh ngay mục tiêu ưu tiên số 1
-							break -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			chosenPlan = (hasActiveRaidGate and firstCleared) or firstUnblocked -- [SỬA] vừa thua bậc cao thì ưu tiên lùi về bậc Raid thấp hơn đã thắng ngay (0 giây chờ!)
-		end -- [THÊM MỚI]
+		if not chosenPlan then
+			local orderKeys = {}
+			if prefName ~= "Auto" then
+				local kMap = { ["Krampus"] = "krampus", ["Twin Devils"] = "rb_twin", ["Siege Golem"] = "rb_golem", ["Arsenal Horror"] = "raid_gun", ["Skeleton Knight"] = "rb_skull", ["Void"] = "rb_void" }
+				if kMap[prefName] then
+					table.insert(orderKeys, kMap[prefName])
+				end
+			end
+			local allowKrampusFallback = (prefName == "Krampus") or (not pxInfo) or (pxInfo.WantKrampusPriority == true)
+			local ownedGearTypeSet = {}
+			for _, g in ipairs(ownedGearList) do
+				ownedGearTypeSet[g.TypeKey] = true
+			end
+			local secretMap = (Raid and type(Raid.SecretPiece) == "table" and Raid.SecretPiece) or { krampus = "glacier_leash", rb_twin = "eq_tw_scythe", raid_gun = "eq_rd_maw", rb_golem = "eq_gl_staff" }
+			for _, bk in ipairs({ "krampus", "rb_twin", "raid_gun", "rb_golem", "rb_void", "rb_skull" }) do
+				if liveSet[bk] and (bk ~= "krampus" or allowKrampusFallback) and secretMap[bk] and not ownedGearTypeSet[secretMap[bk]] then
+					table.insert(orderKeys, bk)
+				end
+			end
+			for _, bk in ipairs({ "krampus", "rb_twin", "rb_golem", "raid_gun" }) do
+				if liveSet[bk] and (bk ~= "krampus" or allowKrampusFallback) then
+					table.insert(orderKeys, bk)
+				end
+			end
+			local firstUnblocked, firstCleared = nil, nil
+			local hasActiveRaidGate = false
+			for gk in pairs(ScriptStorage.Stats.TargetPowerGates) do
+				if string.sub(gk, 1, 5) == "raid:" then
+					hasActiveRaidGate = true
+					break
+				end
+			end
+			local triedBk = {}
+			for _, bk in ipairs(orderKeys) do
+				if not triedBk[bk] then
+					triedBk[bk] = true
+					local dId, rc = pickBestDiffForBoss(bk)
+					if dId then
+						local candPlan = { BossKey = bk, DiffId = dId, RecPower = rc, UrgentMedal = false }
+						if not firstUnblocked then
+							firstUnblocked = candPlan
+						end
+						if ScriptStorage.Stats.ClearedRaidTiers[tostring(bk) .. ":" .. tostring(dId)] then
+							firstCleared = candPlan
+							break
+						end
+						if not hasActiveRaidGate then
+							break
+						end
+					end
+				end
+			end
+			chosenPlan = (hasActiveRaidGate and firstCleared) or firstUnblocked
+		end
 
-		if chosenPlan then -- [THÊM MỚI]
-			local bObj = Raid and type(Raid.Bosses) == "table" and Raid.Bosses[chosenPlan.BossKey] or nil -- [THÊM MỚI]
-			chosenPlan.BossName = (type(bObj) == "table" and tostring(bObj.name)) or RAID_KEY_LABELS[chosenPlan.BossKey] or chosenPlan.BossKey -- [THÊM MỚI]
-			chosenPlan.DiffName = getDiffLabel(chosenPlan.BossKey, chosenPlan.DiffId) -- [SỬA] hiển thị chuẩn "Blizzard" cho Krampus bậc 3
-			snap.OptimalRaidPlan = chosenPlan -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end) -- [SỬA]
+		if chosenPlan then
+			local bObj = Raid and type(Raid.Bosses) == "table" and Raid.Bosses[chosenPlan.BossKey] or nil
+			chosenPlan.BossName = (type(bObj) == "table" and tostring(bObj.name)) or RAID_KEY_LABELS[chosenPlan.BossKey] or chosenPlan.BossKey
+			chosenPlan.DiffName = getDiffLabel(chosenPlan.BossKey, chosenPlan.DiffId)
+			snap.OptimalRaidPlan = chosenPlan
+		end
+	end)
 
-	RunBridgeSection("Tavern", function() -- [THÊM MỚI]
-	-- [SỬA] Quét Tavern Quest Board chuẩn V10 (chỉ hoạt động khi đã vào Guild; tự thu hoạch, ghép đội dự bị tối ưu FULL LOOT & dùng NEW BOARD: FREE)
-	if Tavern and (#snap.GuildId > 0 or type(data.tav) == "table") then -- [SỬA]
-		local tavNow = (type(Tavern.Now) == "function" and tonumber(SafeFnResult(Tavern.Now))) or now -- [SỬA]
-		local slotCap = snap.RawPassOwn.vip and (tonumber(Tavern.VipSlots) or 4) or (tonumber(Tavern.Slots) or 3) -- [SỬA] dùng quyền VIP thật của Server
-		local questCap = snap.RawPassOwn.vip and (tonumber(Tavern.VipQuest) or 4) or ((tonumber(Tavern.VipQuest) or 4) - 1) -- [THÊM MỚI]
-		local activeRunCount = 0 -- [SỬA]
-		local inAnyRunSet = {} -- [THÊM MỚI] đánh dấu mọi tướng đang kẹt trong các ô s1..s4 (kể cả đoàn vừa về chưa collect) giống Client.TavernUI:239
-		if type(Tavern.Runs) == "function" then -- [THÊM MỚI]
-			local okRn, runList = SafeFnCall(Tavern.Runs, data, tavNow) -- [THÊM MỚI]
-			if okRn and type(runList) == "table" then -- [THÊM MỚI]
-				for _, e in ipairs(runList) do -- [THÊM MỚI]
-					if type(e) == "table" and e.slot then -- [THÊM MỚI]
-						if type(e.run) == "table" and type(e.run.f) == "table" then -- [THÊM MỚI]
-							for _, fk in ipairs(e.run.f) do -- [THÊM MỚI]
-								inAnyRunSet[tostring(fk)] = true -- [THÊM MỚI]
-							end -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-						if (tonumber(e.left) or 0) <= 0 then -- [THÊM MỚI]
-							table.insert(snap.TavernCollectSlots, tostring(e.slot)) -- [SỬA] truyền chuẩn mã chuỗi "s1".."s4"
-						elseif (tonumber(e.i) or 1) <= slotCap then -- [THÊM MỚI]
-							activeRunCount = activeRunCount + 1 -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+	RunBridgeSection("Tavern", function()
+	if Tavern and (#snap.GuildId > 0 or type(data.tav) == "table") then
+		local tavNow = (type(Tavern.Now) == "function" and tonumber(SafeFnResult(Tavern.Now))) or now
+		local slotCap = snap.RawPassOwn.vip and (tonumber(Tavern.VipSlots) or 4) or (tonumber(Tavern.Slots) or 3)
+		local questCap = snap.RawPassOwn.vip and (tonumber(Tavern.VipQuest) or 4) or ((tonumber(Tavern.VipQuest) or 4) - 1)
+		local activeRunCount = 0
+		local inAnyRunSet = {}
+		if type(Tavern.Runs) == "function" then
+			local okRn, runList = SafeFnCall(Tavern.Runs, data, tavNow)
+			if okRn and type(runList) == "table" then
+				for _, e in ipairs(runList) do
+					if type(e) == "table" and e.slot then
+						if type(e.run) == "table" and type(e.run.f) == "table" then
+							for _, fk in ipairs(e.run.f) do
+								inAnyRunSet[tostring(fk)] = true
+							end
+						end
+						if (tonumber(e.left) or 0) <= 0 then
+							table.insert(snap.TavernCollectSlots, tostring(e.slot))
+						elseif (tonumber(e.i) or 1) <= slotCap then
+							activeRunCount = activeRunCount + 1
+						end
+					end
+				end
+			end
+		end
 
-		if #snap.GuildId > 0 and type(Tavern.Today) == "function" and type(Tavern.Board) == "function" and type(Tavern.Met) == "function" then -- [SỬA]
-			local okTd, tDay, tRe, tTook = SafeFnCall(Tavern.Today, data, tavNow) -- [THÊM MỚI]
-			if okTd and tDay then -- [THÊM MỚI]
-				tRe = tonumber(tRe) or 0 -- [THÊM MỚI]
-				tTook = type(tTook) == "table" and tTook or {} -- [THÊM MỚI]
-				local allSent = true -- [THÊM MỚI] kiểm tra đã gửi hết cả 3 nhiệm vụ tuần này chưa để bấm NEW BOARD: FREE (0 Gems)
-				for qi = 1, questCap do -- [THÊM MỚI]
-					if not tTook[tostring(qi)] then -- [THÊM MỚI]
-						allSent = false -- [THÊM MỚI]
-						break -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				if allSent and tRe < (tonumber(Tavern.FreeRerolls) or 1) and tRe < (tonumber(Tavern.MaxRerolls) or 1) then -- [THÊM MỚI]
-					snap.TavernFreeRerollReady = true -- [THÊM MỚI]
-				elseif activeRunCount < slotCap and #snap.TavernCollectSlots == 0 then -- [THÊM MỚI]
-					local okBd, board = SafeFnCall(Tavern.Board, LocalPlayer.UserId, tDay, tRe) -- [SỬA] đúng chữ ký Board(userId, day, re)
-					if okBd and type(board) == "table" then -- [THÊM MỚI]
-						-- Sắp xếp tướng dự bị rảnh rỗi ưu tiên bậc thấp (Rare/Epic) + Grade cao (+5) lên trước giống Client.TavernUI:984
-						local cands = {} -- [THÊM MỚI]
-						for _, h in ipairs(ownedHeroesList) do -- [THÊM MỚI]
-							if not h.InTeam and not h.Away and not inAnyRunSet[h.Key] then -- [THÊM MỚI]
-								table.insert(cands, h) -- [THÊM MỚI]
-							end -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-						table.sort(cands, function(a, b) -- [THÊM MỚI]
-							if a.RarityRank ~= b.RarityRank then return a.RarityRank < b.RarityRank end -- [THÊM MỚI]
-							if a.Grade ~= b.Grade then return a.Grade > b.Grade end -- [THÊM MỚI]
-							return a.Level > b.Level -- [THÊM MỚI]
-						end) -- [THÊM MỚI]
-						-- [SỬA] Ưu tiên gửi nhiệm vụ FULL LOOT có nguyên liệu nấu Parfait / Dragon Bun / Taiyaki / Sushi & gói Food trước, sau đó mới xét giờ
-						local RARE_ING_WEIGHT = { starmilk = 50, galaxyberry = 50, starsugar = 50, dragonmeat = 35, emberspice = 35, dough = 20, egg = 18, redbean = 18, wheat = 15, salmon = 15, tuna = 15, roe = 15 } -- [THÊM MỚI]
-						local qOrder = {} -- [THÊM MỚI]
-						for qi = 1, math.min(questCap, #board) do table.insert(qOrder, qi) end -- [THÊM MỚI]
-						table.sort(qOrder, function(ia, ib) -- [THÊM MỚI]
-							local qa, qb = board[ia], board[ib] -- [THÊM MỚI]
-							local function qScore(qo, idxVal) -- [THÊM MỚI]
-								if type(qo) ~= "table" then return 0 end -- [THÊM MỚI]
-								local s = (qo.rk == "food" and 120 or (qo.rk == "mats" and 60 or 0)) + ((tonumber(qo.hours) or 1) * 8) + idxVal -- [THÊM MỚI]
-								for _, ingId in ipairs(type(qo.ing) == "table" and qo.ing or {}) do -- [THÊM MỚI]
-									s = s + (RARE_ING_WEIGHT[tostring(ingId)] or 5) -- [THÊM MỚI]
-								end -- [THÊM MỚI]
-								return s -- [THÊM MỚI]
-							end -- [THÊM MỚI]
-							return qScore(qa, ia) > qScore(qb, ib) -- [THÊM MỚI]
-						end) -- [THÊM MỚI]
-						for _, qIdx in ipairs(qOrder) do -- [SỬA]
-							local q = board[qIdx] -- [THÊM MỚI]
-							if type(q) == "table" and not tTook[tostring(qIdx)] then -- [THÊM MỚI]
-								local needSize = tonumber(q.size) or 2 -- [THÊM MỚI]
-								if #cands >= needSize then -- [THÊM MỚI]
-									local party, used = {}, {} -- [THÊM MỚI]
-									for _, req in ipairs(type(q.reqs) == "table" and q.reqs or {}) do -- [THÊM MỚI]
-										local leftNeed = tonumber(req.n) or 1 -- [THÊM MỚI]
-										for _, ch in ipairs(cands) do -- [THÊM MỚI]
-											if leftNeed <= 0 or #party >= needSize then break end -- [THÊM MỚI]
-											if not used[ch.Key] and SafeFnResult(Tavern.Fits, req, ch.Key) == true then -- [SỬA]
-												table.insert(party, ch.Key) -- [THÊM MỚI]
-												used[ch.Key] = true -- [THÊM MỚI]
-												leftNeed = leftNeed - 1 -- [THÊM MỚI]
-											end -- [THÊM MỚI]
-										end -- [THÊM MỚI]
-									end -- [THÊM MỚI]
-									for _, ch in ipairs(cands) do -- [THÊM MỚI]
-										if #party >= needSize then break end -- [THÊM MỚI]
-										if not used[ch.Key] then -- [THÊM MỚI]
-											table.insert(party, ch.Key) -- [THÊM MỚI]
-											used[ch.Key] = true -- [THÊM MỚI]
-										end -- [THÊM MỚI]
-									end -- [THÊM MỚI]
-									local function evalParty(p) -- [THÊM MỚI]
-										local okM, mRes = SafeFnCall(Tavern.Met, data, q, p) -- [THÊM MỚI]
-										if not okM or type(mRes) ~= "table" then return -1, nil end -- [THÊM MỚI]
-										return (mRes.all and 1000 or 0) + (mRes.bonus and 100 or 0) + (tonumber(mRes.mult) or 0), mRes -- [THÊM MỚI]
-									end -- [THÊM MỚI]
-									local bestSc, bestMet = evalParty(party) -- [THÊM MỚI]
-									for _ = 1, 3 do -- [THÊM MỚI] hoán đổi tối ưu lên FULL LOOT 100% giống improveParty (Client.TavernUI:431)
-										local improved = false -- [THÊM MỚI]
-										for slotP = 1, #party do -- [THÊM MỚI]
-											for ci = 1, math.min(60, #cands) do -- [THÊM MỚI]
-												local candKey = cands[ci].Key -- [THÊM MỚI]
-												if not table.find(party, candKey) then -- [THÊM MỚI]
-													local oldKey = party[slotP] -- [THÊM MỚI]
-													party[slotP] = candKey -- [THÊM MỚI]
-													local sc, mRes = evalParty(party) -- [THÊM MỚI]
-													if sc > bestSc + 1e-6 then -- [THÊM MỚI]
-														bestSc, bestMet, improved = sc, mRes, true -- [THÊM MỚI]
-													else -- [THÊM MỚI]
-														party[slotP] = oldKey -- [THÊM MỚI]
-													end -- [THÊM MỚI]
-												end -- [THÊM MỚI]
-											end -- [THÊM MỚI]
-										end -- [THÊM MỚI]
-										if not improved then break end -- [THÊM MỚI]
-									end -- [THÊM MỚI]
-									if bestSc >= 1000 and bestMet and bestMet.full and bestMet.all then -- [THÊM MỚI]
-										snap.TavernSendPlan = { -- [THÊM MỚI]
-											Idx = qIdx, -- [THÊM MỚI]
-											Party = party, -- [THÊM MỚI]
-											Name = tostring(q.name or ("#" .. tostring(qIdx))), -- [THÊM MỚI]
-											MultPct = math.floor((tonumber(bestMet.mult) or 1) * 100 + 0.5), -- [THÊM MỚI]
-											MoreFreeSlots = (activeRunCount + 1) < slotCap, -- [THÊM MỚI]
-										} -- [THÊM MỚI]
-										break -- [THÊM MỚI]
-									end -- [THÊM MỚI]
-								end -- [THÊM MỚI]
-							end -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		if #snap.GuildId > 0 and type(Tavern.Today) == "function" and type(Tavern.Board) == "function" and type(Tavern.Met) == "function" then
+			local okTd, tDay, tRe, tTook = SafeFnCall(Tavern.Today, data, tavNow)
+			if okTd and tDay then
+				tRe = tonumber(tRe) or 0
+				tTook = type(tTook) == "table" and tTook or {}
+				local allSent = true
+				for qi = 1, questCap do
+					if not tTook[tostring(qi)] then
+						allSent = false
+						break
+					end
+				end
+				if allSent and tRe < (tonumber(Tavern.FreeRerolls) or 1) and tRe < (tonumber(Tavern.MaxRerolls) or 1) then
+					snap.TavernFreeRerollReady = true
+				elseif activeRunCount < slotCap and #snap.TavernCollectSlots == 0 then
+					local okBd, board = SafeFnCall(Tavern.Board, LocalPlayer.UserId, tDay, tRe)
+					if okBd and type(board) == "table" then
+						local cands = {}
+						for _, h in ipairs(ownedHeroesList) do
+							if not h.InTeam and not h.Away and not inAnyRunSet[h.Key] then
+								table.insert(cands, h)
+							end
+						end
+						table.sort(cands, function(a, b)
+							if a.RarityRank ~= b.RarityRank then return a.RarityRank < b.RarityRank end
+							if a.Grade ~= b.Grade then return a.Grade > b.Grade end
+							return a.Level > b.Level
+						end)
+						local RARE_ING_WEIGHT = { starmilk = 50, galaxyberry = 50, starsugar = 50, dragonmeat = 35, emberspice = 35, dough = 20, egg = 18, redbean = 18, wheat = 15, salmon = 15, tuna = 15, roe = 15 }
+						local qOrder = {}
+						for qi = 1, math.min(questCap, #board) do table.insert(qOrder, qi) end
+						table.sort(qOrder, function(ia, ib)
+							local qa, qb = board[ia], board[ib]
+							local function qScore(qo, idxVal)
+								if type(qo) ~= "table" then return 0 end
+								local s = (qo.rk == "food" and 120 or (qo.rk == "mats" and 60 or 0)) + ((tonumber(qo.hours) or 1) * 8) + idxVal
+								for _, ingId in ipairs(type(qo.ing) == "table" and qo.ing or {}) do
+									s = s + (RARE_ING_WEIGHT[tostring(ingId)] or 5)
+								end
+								return s
+							end
+							return qScore(qa, ia) > qScore(qb, ib)
+						end)
+						for _, qIdx in ipairs(qOrder) do
+							local q = board[qIdx]
+							if type(q) == "table" and not tTook[tostring(qIdx)] then
+								local needSize = tonumber(q.size) or 2
+								if #cands >= needSize then
+									local party, used = {}, {}
+									for _, req in ipairs(type(q.reqs) == "table" and q.reqs or {}) do
+										local leftNeed = tonumber(req.n) or 1
+										for _, ch in ipairs(cands) do
+											if leftNeed <= 0 or #party >= needSize then break end
+											if not used[ch.Key] and SafeFnResult(Tavern.Fits, req, ch.Key) == true then
+												table.insert(party, ch.Key)
+												used[ch.Key] = true
+												leftNeed = leftNeed - 1
+											end
+										end
+									end
+									for _, ch in ipairs(cands) do
+										if #party >= needSize then break end
+										if not used[ch.Key] then
+											table.insert(party, ch.Key)
+											used[ch.Key] = true
+										end
+									end
+									local function evalParty(p)
+										local okM, mRes = SafeFnCall(Tavern.Met, data, q, p)
+										if not okM or type(mRes) ~= "table" then return -1, nil end
+										return (mRes.all and 1000 or 0) + (mRes.bonus and 100 or 0) + (tonumber(mRes.mult) or 0), mRes
+									end
+									local bestSc, bestMet = evalParty(party)
+									for _ = 1, 3 do
+										local improved = false
+										for slotP = 1, #party do
+											for ci = 1, math.min(60, #cands) do
+												local candKey = cands[ci].Key
+												if not table.find(party, candKey) then
+													local oldKey = party[slotP]
+													party[slotP] = candKey
+													local sc, mRes = evalParty(party)
+													if sc > bestSc + 1e-6 then
+														bestSc, bestMet, improved = sc, mRes, true
+													else
+														party[slotP] = oldKey
+													end
+												end
+											end
+										end
+										if not improved then break end
+									end
+									if bestSc >= 1000 and bestMet and bestMet.full and bestMet.all then
+										snap.TavernSendPlan = {
+											Idx = qIdx,
+											Party = party,
+											Name = tostring(q.name or ("#" .. tostring(qIdx))),
+											MultPct = math.floor((tonumber(bestMet.mult) or 1) * 100 + 0.5),
+											MoreFreeSlots = (activeRunCount + 1) < slotCap,
+										}
+										break
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
 	end
-	end) -- [THÊM MỚI]
+	end)
 
-	RunBridgeSection("TokenShopMailField", function() -- [THÊM MỚI]
-	-- [SỬA] Quét Guild Shop & Arena Shop (Shared.TokenShop): giữ đúng thứ tự ưu tiên từ cao xuống thấp (không tiêu lẻ vào Scroll khi còn lượt Mythic Token!) & tính tổng điểm cần cày tuần này cho Season Arena
-	local arenaCoinsLive = 0 -- [THÊM MỚI]
-	local arenaNeedTokens = 0 -- [THÊM MỚI]
-	if TokenShop and type(TokenShop.Coins) == "function" and type(TokenShop.Left) == "function" and type(TokenShop.Item) == "function" then -- [THÊM MỚI]
-		local curDay = tonumber(data.day) or (Meta and type(Meta.Day) == "function" and tonumber(SafeFnResult(Meta.Day, now))) or math.floor(now / 86400) -- [SỬA]
-		local curWeek = (Guild and type(Guild.Week) == "function" and tonumber(SafeFnResult(Guild.Week, curDay))) or 0 -- [SỬA]
-		local shopPlans = { -- [SỬA] bổ sung Arena Ticket (Guild Shop) & Elemental Key (Arena Shop) xác minh từ V10 Shared.TokenShop
-			{ Shop = "guild", RequireGuild = true, Order = { "mtoken", "bag", "egg", "aticket", "crest", "ekey", "ore", "scroll" } }, -- [SỬA]
-			{ Shop = "arena", RequireGuild = false, Order = { "mtoken", "egg", "crest", "gems", "ekey", "scroll" } }, -- [SỬA]
-		} -- [THÊM MỚI]
-		for _, sp in ipairs(shopPlans) do -- [THÊM MỚI]
-			if (not sp.RequireGuild) or (#snap.GuildId > 0) then -- [THÊM MỚI]
-				local okCn, rawCoins = SafeFnCall(TokenShop.Coins, data, sp.Shop) -- [THÊM MỚI]
-				local coins = okCn and math.floor(tonumber(rawCoins) or 0) or 0 -- [THÊM MỚI]
-				if sp.Shop == "arena" then -- [THÊM MỚI] tính tổng Arena Tokens cần để mua sạch các món còn lượt tuần này (dừng đánh Arena ngay khi đủ điểm!)
-					arenaCoinsLive = coins -- [THÊM MỚI]
-					for _, itemId in ipairs(sp.Order) do -- [THÊM MỚI]
-						if not (itemId == "ekey" and snap.Power < 350000) then -- [THÊM MỚI]
-							local okIt, itemDef = SafeFnCall(TokenShop.Item, "arena", itemId) -- [THÊM MỚI]
-							local price = (okIt and type(itemDef) == "table" and tonumber(itemDef.price)) or 0 -- [THÊM MỚI]
-							local okLf, rawLeft = SafeFnCall(TokenShop.Left, data, "arena", itemId, curWeek, curDay) -- [THÊM MỚI]
-							local left = okLf and math.floor(tonumber(rawLeft) or 0) or 0 -- [THÊM MỚI]
-							if price > 0 and left > 0 then -- [THÊM MỚI]
-								arenaNeedTokens = arenaNeedTokens + (price * left) -- [THÊM MỚI]
-							end -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				if coins >= 10 then -- [THÊM MỚI]
-					for _, itemId in ipairs(sp.Order) do -- [THÊM MỚI]
-						if not (itemId == "ekey" and snap.Power < 350000) then -- [THÊM MỚI] chỉ mua Elemental Key khi đã đủ 350K Power đánh Elemental Rush
-							local okIt, itemDef = SafeFnCall(TokenShop.Item, sp.Shop, itemId) -- [THÊM MỚI]
-							local price = (okIt and type(itemDef) == "table" and tonumber(itemDef.price)) or nil -- [THÊM MỚI]
-							local okLf, rawLeft = SafeFnCall(TokenShop.Left, data, sp.Shop, itemId, curWeek, curDay) -- [THÊM MỚI]
-							local left = okLf and math.floor(tonumber(rawLeft) or 0) or 0 -- [THÊM MỚI]
-							while price and price > 0 and left > 0 and coins >= price and #snap.TokenShopBuys < 6 do -- [THÊM MỚI]
-								coins = coins - price -- [THÊM MỚI]
-								left = left - 1 -- [THÊM MỚI]
-								table.insert(snap.TokenShopBuys, { -- [THÊM MỚI]
-									Shop = sp.Shop, -- [THÊM MỚI]
-									Id = itemId, -- [THÊM MỚI]
-									Name = tostring(itemDef.name or itemId), -- [THÊM MỚI]
-									Price = price, -- [THÊM MỚI]
-								}) -- [THÊM MỚI]
-							end -- [THÊM MỚI]
-							if price and price > 0 and left > 0 then -- [THÊM MỚI] giữ lại Token tích đủ cho món ưu tiên cao hơn trước (tránh tiêu lẻ hết vào Scroll trước khi mua Mythic Token!)
-								break -- [THÊM MỚI]
-							end -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	RunBridgeSection("TokenShopMailField", function()
+	local arenaCoinsLive = 0
+	local arenaNeedTokens = 0
+	if TokenShop and type(TokenShop.Coins) == "function" and type(TokenShop.Left) == "function" and type(TokenShop.Item) == "function" then
+		local curDay = tonumber(data.day) or (Meta and type(Meta.Day) == "function" and tonumber(SafeFnResult(Meta.Day, now))) or math.floor(now / 86400)
+		local curWeek = (Guild and type(Guild.Week) == "function" and tonumber(SafeFnResult(Guild.Week, curDay))) or 0
+		local shopPlans = {
+			{ Shop = "guild", RequireGuild = true, Order = { "egg", "mtoken", "bag", "ore", "crest", "ekey", "aticket", "scroll" } },
+			{ Shop = "arena", RequireGuild = false, Order = { "mtoken", "egg", "crest", "gems", "ekey", "scroll" } },
+		}
+		for _, sp in ipairs(shopPlans) do
+			if (not sp.RequireGuild) or (#snap.GuildId > 0) then
+				local okCn, rawCoins = SafeFnCall(TokenShop.Coins, data, sp.Shop)
+				local coins = okCn and math.floor(tonumber(rawCoins) or 0) or 0
+				if sp.Shop == "arena" then
+					arenaCoinsLive = coins
+					for _, itemId in ipairs(sp.Order) do
+						if not (itemId == "ekey" and snap.Power < 350000) then
+							local okIt, itemDef = SafeFnCall(TokenShop.Item, "arena", itemId)
+							local price = (okIt and type(itemDef) == "table" and tonumber(itemDef.price)) or 0
+							local okLf, rawLeft = SafeFnCall(TokenShop.Left, data, "arena", itemId, curWeek, curDay)
+							local left = okLf and math.floor(tonumber(rawLeft) or 0) or 0
+							if price > 0 and left > 0 then
+								arenaNeedTokens = arenaNeedTokens + (price * left)
+							end
+						end
+					end
+				end
+				if coins >= 10 then
+					for _, itemId in ipairs(sp.Order) do
+						if not (itemId == "ekey" and snap.Power < 350000) then
+							local okIt, itemDef = SafeFnCall(TokenShop.Item, sp.Shop, itemId)
+							local price = (okIt and type(itemDef) == "table" and tonumber(itemDef.price)) or nil
+							local okLf, rawLeft = SafeFnCall(TokenShop.Left, data, sp.Shop, itemId, curWeek, curDay)
+							local left = okLf and math.floor(tonumber(rawLeft) or 0) or 0
+							while price and price > 0 and left > 0 and coins >= price and #snap.TokenShopBuys < 6 do
+								coins = coins - price
+								left = left - 1
+								table.insert(snap.TokenShopBuys, {
+									Shop = sp.Shop,
+									Id = itemId,
+									Name = tostring(itemDef.name or itemId),
+									Price = price,
+								})
+							end
+							if price and price > 0 and left > 0 then
+								break
+							end
+						end
+					end
+				end
+			end
+		end
+	end
 
-	-- [THÊM MỚI] Quét Season Arena Update 4 (Shared.ArenaSeason): chỉ đánh khi Lv>=25, có vé & ArenaTokens < tổng điểm mua sạch Arena Shop tuần này!
-	if ArenaSeason and type(ArenaSeason.IsOn) == "function" and SafeFnResult(ArenaSeason.IsOn, now) == true then -- [THÊM MỚI]
-		local minLv = tonumber(ArenaSeason.MinLevel) or 25 -- [THÊM MỚI]
-		local levelOk = (snap.Level >= minLv) -- [THÊM MỚI]
-		local arState = (type(ArenaSeason.Of) == "function" and SafeFnResult(ArenaSeason.Of, data, now)) or nil -- [THÊM MỚI]
-		local tickets = (arState and type(ArenaSeason.Tickets) == "function" and tonumber(SafeFnResult(ArenaSeason.Tickets, arState, now))) or 0 -- [THÊM MỚI]
-		local refreshes = (arState and type(ArenaSeason.Refreshes) == "function" and tonumber(SafeFnResult(ArenaSeason.Refreshes, arState, now))) or 0 -- [THÊM MỚI]
-		local myPts = (type(arState) == "table" and tonumber(arState.pts or arState.points)) or 0 -- [THÊM MỚI]
-		local pvpSlot = (Defs and tonumber(Defs.PvpSlot)) or 5 -- [THÊM MỚI]
-		local curPvpTeam = (type(data.teams) == "table" and type(data.teams[pvpSlot]) == "table") and data.teams[pvpSlot] or {} -- [THÊM MỚI]
-		local needPvpSave = (#snap.BestTeam4 >= 4) and (#curPvpTeam < 4) -- [THÊM MỚI]
-		if (not needPvpSave) and #snap.BestTeam4 >= 4 then -- [THÊM MỚI] đồng bộ Slot 5 PvP theo đội hình mạnh nhất hiện tại
-			for idx = 1, 4 do -- [THÊM MỚI]
-				if curPvpTeam[idx] ~= snap.BestTeam4[idx] then -- [THÊM MỚI]
-					needPvpSave = true -- [THÊM MỚI]
-					break -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		local fightsTodayMap = {} -- [THÊM MỚI] chép thuần Lua số trận đã đánh với từng đối thủ hôm nay từ arState (tránh gọi hàm module game ngoài luồng DataBridge)
-		if type(arState) == "table" then -- [THÊM MỚI]
-			local curDayAr = math.floor(now / 86400) -- [THÊM MỚI]
-			if arState.day == curDayAr and type(arState.vs) == "table" then -- [THÊM MỚI]
-				for k, v in pairs(arState.vs) do fightsTodayMap[tostring(k)] = tonumber(v) or 0 end -- [THÊM MỚI]
-			elseif arState.day == curDayAr and type(arState.against) == "table" then -- [THÊM MỚI]
-				for k, v in pairs(arState.against) do fightsTodayMap[tostring(k)] = tonumber(v) or 0 end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		snap.ArenaSeasonInfo = { -- [THÊM MỚI]
-			Active = true, -- [THÊM MỚI]
-			LevelOk = levelOk, -- [THÊM MỚI]
-			Tickets = math.floor(tickets), -- [THÊM MỚI]
-			RefreshesLeft = math.floor(refreshes), -- [THÊM MỚI]
-			MyPoints = math.floor(myPts), -- [THÊM MỚI]
-			SamePlayerMax = tonumber(ArenaSeason.SamePlayerFights) or 5, -- [THÊM MỚI]
-			ArenaCoins = arenaCoinsLive, -- [THÊM MỚI]
-			ArenaNeedTokens = arenaNeedTokens, -- [THÊM MỚI]
-			PvpSlot = pvpSlot, -- [THÊM MỚI]
-			NeedPvpTeamSave = needPvpSave, -- [THÊM MỚI]
-			FightsTodayMap = fightsTodayMap, -- [THÊM MỚI]
-			CanFight = levelOk and (math.floor(tickets) > 0) and (arenaNeedTokens > 0) and (arenaCoinsLive < arenaNeedTokens), -- [THÊM MỚI] đủ điểm mua hết shop tuần này là dừng đánh ngay!
-		} -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	if ArenaSeason and type(ArenaSeason.IsOn) == "function" and SafeFnResult(ArenaSeason.IsOn, now) == true then
+		local minLv = tonumber(ArenaSeason.MinLevel) or 25
+		local levelOk = (snap.Level >= minLv)
+		local arState = (type(ArenaSeason.Of) == "function" and SafeFnResult(ArenaSeason.Of, data, now)) or nil
+		local tickets = (arState and type(ArenaSeason.Tickets) == "function" and tonumber(SafeFnResult(ArenaSeason.Tickets, arState, now))) or 0
+		local refreshes = (arState and type(ArenaSeason.Refreshes) == "function" and tonumber(SafeFnResult(ArenaSeason.Refreshes, arState, now))) or 0
+		local myPts = (type(arState) == "table" and tonumber(arState.pts or arState.points)) or 0
+		local pvpSlot = (Defs and tonumber(Defs.PvpSlot)) or 5
+		local curPvpTeam = (type(data.teams) == "table" and type(data.teams[pvpSlot]) == "table") and data.teams[pvpSlot] or {}
+		local needPvpSave = (#snap.BestTeam4 >= 4) and (#curPvpTeam < 4)
+		if (not needPvpSave) and #snap.BestTeam4 >= 4 then
+			for idx = 1, 4 do
+				if curPvpTeam[idx] ~= snap.BestTeam4[idx] then
+					needPvpSave = true
+					break
+				end
+			end
+		end
+		local fightsTodayMap = {}
+		if type(arState) == "table" then
+			local curDayAr = math.floor(now / 86400)
+			if arState.day == curDayAr and type(arState.vs) == "table" then
+				for k, v in pairs(arState.vs) do fightsTodayMap[tostring(k)] = tonumber(v) or 0 end
+			elseif arState.day == curDayAr and type(arState.against) == "table" then
+				for k, v in pairs(arState.against) do fightsTodayMap[tostring(k)] = tonumber(v) or 0 end
+			end
+		end
+		snap.ArenaSeasonInfo = {
+			Active = true,
+			LevelOk = levelOk,
+			Tickets = math.floor(tickets),
+			RefreshesLeft = math.floor(refreshes),
+			MyPoints = math.floor(myPts),
+			SamePlayerMax = tonumber(ArenaSeason.SamePlayerFights) or 5,
+			ArenaCoins = arenaCoinsLive,
+			ArenaNeedTokens = arenaNeedTokens,
+			PvpSlot = pvpSlot,
+			NeedPvpTeamSave = needPvpSave,
+			FightsTodayMap = fightsTodayMap,
+			CanFight = levelOk and (math.floor(tickets) > 0) and (arenaNeedTokens > 0) and (arenaCoinsLive < arenaNeedTokens),
+		}
+	end
 
-	-- [THÊM MỚI] Quét Hộp thư Đấu giá (Shared.Mail.List) để tự nhận Gems bán đồ / vật phẩm thắng đấu giá
-	if M.Mail and type(M.Mail.List) == "function" then -- [THÊM MỚI]
-		local okMl, mailList = SafeFnCall(M.Mail.List, data) -- [THÊM MỚI]
-		if okMl and type(mailList) == "table" then -- [THÊM MỚI]
-			for i = 1, math.min(5, #mailList) do -- [THÊM MỚI]
-				local mItem = mailList[i] -- [THÊM MỚI]
-				if type(mItem) == "table" and type(mItem.id) == "string" and #mItem.id > 0 then -- [THÊM MỚI]
-					table.insert(snap.MailClaimIds, mItem.id) -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	if M.Mail and type(M.Mail.List) == "function" then
+		local okMl, mailList = SafeFnCall(M.Mail.List, data)
+		if okMl and type(mailList) == "table" then
+			for i = 1, math.min(5, #mailList) do
+				local mItem = mailList[i]
+				if type(mItem) == "table" and type(mItem.id) == "string" and #mItem.id > 0 then
+					table.insert(snap.MailClaimIds, mItem.id)
+				end
+			end
+		end
+	end
 
-	-- [THÊM MỚI] Quét chiến trường thực tế (Client.Field.views) cho Smart Focus-Fire (Remotes.Target), tỷ lệ máu Boss & Hook 0ms Ultimate/GearAbility
-	if M.ClientField and type(M.ClientField.views) == "table" then -- [THÊM MỚI]
-		local lowestFoe, finishFoe, bossFoe, highestMaxHpFoe = nil, nil, nil, nil -- [SỬA] thêm highestMaxHpFoe dự phòng đọc máu Secret Boss
-		for _, v in pairs(M.ClientField.views) do -- [THÊM MỚI]
-			if type(v) == "table" and v.alive and v.id then -- [THÊM MỚI]
-				if v.side == "team" then -- [THÊM MỚI]
-					snap.TeamEntityIds[v.id] = true -- [THÊM MỚI]
-					if type(v.gr) == "table" then -- [THÊM MỚI]
-						for gk, gv in pairs(v.gr) do -- [THÊM MỚI]
-							if gv == true then -- [THÊM MỚI]
-								table.insert(snap.ReadyGearCasts, { Id = v.id, Item = gk }) -- [THÊM MỚI]
-							end -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				elseif v.side == "foe" then -- [THÊM MỚI]
-					local hp = tonumber(v.hp) or 0 -- [THÊM MỚI]
-					local maxHp = math.max(1, tonumber(v.maxHp) or hp) -- [THÊM MỚI]
-					if hp > 0 then -- [THÊM MỚI]
-						if v.boss then -- [THÊM MỚI]
-							bossFoe = v -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-						if not highestMaxHpFoe or maxHp > (tonumber(highestMaxHpFoe.maxHp) or 0) then -- [THÊM MỚI]
-							highestMaxHpFoe = v -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-						if not lowestFoe or hp < (tonumber(lowestFoe.hp) or 0) then -- [THÊM MỚI]
-							lowestFoe = v -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-						if (hp / maxHp) <= 0.35 and (not finishFoe or hp < (tonumber(finishFoe.hp) or 0)) then -- [THÊM MỚI]
-							finishFoe = v -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		local instNow = ScriptStorage.PlayerData.ActiveInstance -- [THÊM MỚI]
-		local mainBoss = bossFoe or highestMaxHpFoe -- [SỬA] lưu tỷ lệ máu của Boss/quái trâu nhất trong mọi chế độ (Raid/Story/Rush/Elem/Secret) để tính Cổng Power chính xác khi thua
-		if mainBoss then -- [THÊM MỚI]
-			local bHp = tonumber(mainBoss.hp) or 0 -- [THÊM MỚI]
-			local bMax = math.max(1, tonumber(mainBoss.maxHp) or bHp) -- [THÊM MỚI]
-			snap.BossHpRatio = math.clamp(bHp / bMax, 0, 1) -- [THÊM MỚI]
-			if instNow ~= "Infinite" then -- [THÊM MỚI] lưu tỷ lệ máu Boss cuối cùng trước lúc ngã xuống cho Cổng Power
-				ScriptStorage.Stats.LastActiveBossHpRatio = snap.BossHpRatio -- [THÊM MỚI]
-			end -- [THÊM MỚI]
+	if M.ClientField and type(M.ClientField.views) == "table" then
+		local lowestFoe, finishFoe, bossFoe, highestMaxHpFoe = nil, nil, nil, nil
+		for _, v in pairs(M.ClientField.views) do
+			if type(v) == "table" and v.alive and v.id then
+				if v.side == "team" then
+					snap.TeamEntityIds[v.id] = true
+					if type(v.gr) == "table" then
+						for gk, gv in pairs(v.gr) do
+							if gv == true then
+								table.insert(snap.ReadyGearCasts, { Id = v.id, Item = gk })
+							end
+						end
+					end
+				elseif v.side == "foe" then
+					local hp = tonumber(v.hp) or 0
+					local maxHp = math.max(1, tonumber(v.maxHp) or hp)
+					if hp > 0 then
+						if v.boss then
+							bossFoe = v
+						end
+						if not highestMaxHpFoe or maxHp > (tonumber(highestMaxHpFoe.maxHp) or 0) then
+							highestMaxHpFoe = v
+						end
+						if not lowestFoe or hp < (tonumber(lowestFoe.hp) or 0) then
+							lowestFoe = v
+						end
+						if (hp / maxHp) <= 0.35 and (not finishFoe or hp < (tonumber(finishFoe.hp) or 0)) then
+							finishFoe = v
+						end
+					end
+				end
+			end
+		end
+		local instNow = ScriptStorage.PlayerData.ActiveInstance
+		local mainBoss = bossFoe or highestMaxHpFoe
+		if mainBoss then
+			local bHp = tonumber(mainBoss.hp) or 0
+			local bMax = math.max(1, tonumber(mainBoss.maxHp) or bHp)
+			snap.BossHpRatio = math.clamp(bHp / bMax, 0, 1)
+			if instNow ~= "Infinite" then
+				ScriptStorage.Stats.LastActiveBossHpRatio = snap.BossHpRatio
+			end
 			local foeIdentity = string.lower(
 				tostring(mainBoss.name or "")
 					.. " "
@@ -4513,86 +4786,723 @@ local function RunDataBridgeSnapshot()
 					.. tostring(mainBoss.kind or "")
 					.. " "
 					.. tostring(mainBoss.char or "")
-			) -- [THÊM MỚI]
-			if string.find(foeIdentity, "golden", 1, true) or string.find(foeIdentity, "emperor", 1, true) or string.find(foeIdentity, "secret", 1, true) then -- [THÊM MỚI]
-				snap.FieldHasSecretBoss = true -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			if instNow == "SecretBoss" or ScriptStorage.Stats.SecretBossActive or snap.FieldHasSecretBoss then -- [THÊM MỚI] lưu tỷ lệ máu thực tế của Secret Boss ngay trước thời điểm đội ngã xuống
-				ScriptStorage.Stats.LastSecretBossHpRatio = snap.BossHpRatio -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		local inBossMode = (instNow == "Raid" or instNow == "WorldOrGuildBoss" or instNow == "BossRush" or instNow == "ElemRush" or instNow == "SecretBoss") -- [THÊM MỚI]
-		local chosenFoe = finishFoe or (inBossMode and bossFoe) or lowestFoe or bossFoe -- [THÊM MỚI] kết liễu ngay quái hấp hối <=35% HP, đua sát thương Boss hoặc tỉa từng quái thấp máu nhất
-		if chosenFoe and chosenFoe.id and M.ClientField.focus ~= chosenFoe.id then -- [THÊM MỚI]
-			snap.FocusTargetId = chosenFoe.id -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	end) -- [THÊM MỚI]
+			)
+			if string.find(foeIdentity, "golden", 1, true) or string.find(foeIdentity, "emperor", 1, true) or string.find(foeIdentity, "secret", 1, true) then
+				snap.FieldHasSecretBoss = true
+			end
+			if instNow == "SecretBoss" or ScriptStorage.Stats.SecretBossActive or snap.FieldHasSecretBoss then
+				ScriptStorage.Stats.LastSecretBossHpRatio = snap.BossHpRatio
+			end
+		end
+		local inBossMode = (instNow == "Raid" or instNow == "WorldOrGuildBoss" or instNow == "BossRush" or instNow == "ElemRush" or instNow == "SecretBoss")
+		local chosenFoe = finishFoe or (inBossMode and bossFoe) or lowestFoe or bossFoe
+		if chosenFoe and chosenFoe.id and M.ClientField.focus ~= chosenFoe.id then
+			snap.FocusTargetId = chosenFoe.id
+		end
+	end
+	end)
 
-	RunBridgeSection("InventorySummary", function() -- [THÊM MỚI] tổng hợp Inventory hiếm (DIV/SEC/LIM) dạng bảng Lua thuần cho UI V14 & Webhook
-		local RAR_ORDER = { DIV = 1, SEC = 2, LIM = 3 } -- [THÊM MỚI]
-		local function toRareTag(rar, isLim) -- [THÊM MỚI]
-			if isLim then return "LIM" end -- [THÊM MỚI]
-			local up = string.upper(tostring(rar or "")) -- [THÊM MỚI]
-			if up == "DIVINE" or up == "DIV" then return "DIV" end -- [THÊM MỚI]
-			if up == "SECRET" or up == "SEC" then return "SEC" end -- [THÊM MỚI]
-			if up == "LIMITED" or up == "LIM" then return "LIM" end -- [THÊM MỚI]
-			return nil -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		local function pushGrouped(bucketMap, tag, name, qty) -- [THÊM MỚI]
-			if not tag or type(name) ~= "string" or #name == 0 then return end -- [THÊM MỚI]
-			local k = tag .. "\0" .. name -- [THÊM MỚI]
-			local cur = bucketMap[k] -- [THÊM MỚI]
-			if cur then -- [THÊM MỚI]
-				cur.Count = cur.Count + qty -- [THÊM MỚI]
-			else -- [THÊM MỚI]
-				bucketMap[k] = { Rarity = tag, Name = name, Count = qty } -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		local function finalizeGroup(bucketMap) -- [THÊM MỚI]
-			local out = {} -- [THÊM MỚI]
-			for _, v in pairs(bucketMap) do -- [THÊM MỚI]
-				table.insert(out, v) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			table.sort(out, function(a, b) -- [THÊM MỚI]
-				local oa, ob = RAR_ORDER[a.Rarity] or 9, RAR_ORDER[b.Rarity] or 9 -- [THÊM MỚI]
-				if oa ~= ob then return oa < ob end -- [THÊM MỚI]
-				return a.Name < b.Name -- [THÊM MỚI]
-			end) -- [THÊM MỚI]
-			return out -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		local heroMap, petMap, gearMap = {}, {}, {} -- [THÊM MỚI]
-		-- Chỉ đếm thẻ Hero giao dịch được trong túi (BagHeroItems), bỏ tướng đã mở khóa & Bag Cards
-		for _, bh in ipairs(ScriptStorage.BagHeroItems or {}) do -- [THÊM MỚI]
-			local cnt = math.max(1, math.floor(tonumber(bh.Count) or 1)) -- [THÊM MỚI]
-			pushGrouped(heroMap, toRareTag(bh.Rarity, bh.IsLimited == true), tostring(bh.Name or bh.StackKey or ""), cnt) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		for _, p in ipairs(ScriptStorage.OwnedPets or {}) do -- [THÊM MỚI]
-			local pTag = toRareTag(p.Rarity, p.IsLimited == true) -- [THÊM MỚI]
-			if pTag then -- [THÊM MỚI]
-				local pLabel = p.Shiny and (tostring(p.Name) .. " (Shiny)") or tostring(p.Name) -- [THÊM MỚI]
-				pushGrouped(petMap, pTag, pLabel, 1) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		for _, g in ipairs(ScriptStorage.OwnedGear or {}) do -- [THÊM MỚI]
-			local gTag = toRareTag(g.Rarity, g.RarityIdx == 6) -- [THÊM MỚI]
-			if gTag then -- [THÊM MỚI]
-				pushGrouped(gearMap, gTag, tostring(g.Name), 1) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		ScriptStorage.InventorySummary = { -- [THÊM MỚI]
-			Heroes = finalizeGroup(heroMap), -- [THÊM MỚI]
-			Pets = finalizeGroup(petMap), -- [THÊM MỚI]
-			Gear = finalizeGroup(gearMap), -- [THÊM MỚI]
-		} -- [THÊM MỚI]
-	end) -- [THÊM MỚI]
+	RunBridgeSection("Exchange", function()
+		local exCfg = type(Config.Exchange) == "table" and Config.Exchange or {}
+		local buyList = type(exCfg.BuyList) == "table" and exCfg.BuyList or {}
+		local hasCustomList = (#buyList > 0)
+
+		local TOP_PET_KEYS = { "drift_hare", "sleigh_deer", "icebreaker_ox", "snowfang_tiger", "blizzard_owl", "glacier_serpent" }
+		local TEMP_PET_KEYS = { "pet_bj_sand", "pet_bj_beetle", "pet_bj_turtle", "pet_fox", "pet_bj_cat", "pet_bj_ox", "pet_bj_ape" }
+		local EPIC_CHARM_KEYS = { "flamecap", "feather", "braid", "rosevalk", "candy_horn_fiend", "sniper", "stocking_stray", "shark_sledder", "tinsel_angel" }
+		local EPIC_CHARM_MAX_PRICE = 800000
+		local ATK_GEAR_SPECS = {
+			{ TypeKey = "eq_tw_bow", Name = "Frostfire Bow", Rank = 10, Guide = 310000 },
+			{ TypeKey = "eq_rd_gun", Name = "Arsenal Horror Rifle", Rank = 9, Guide = 360000 },
+			{ TypeKey = "eq_ff_core", Name = "Cinder Insect Core", Rank = 9, Guide = 360000 },
+			{ TypeKey = "eq_n2_aces", Name = "Magician's Aces", Rank = 9, Guide = 330000 },
+			{ TypeKey = "eq_db_core", Name = "Emperor Nova Core", Rank = 8, Guide = 300000 },
+			{ TypeKey = "eq_c2_cube", Name = "Sealing Cube", Rank = 8, Guide = 300000 },
+			{ TypeKey = "eq_op_ring", Name = "Darkquake Ring", Rank = 8, Guide = 200000 },
+			{ TypeKey = "eq_cm_mantle", Name = "Darkness Pact Mantle", Rank = 8, Guide = 180000 },
+			{ TypeKey = "eq_s2_headband", Name = "Black Headband", Rank = 8, Guide = 180000 },
+			{ TypeKey = "eq_se_wrap", Name = "Kishin Madness Wrap", Rank = 8, Guide = 190000 },
+			{ TypeKey = "eq_gb_cube", Name = "Labyrinth Cube", Rank = 7, Guide = 170000 },
+			{ TypeKey = "eq_gl_katana", Name = "Frostbite Katana", Rank = 5, Guide = 150000 },
+		}
+		local DEF_GEAR_SPECS = {
+			{ TypeKey = "eq_tw_mantle", Name = "Twin Devil Mantle", Rank = 10, Guide = 290000 },
+			{ TypeKey = "eq_ef_helm", Name = "Flame Lord's Helm", Rank = 9, Guide = 330000 },
+			{ TypeKey = "eq_ds_mantle", Name = "Thousand Hands Mantle", Rank = 8, Guide = 250000 },
+			{ TypeKey = "eq_v2_mask", Name = "Hero's Mask", Rank = 8, Guide = 250000 },
+			{ TypeKey = "eq_n2_book", Name = "Hunter's Book", Rank = 8, Guide = 240000 },
+			{ TypeKey = "eq_nr_mantle", Name = "Shukaku Sand Mantle", Rank = 8, Guide = 270000 },
+			{ TypeKey = "eq_rd_heart", Name = "Arsenal Horror Heart", Rank = 7, Guide = 180000 },
+		}
+
+		local squadForSlots = (#snap.CurrentTeam4 >= 4) and snap.CurrentTeam4 or snap.BestTeam4
+		local needDefSlots, needAtkSlots = 0, 0
+		for i = 1, math.min(4, #squadForSlots) do
+			local hObj = heroByKey[squadForSlots[i]]
+			if hObj and (hObj.Class == "tank" or hObj.Class == "healer" or hObj.Class == "support") then
+				needDefSlots = needDefSlots + 1
+				needAtkSlots = needAtkSlots + 1
+			else
+				needAtkSlots = needAtkSlots + 2
+			end
+		end
+		if (needDefSlots + needAtkSlots) < 8 then
+			needDefSlots = math.max(needDefSlots, 2)
+			needAtkSlots = 8 - needDefSlots
+		end
+		local maxDefCopiesPerType = math.max(1, needDefSlots)
+		local maxAtkCopiesPerType = math.max(1, math.min(4, math.max(1, #squadForSlots)))
+
+		local ownedDefRanks, ownedAtkRanks = {}, {}
+		local usedTypeCapDef, usedTypeCapAtk = {}, {}
+		for _, g in ipairs(ownedGearList) do
+			if g.RarityIdx >= 5 then
+				if g.GearRole == "def" then
+					local c = usedTypeCapDef[g.TypeKey] or 0
+					if c < maxDefCopiesPerType then
+						usedTypeCapDef[g.TypeKey] = c + 1
+						table.insert(ownedDefRanks, g.TierRank or 8)
+					end
+				else
+					local c = usedTypeCapAtk[g.TypeKey] or 0
+					if c < maxAtkCopiesPerType then
+						usedTypeCapAtk[g.TypeKey] = c + 1
+						table.insert(ownedAtkRanks, g.TierRank or 8)
+					end
+				end
+			end
+		end
+		table.sort(ownedDefRanks, function(a, b) return a > b end)
+		table.sort(ownedAtkRanks, function(a, b) return a > b end)
+
+		local totalUsableGear = math.min(8, #ownedDefRanks + #ownedAtkRanks)
+		local defShortage = math.max(0, needDefSlots - #ownedDefRanks)
+		local atkShortage = math.max(0, needAtkSlots - #ownedAtkRanks)
+		local worstDefRank = (needDefSlots <= 0) and 99 or ((defShortage > 0) and 0 or (ownedDefRanks[needDefSlots] or 0))
+		local worstAtkRank = (needAtkSlots <= 0) and 99 or ((atkShortage > 0) and 0 or (ownedAtkRanks[needAtkSlots] or 0))
+		local tempDefUpgradesNeed = 0
+		for idxD = 1, math.min(needDefSlots, #ownedDefRanks) do
+			if ownedDefRanks[idxD] < 8 then tempDefUpgradesNeed = tempDefUpgradesNeed + 1 end
+		end
+		local tempAtkUpgradesNeed = 0
+		for idxA = 1, math.min(needAtkSlots, #ownedAtkRanks) do
+			if ownedAtkRanks[idxA] < 8 then tempAtkUpgradesNeed = tempAtkUpgradesNeed + 1 end
+		end
+		local missingMythicGearSlots = math.max(0, 8 - totalUsableGear)
+		local gearNeedsBuyOrUpgrade = (missingMythicGearSlots > 0) or (defShortage > 0) or (atkShortage > 0) or (tempDefUpgradesNeed > 0) or (tempAtkUpgradesNeed > 0)
+
+		local hasAnyMythicPet = (bestOwnedPetRarity >= 4)
+		local hasTopMythicPet = (bestOwnedPetRarity >= 5) or (bestOwnedPetRarity == 4 and bestOwnedPetStatCount >= 4)
+		local hasEpicPlusCharm = (bestOwnedCharmRarity >= 2)
+		local pillars4Done = (not foundationNeedHeroBootstrap)
+			and hasTopMythicPet
+			and (not gearNeedsBuyOrUpgrade)
+			and (mainTeamMythicUpgradeGemsNeeded <= 0)
+			and hasEpicPlusCharm
+		local fStage = (not pillars4Done) and 1 or ((not foundationFinalSquadDone) and 2 or 3)
+		snap.FoundationStage = fStage
+		ScriptStorage.Stats.FoundationStage = fStage
+		snap.InFoundationWork = (fStage < 3)
+		snap.InFoundationSummon = foundationNeedHeroBootstrap
+		snap.InFoundationFinalSummon = (fStage == 2)
+
+		local nowClk = os.clock()
+		local rawQ = ScriptStorage.ExchangeRawQuotes
+		local hasFreshQuotes = (type(rawQ) == "table" and (nowClk - (tonumber(rawQ.FetchedAt) or 0)) <= 90)
+		local function extractMarketNums(itemKey, staticGuide)
+			local bestAsk, forSale, guideP = 0, 0, staticGuide or 0
+			if not hasFreshQuotes then return bestAsk, forSale, guideP end
+			local qObj = (type(rawQ.Quotes) == "table") and rawQ.Quotes[itemKey] or nil
+			local mObj = (type(rawQ.Markets) == "table") and rawQ.Markets[itemKey] or nil
+			local objs = {}
+			if type(mObj) == "table" then table.insert(objs, mObj) end
+			if type(qObj) == "table" then table.insert(objs, qObj) end
+			if type(qObj) == "number" and qObj > 0 then guideP = qObj end
+			for _, obj in ipairs(objs) do
+				if type(ExchangeContract) == "table" then
+					if bestAsk <= 0 and type(ExchangeContract.BestAsk) == "function" then
+						local okA, vA = SafeFnCall(ExchangeContract.BestAsk, obj)
+						if okA and tonumber(vA) and tonumber(vA) > 0 then bestAsk = math.floor(tonumber(vA)) end
+					end
+					if forSale <= 0 and type(ExchangeContract.ForSale) == "function" then
+						local okF, vF = SafeFnCall(ExchangeContract.ForSale, obj)
+						if okF and tonumber(vF) and tonumber(vF) > 0 then forSale = math.floor(tonumber(vF)) end
+					end
+					if (bestAsk <= 0 or forSale <= 0) and type(ExchangeContract.ReadMarket) == "function" then
+						local okM, parsedM = SafeFnCall(ExchangeContract.ReadMarket, obj)
+						if okM and type(parsedM) == "table" then
+							if bestAsk <= 0 then
+								local pa = tonumber(parsedM.BestAsk or parsedM.bestAsk or parsedM.ask or parsedM.Ask)
+								if not pa and type(ExchangeContract.BestAsk) == "function" then pa = tonumber(SafeFnResult(ExchangeContract.BestAsk, parsedM)) end
+								if pa and pa > 0 then bestAsk = math.floor(pa) end
+							end
+							if forSale <= 0 then
+								local pf = tonumber(parsedM.ForSale or parsedM.forSale or parsedM.supply or parsedM.count)
+								if not pf and type(ExchangeContract.ForSale) == "function" then pf = tonumber(SafeFnResult(ExchangeContract.ForSale, parsedM)) end
+								if pf and pf > 0 then forSale = math.floor(pf) end
+							end
+						end
+					end
+					if type(ExchangeContract.ReadQuote) == "function" then
+						local okRq, rq = SafeFnCall(ExchangeContract.ReadQuote, obj)
+						if okRq and type(rq) == "table" then
+							local gp = tonumber(rq.Price or rq.price or rq.Guide or rq.guide or rq.Avg or rq.avg or rq.Recent or rq.recent)
+							if gp and gp > 0 then guideP = math.floor(gp) end
+						end
+					end
+				end
+				if bestAsk <= 0 then
+					local da = tonumber(obj.BestAsk or obj.bestAsk or obj.bestPrice or obj.BestPrice or obj.ask or obj.Ask or (type(obj.Market) == "table" and (obj.Market.BestAsk or obj.Market.bestAsk or obj.Market.ask)))
+					if da and da > 0 then bestAsk = math.floor(da) end
+				end
+				if forSale <= 0 then
+					local df = tonumber(obj.ForSale or obj.forSale or obj.supply or obj.Supply or (type(obj.Market) == "table" and (obj.Market.ForSale or obj.Market.forSale)))
+					if df and df > 0 then forSale = math.floor(df) end
+				end
+				local dg = tonumber(obj.GuidePrice or obj.guidePrice or obj.Guide or obj.guide or obj.RecentAvg or obj.recentAvg or obj.Price or obj.price or obj.avg)
+				if dg and dg > 0 then guideP = math.floor(dg) end
+			end
+			return bestAsk, forSale, guideP
+		end
+
+		local function guideOf(itemKey, fallbackVal)
+			local gv = (type(ExchangeGuidePrices) == "table") and tonumber(ExchangeGuidePrices[itemKey]) or nil
+			return (gv and gv > 0) and math.floor(gv) or fallbackVal
+		end
+
+		local petReserveEst = 0
+		if not hasTopMythicPet then
+			local minLiveTopPet = math.huge
+			for _, pk in ipairs(TOP_PET_KEYS) do
+				local ik = "pet:" .. pk
+				local gp = guideOf(ik, 450000)
+				local ba, fs = extractMarketNums(ik, gp)
+				if fs > 0 and ba > 0 and ba <= math.floor(gp * 1.05) and ba < minLiveTopPet then
+					minLiveTopPet = ba
+				end
+			end
+			petReserveEst = (minLiveTopPet < math.huge) and minLiveTopPet or 450000
+		end
+		local gearPiecesRemaining = (missingMythicGearSlots > 0)
+			and missingMythicGearSlots
+			or math.max(defShortage + atkShortage, tempDefUpgradesNeed + tempAtkUpgradesNeed)
+		local gearUnitEst = 250000
+		if gearPiecesRemaining > 0 and hasFreshQuotes then
+			local topGearAsk = 0
+			local topGearRank = -1
+			local scanPool = (defShortage > 0 or tempDefUpgradesNeed > 0) and DEF_GEAR_SPECS or ATK_GEAR_SPECS
+			for _, sp in ipairs(scanPool) do
+				local ik = "gear:" .. sp.TypeKey
+				local gp = guideOf(ik, sp.Guide)
+				local ba, fs = extractMarketNums(ik, gp)
+				if fs > 0 and ba > 0 and ba <= math.floor(gp * 1.05) then
+					if sp.Rank > topGearRank or (sp.Rank == topGearRank and (topGearAsk <= 0 or ba < topGearAsk)) then
+						topGearRank = sp.Rank
+						topGearAsk = ba
+					end
+				end
+			end
+			if topGearAsk > 0 then
+				gearUnitEst = topGearAsk
+			end
+		end
+		local gearBuyReserveEst = gearPiecesRemaining * gearUnitEst
+		local gearUpReserveEst = mainTeamMythicUpgradeGemsNeeded + (gearPiecesRemaining * 36000)
+		local charmReserveEst = 0
+		if not hasEpicPlusCharm then
+			local minLiveCharm = math.huge
+			for _, ck in ipairs(EPIC_CHARM_KEYS) do
+				local ik = "pskin:" .. ck
+				local gp = guideOf(ik, 950000)
+				local ba, fs = extractMarketNums(ik, gp)
+				if fs > 0 and ba > 0 and ba <= EPIC_CHARM_MAX_PRICE and ba <= math.floor(gp * 1.05) and ba < minLiveCharm then
+					minLiveCharm = ba
+				end
+			end
+			charmReserveEst = (minLiveCharm < math.huge) and minLiveCharm or 740000
+		end
+
+		local customReserveEst = 0
+		local wantPrio, wantTerms = {}, {}
+		if hasCustomList then
+			for idx, rawW in ipairs(buyList) do
+				local w = string.lower((string.gsub(tostring(rawW or ""), "^%s*(.-)%s*$", "%1")))
+				if #w > 0 and not wantPrio[w] then
+					wantPrio[w] = idx
+					table.insert(wantTerms, { Term = w, Prio = idx })
+				end
+			end
+			local allExPre = (type(ExchangeItems) == "table" and type(ExchangeItems.All) == "function") and SafeFnResult(ExchangeItems.All) or nil
+			if type(allExPre) == "table" then
+				local topCustomPrice = 0
+				local topCustomPrio = math.huge
+				for _, info in ipairs(allExPre) do
+					if type(info) == "table" and type(info.Key) == "string" then
+						local nLow = string.lower(tostring(info.Name or ""))
+						local idLow = string.lower(tostring(info.Id or ""))
+						local kLow = string.lower(tostring(info.Key or ""))
+						local mp = wantPrio[nLow] or wantPrio[idLow] or wantPrio[kLow]
+						if not mp then
+							for _, wt in ipairs(wantTerms) do
+								if string.find(nLow, wt.Term, 1, true) then mp = wt.Prio break end
+							end
+						end
+						if mp and mp < topCustomPrio then
+							local gp = guideOf(info.Key, 0)
+							local ba, fs = extractMarketNums(info.Key, gp)
+							local est = (fs > 0 and ba > 0 and gp > 0 and ba <= math.floor(gp * 1.05)) and ba or gp
+							if est > 0 then
+								topCustomPrio = mp
+								topCustomPrice = est
+							end
+						end
+					end
+				end
+				customReserveEst = topCustomPrice
+			end
+		end
+
+		local goalParts = {}
+		if not hasTopMythicPet then table.insert(goalParts, hasAnyMythicPet and "4-Stat Pet" or "Mythic Pet") end
+		if gearPiecesRemaining > 0 then table.insert(goalParts, tostring(gearPiecesRemaining) .. "x Gear") end
+		if gearUpReserveEst > 0 then table.insert(goalParts, "Gear +5") end
+		if not hasEpicPlusCharm then table.insert(goalParts, "Epic Charm") end
+		if customReserveEst > 0 then table.insert(goalParts, "AutoBuy") end
+		local foundReserveTotal = (not foundationNeedHeroBootstrap) and (petReserveEst + gearBuyReserveEst + gearUpReserveEst + charmReserveEst) or 0
+		snap.ExchangeGemReserve = foundReserveTotal + customReserveEst
+		snap.ExchangeGoalLabel = (#goalParts > 0) and table.concat(goalParts, " + ") or ""
+
+		local exData = type(data.exchange) == "table" and data.exchange or nil
+		if not exData then
+			return
+		end
+		local minLv = tonumber(exData.MinLevel) or 50
+		local flagEnabled = true
+		if type(ExchangeFlags) == "table" and type(ExchangeFlags.Enabled) == "table" and type(ExchangeFlags.Enabled.Get) == "function" then
+			local okFl, flv = SafeFnCall(ExchangeFlags.Enabled.Get, ExchangeFlags.Enabled)
+			if okFl and flv == false then flagEnabled = false end
+		end
+		local uiOn = true
+		if type(ExchangeUI) == "table" and type(ExchangeUI.IsOn) == "function" then
+			local okUi, onVal = SafeFnCall(ExchangeUI.IsOn)
+			if okUi and onVal == false then uiOn = false end
+		end
+		local available = flagEnabled and uiOn and (exData.Available ~= false) and (exData.Paused ~= true) and (exData.Loading ~= true)
+		local slotCap = math.floor(tonumber(exData.SlotCap) or 0)
+		if slotCap <= 0 and snap.Level >= minLv then
+			if type(ExchangeContract) == "table" and type(ExchangeContract.SlotCapacity) == "function" then
+				local okSc, sc = SafeFnCall(ExchangeContract.SlotCapacity, data)
+				if okSc and tonumber(sc) and tonumber(sc) > 0 then slotCap = math.floor(tonumber(sc)) end
+			end
+			if slotCap <= 0 then
+				slotCap = snap.RawPassOwn.vip and 4 or 3
+			end
+		end
+
+		local collectIds, staleBuyIds = {}, {}
+		local activeBuyKeys = {}
+		local activeOfferCount = 0
+		if type(exData.Offers) == "table" then
+			for k, o in pairs(exData.Offers) do
+				if type(o) == "table" then
+					local oid = tostring(o.OfferId or o.id or k)
+					local side = string.lower(tostring(o.Side or o.side or ""))
+					local status = string.lower(tostring(o.Status or o.status or ""))
+					local qty = tonumber(o.Qty or o.qty) or 1
+					local filled = tonumber(o.Filled or o.filled) or 0
+					local itemKey = tostring(o.ItemKey or o.itemKey or "")
+					local hasReturns = (o.HasReturns == true)
+						or (filled > 0)
+						or (status == "filled" or status == "complete" or status == "completed" or status == "cancelled" or status == "canceled" or status == "expired")
+						or ((tonumber(o.Uncollected) or tonumber(o.Claimable) or tonumber(o.Refund) or tonumber(o.ReturnGems) or tonumber(o.ReturnQty) or 0) > 0)
+					if hasReturns and #oid > 0 then
+						table.insert(collectIds, oid)
+					end
+					local isClosed = (status == "filled" or status == "complete" or status == "completed" or status == "cancelled" or status == "canceled" or status == "expired")
+					if not isClosed then
+						activeOfferCount = activeOfferCount + 1
+						if side == "buy" then
+							if #itemKey > 0 then activeBuyKeys[itemKey] = true end
+							local placedAt = ScriptStorage.Stats.ExchangePlacedClocks[oid]
+							if not placedAt then
+								ScriptStorage.Stats.ExchangePlacedClocks[oid] = nowClk
+								placedAt = nowClk
+							end
+							if filled < qty and (nowClk - placedAt) >= 180 and #oid > 0 then
+								table.insert(staleBuyIds, oid)
+							end
+						end
+					end
+				end
+			end
+		end
+
+		local slotsUsed = math.max(activeOfferCount, math.floor(tonumber(exData.SlotsUsed) or 0))
+		local freeSlots = math.max(0, slotCap - slotsUsed)
+		local needFoundationExchange = (not hasTopMythicPet) or gearNeedsBuyOrUpgrade or (not hasEpicPlusCharm)
+		local autoBuyEnabled = (exCfg.AutoBuy ~= false) and (needFoundationExchange or hasCustomList)
+		local reserveGems = needFoundationExchange and 0 or math.max(5000, tonumber(Config.SummonAndRoll.MinGemsReserve) or 0)
+		local maxGuideRatio = math.clamp(tonumber(exCfg.MaxGuideRatio) or 1.05, 0.5, 1.5)
+		local spendableGems = math.max(0, snap.Gems - reserveGems)
+
+		local candidateList = {}
+		local candidateKeys = {}
+		local addedKeySet = {}
+		local bestBuyAction = nil
+
+		if available and snap.Level >= minLv and autoBuyEnabled and freeSlots > 0 then
+			local blockedList = {}
+			if type(ExchangeFlags) == "table" and type(ExchangeFlags.BlockedItems) == "table" and type(ExchangeFlags.BlockedItems.Get) == "function" then
+				local okBl, bl = SafeFnCall(ExchangeFlags.BlockedItems.Get, ExchangeFlags.BlockedItems)
+				if okBl and type(bl) == "table" then blockedList = bl end
+			end
+			local ownedCountByType = {}
+			for _, g in ipairs(ownedGearList) do
+				ownedCountByType[g.TypeKey] = (ownedCountByType[g.TypeKey] or 0) + 1
+			end
+			local groupLimits = type(exData.GroupLimits) == "table" and exData.GroupLimits or {}
+			local curLimits = type(exData.Limits) == "table" and exData.Limits or {}
+			local paidOk = (snap.PaidGems or 0) > 0
+			local function isItemTradeEligible(info)
+				if type(info) ~= "table" or type(info.Key) ~= "string" or activeBuyKeys[info.Key] or addedKeySet[info.Key] then
+					return false
+				end
+				local canOff = (type(ExchangeItems) ~= "table" or type(ExchangeItems.CanOffer) ~= "function") or (SafeFnResult(ExchangeItems.CanOffer, info.Key, paidOk) == true)
+				if not canOff then return false end
+				local isBlk = (type(ExchangeItems) == "table" and type(ExchangeItems.IsBlocked) == "function") and (SafeFnResult(ExchangeItems.IsBlocked, info.Key, info.Group, info.Kind, blockedList) == true) or false
+				if isBlk then return false end
+				local grpLim = tonumber(groupLimits[info.Group])
+				if grpLim then
+					local grpUsed = 0
+					local rawLim = curLimits[info.Group]
+					if type(rawLim) == "number" then
+						grpUsed = rawLim
+					elseif type(rawLim) == "table" then
+						grpUsed = tonumber(rawLim.used or rawLim.count or rawLim.n or rawLim[1]) or 0
+					end
+					if grpUsed >= grpLim then return false end
+				end
+				return true
+			end
+			local function pushCand(rec)
+				if #candidateKeys >= 47 or addedKeySet[rec.ItemKey] then return end
+				addedKeySet[rec.ItemKey] = true
+				table.insert(candidateList, rec)
+				table.insert(candidateKeys, rec.ItemKey)
+			end
+
+			if hasCustomList then
+				local customCands = {}
+				local allEx = (type(ExchangeItems) == "table" and type(ExchangeItems.All) == "function") and SafeFnResult(ExchangeItems.All) or nil
+				if type(allEx) == "table" then
+					for _, info in ipairs(allEx) do
+						if isItemTradeEligible(info) then
+							local nLow = string.lower(tostring(info.Name or ""))
+							local idLow = string.lower(tostring(info.Id or ""))
+							local kLow = string.lower(tostring(info.Key or ""))
+							local matchedPrio = wantPrio[nLow] or wantPrio[idLow] or wantPrio[kLow]
+							if not matchedPrio then
+								for _, wt in ipairs(wantTerms) do
+									if string.find(nLow, wt.Term, 1, true) then matchedPrio = wt.Prio break end
+								end
+							end
+							if matchedPrio then
+								local skipDupGear = (info.Type == "gear") and ((ownedCountByType[tostring(info.Id or "")] or 0) >= 4)
+								if not skipDupGear then
+									table.insert(customCands, {
+										Category = "Custom",
+										ItemKey = info.Key,
+										Kind = tostring(info.Kind or "graded"),
+										Name = tostring(info.Name or info.Id or info.Key),
+										StaticGuide = guideOf(info.Key, 0),
+										UserPrio = matchedPrio,
+									})
+								end
+							end
+						end
+					end
+				end
+				table.sort(customCands, function(a, b)
+					if a.UserPrio ~= b.UserPrio then return a.UserPrio < b.UserPrio end
+					return (a.StaticGuide > 0 and a.StaticGuide or 999999999) < (b.StaticGuide > 0 and b.StaticGuide or 999999999)
+				end)
+				for i = 1, math.min(6, #customCands) do pushCand(customCands[i]) end
+			end
+
+			if not hasTopMythicPet then
+				for idxP, pk in ipairs(TOP_PET_KEYS) do
+					local itemKey = "pet:" .. pk
+					local info = (type(ExchangeItems) == "table" and type(ExchangeItems.Parse) == "function") and SafeFnResult(ExchangeItems.Parse, itemKey) or nil
+					if isItemTradeEligible(info) then
+						pushCand({
+							Category = "PetTop4",
+							ItemKey = itemKey,
+							Kind = tostring(info.Kind or "graded"),
+							Name = tostring(info.Name or pk),
+							StaticGuide = guideOf(itemKey, 450000),
+							TierPrio = idxP,
+						})
+					end
+				end
+				if not hasAnyMythicPet then
+					for idxT, pk in ipairs(TEMP_PET_KEYS) do
+						local itemKey = "pet:" .. pk
+						local info = (type(ExchangeItems) == "table" and type(ExchangeItems.Parse) == "function") and SafeFnResult(ExchangeItems.Parse, itemKey) or nil
+						if isItemTradeEligible(info) then
+							pushCand({
+								Category = "PetTemp",
+								ItemKey = itemKey,
+								Kind = tostring(info.Kind or "graded"),
+								Name = tostring(info.Name or pk),
+								StaticGuide = guideOf(itemKey, 45000),
+								TierPrio = idxT,
+							})
+						end
+					end
+				end
+			end
+
+			if gearNeedsBuyOrUpgrade then
+				for idxD, sp in ipairs(DEF_GEAR_SPECS) do
+					if (ownedCountByType[sp.TypeKey] or 0) < maxDefCopiesPerType then
+						local itemKey = "gear:" .. sp.TypeKey
+						local info = (type(ExchangeItems) == "table" and type(ExchangeItems.Parse) == "function") and SafeFnResult(ExchangeItems.Parse, itemKey) or nil
+						if isItemTradeEligible(info) then
+							pushCand({
+								Category = "GearDef",
+								ItemKey = itemKey,
+								Kind = tostring(info.Kind or "graded"),
+								Name = tostring(info.Name or sp.Name),
+								TierRank = sp.Rank,
+								TierPrio = idxD,
+								StaticGuide = guideOf(itemKey, sp.Guide),
+							})
+						end
+					end
+				end
+				for idxA, sp in ipairs(ATK_GEAR_SPECS) do
+					if (ownedCountByType[sp.TypeKey] or 0) < maxAtkCopiesPerType then
+						local itemKey = "gear:" .. sp.TypeKey
+						local info = (type(ExchangeItems) == "table" and type(ExchangeItems.Parse) == "function") and SafeFnResult(ExchangeItems.Parse, itemKey) or nil
+						if isItemTradeEligible(info) then
+							pushCand({
+								Category = "GearAtk",
+								ItemKey = itemKey,
+								Kind = tostring(info.Kind or "graded"),
+								Name = tostring(info.Name or sp.Name),
+								TierRank = sp.Rank,
+								TierPrio = idxA,
+								StaticGuide = guideOf(itemKey, sp.Guide),
+							})
+						end
+					end
+				end
+			end
+
+			if not hasEpicPlusCharm then
+				for idxC, ck in ipairs(EPIC_CHARM_KEYS) do
+					local itemKey = "pskin:" .. ck
+					local info = (type(ExchangeItems) == "table" and type(ExchangeItems.Parse) == "function") and SafeFnResult(ExchangeItems.Parse, itemKey) or nil
+					if isItemTradeEligible(info) then
+						pushCand({
+							Category = "Charm",
+							ItemKey = itemKey,
+							Kind = tostring(info.Kind or "fungible"),
+							Name = tostring(info.Name or ck),
+							StaticGuide = guideOf(itemKey, 1000000),
+							TierPrio = idxC,
+						})
+					end
+				end
+			end
+
+			if hasFreshQuotes and spendableGems >= 1000 then
+				local liveTopPetAsk = math.huge
+				local bestByCat = {}
+				local liveGearAtk, liveGearDef = {}, {}
+				for _, c in ipairs(candidateList) do
+					local bestAsk, forSale, guideP = extractMarketNums(c.ItemKey, c.StaticGuide)
+					local charmCapOk = (c.Category ~= "Charm") or (bestAsk <= EPIC_CHARM_MAX_PRICE)
+					local fairPrice = charmCapOk and (forSale > 0 and bestAsk > 0 and guideP > 0 and bestAsk <= math.floor(guideP * maxGuideRatio))
+					if fairPrice then
+						if c.Category == "PetTop4" and bestAsk < liveTopPetAsk then
+							liveTopPetAsk = bestAsk
+						end
+						if c.Category == "GearAtk" or c.Category == "GearDef" then
+							local gEntry = {
+								TierRank = c.TierRank or 5,
+								TierPrio = c.TierPrio or 99,
+								Action = {
+									ItemKey = c.ItemKey,
+									Kind = c.Kind,
+									Name = c.Name,
+									Price = bestAsk,
+									GuidePrice = guideP,
+									ForSale = forSale,
+								},
+							}
+							table.insert((c.Category == "GearDef") and liveGearDef or liveGearAtk, gEntry)
+						elseif bestAsk <= spendableGems then
+							local discountPct = 1.0 - (bestAsk / guideP)
+							local rank = (c.Category == "Custom")
+								and ((1000 - (c.UserPrio or 999)) * 1000000 + math.floor(discountPct * 500000) - bestAsk)
+								or (math.floor(discountPct * 1500000) - bestAsk - ((c.TierPrio or 1) * 5000))
+							local curBest = bestByCat[c.Category]
+							if (not curBest) or (rank > curBest.Rank) then
+								bestByCat[c.Category] = {
+									Rank = rank,
+									Action = {
+										ItemKey = c.ItemKey,
+										Kind = c.Kind,
+										Name = c.Name,
+										Price = bestAsk,
+										GuidePrice = guideP,
+										ForSale = forSale,
+									},
+								}
+							end
+						end
+					end
+				end
+
+				local function pickBestInGearPool(liveList, minRank, budgetGems)
+					local topItem = nil
+					for _, e in ipairs(liveList) do
+						if e.TierRank >= minRank then
+							if (not topItem)
+								or (e.TierRank > topItem.TierRank)
+								or (e.TierRank == topItem.TierRank and e.Action.Price < topItem.Action.Price)
+								or (e.TierRank == topItem.TierRank and e.Action.Price == topItem.Action.Price and e.TierPrio < topItem.TierPrio)
+							then
+								topItem = e
+							end
+						end
+					end
+					if not topItem then
+						return nil, false
+					end
+					if topItem.Action.Price <= budgetGems then
+						return topItem.Action, true
+					end
+					return nil, true
+				end
+
+				local topPetHolding = (not hasTopMythicPet and liveTopPetAsk < math.huge) and liveTopPetAsk or 0
+				local gearBudget = (topPetHolding > 0 and spendableGems > topPetHolding) and (spendableGems - topPetHolding) or ((topPetHolding == 0) and spendableGems or 80000)
+				local chosenGearAct = nil
+				if gearNeedsBuyOrUpgrade then
+					if totalUsableGear < 8 then
+						if defShortage > 0 then
+							local defAct, defListed = pickBestInGearPool(liveGearDef, 1, gearBudget)
+							if defAct then
+								chosenGearAct = defAct
+							elseif not defListed then
+								chosenGearAct = pickBestInGearPool(liveGearAtk, 1, gearBudget)
+							end
+						else
+							chosenGearAct = pickBestInGearPool(liveGearAtk, 1, gearBudget)
+						end
+					else
+						if defShortage > 0 then
+							chosenGearAct = pickBestInGearPool(liveGearDef, 1, gearBudget)
+						elseif worstDefRank < 8 then
+							chosenGearAct = pickBestInGearPool(liveGearDef, math.max(8, worstDefRank + 1), gearBudget)
+						elseif worstAtkRank < 8 then
+							chosenGearAct = pickBestInGearPool(liveGearAtk, math.max(8, worstAtkRank + 1), gearBudget)
+						end
+					end
+				end
+
+				if bestByCat.Custom then
+					bestBuyAction = bestByCat.Custom.Action
+				elseif bestByCat.PetTop4 then
+					bestBuyAction = bestByCat.PetTop4.Action
+				elseif (not hasAnyMythicPet) and bestByCat.PetTemp then
+					bestBuyAction = bestByCat.PetTemp.Action
+				elseif chosenGearAct then
+					bestBuyAction = chosenGearAct
+				elseif bestByCat.Charm and hasAnyMythicPet and (not gearNeedsBuyOrUpgrade) and (topPetHolding == 0 or (spendableGems - bestByCat.Charm.Action.Price) >= topPetHolding) then
+					bestBuyAction = bestByCat.Charm.Action
+				end
+			end
+		end
+
+		snap.Exchange = {
+			MinLevel = minLv,
+			Available = available,
+			SlotCap = slotCap,
+			FreeSlots = freeSlots,
+			CollectOfferIds = collectIds,
+			StaleBuyOfferIds = staleBuyIds,
+			NeedRefresh = (snap.Level >= minLv) and available and ((tonumber(exData.SlotCap) or 0) <= 0),
+			CanBuyNow = available and (snap.Level >= minLv) and autoBuyEnabled and (freeSlots > 0) and (#candidateKeys > 0),
+			CandidateKeys = candidateKeys,
+			BestBuyAction = bestBuyAction,
+		}
+	end)
+
+	RunBridgeSection("InventorySummary", function()
+		local RAR_ORDER = { DIV = 1, SEC = 2, LIM = 3 }
+		local function toRareTag(rar, isLim)
+			if isLim then return "LIM" end
+			local up = string.upper(tostring(rar or ""))
+			if up == "DIVINE" or up == "DIV" then return "DIV" end
+			if up == "SECRET" or up == "SEC" then return "SEC" end
+			if up == "LIMITED" or up == "LIM" then return "LIM" end
+			return nil
+		end
+		local function pushGrouped(bucketMap, tag, name, qty)
+			if not tag or type(name) ~= "string" or #name == 0 then return end
+			local k = tag .. "\0" .. name
+			local cur = bucketMap[k]
+			if cur then
+				cur.Count = cur.Count + qty
+			else
+				bucketMap[k] = { Rarity = tag, Name = name, Count = qty }
+			end
+		end
+		local function finalizeGroup(bucketMap)
+			local out = {}
+			for _, v in pairs(bucketMap) do
+				table.insert(out, v)
+			end
+			table.sort(out, function(a, b)
+				local oa, ob = RAR_ORDER[a.Rarity] or 9, RAR_ORDER[b.Rarity] or 9
+				if oa ~= ob then return oa < ob end
+				return a.Name < b.Name
+			end)
+			return out
+		end
+		local heroMap, petMap, gearMap = {}, {}, {}
+		for _, bh in ipairs(ScriptStorage.BagHeroItems or {}) do
+			local cnt = math.max(1, math.floor(tonumber(bh.Count) or 1))
+			pushGrouped(heroMap, toRareTag(bh.Rarity, bh.IsLimited == true), tostring(bh.Name or bh.StackKey or ""), cnt)
+		end
+		for _, p in ipairs(ScriptStorage.OwnedPets or {}) do
+			local pTag = toRareTag(p.Rarity, p.IsLimited == true)
+			if pTag then
+				local pLabel = p.Shiny and (tostring(p.Name) .. " (Shiny)") or tostring(p.Name)
+				pushGrouped(petMap, pTag, pLabel, 1)
+			end
+		end
+		for _, g in ipairs(ScriptStorage.OwnedGear or {}) do
+			local gTag = toRareTag(g.Rarity, g.RarityIdx == 6)
+			if gTag then
+				pushGrouped(gearMap, gTag, tostring(g.Name), 1)
+			end
+		end
+		ScriptStorage.InventorySummary = {
+			Heroes = finalizeGroup(heroMap),
+			Pets = finalizeGroup(petMap),
+			Gear = finalizeGroup(gearMap),
+		}
+	end)
 
 	ScriptStorage.LiveSnapshot = snap
 	ScriptStorage.BaselineSnapshotDone = true
 	return true
 end
 
--- [SỬA] Đọc trạng thái chiến trường & cửa sổ trực tiếp từ RollBrawl.HUD trên Luồng 2B (KHÔNG bao giờ require Module game!)
 local function RefreshLiveGameState()
 	local pd = ScriptStorage.PlayerData
 	local snap = ScriptStorage.LiveSnapshot
@@ -4610,17 +5520,16 @@ local function RefreshLiveGameState()
 
 	local hud = rollBrawl:FindFirstChild("HUD")
 	if hud then
-		-- [SỬA] Xác định chính xác chế độ đang chiến đấu (hỗ trợ cả nút trực tiếp trên HUD lẫn cửa sổ động Pieces.Window Update 4 nằm sâu trong RollBrawl)
 		local function isVis(childName)
-			local inst = hud:FindFirstChild(childName) or rollBrawl:FindFirstChild(childName, true) -- [SỬA]
-			return IsGuiVisible(inst) -- [SỬA]
+			local inst = hud:FindFirstChild(childName) or rollBrawl:FindFirstChild(childName, true)
+			return IsGuiVisible(inst)
 		end
 
 		if isVis("LeaveStory") then
 			pd.ActiveInstance = "Story"
 		elseif isVis("LeaveRaid") or isVis("RaidParty") then
 			pd.ActiveInstance = "Raid"
-		elseif isVis("GiveUpRush") or isVis("RushChoice") or isVis("RushResult") then -- [SỬA] bắt trọn mọi trạng thái Boss Rush kể cả khi bảng BEAST DEFEATED! hiện lên
+		elseif isVis("GiveUpRush") or isVis("RushChoice") or isVis("RushResult") then
 			pd.ActiveInstance = "BossRush"
 		elseif isVis("GiveUpElem") then
 			pd.ActiveInstance = "ElemRush"
@@ -4628,13 +5537,12 @@ local function RefreshLiveGameState()
 			pd.ActiveInstance = "WorldOrGuildBoss"
 		elseif isVis("DungeonLeave") or isVis("DungeonChoice") then
 			pd.ActiveInstance = "Dungeon"
-		elseif isVis("GiveUpArena") or isVis("GiveUpDuel") or isVis("SeasonArenaResult") or isVis("ArenaSeasonResult") then -- [SỬA]
+		elseif isVis("GiveUpArena") or isVis("GiveUpDuel") or isVis("SeasonResult") or isVis("SeasonArenaResult") or isVis("ArenaSeasonResult") then
 			pd.ActiveInstance = "PvP"
 		else
 			pd.ActiveInstance = "Infinite"
 		end
 
-		-- Fallback đọc Gems từ HUD nếu Luồng 2A chưa đồng bộ xong nhịp đầu
 		if not snap then
 			local gemsBox = hud:FindFirstChild("Gems")
 			if gemsBox then
@@ -4652,11 +5560,14 @@ local function RefreshLiveGameState()
 					if pd.StartGems == nil then
 						pd.StartGems = bestNum
 					end
+					if pd.LastObservedGems ~= nil and bestNum > pd.LastObservedGems then
+						pd.SessionGemsEarned = (pd.SessionGemsEarned or 0) + (bestNum - pd.LastObservedGems)
+					end
+					pd.LastObservedGems = bestNum
 				end
 			end
 		end
 
-		-- Đọc WorldBossTimer trên HUD
 		local wbBtn = hud:FindFirstChild("WorldBossTimer")
 		if wbBtn then
 			for _, desc in ipairs(wbBtn:GetDescendants()) do
@@ -4667,7 +5578,6 @@ local function RefreshLiveGameState()
 			end
 		end
 
-		-- Fallback đọc 4 thẻ tướng từ HUD.Cards chỉ khi Luồng 2A chưa lấy được PlayerData
 		if not snap or #ScriptStorage.EquippedTeam == 0 then
 			local cardsFrame = hud:FindFirstChild("Cards")
 			if cardsFrame then
@@ -4706,15 +5616,14 @@ local function RefreshLiveGameState()
 			end
 		end
 
-		-- Đọc nhãn Sóng / Wave hiện tại trên đầu màn hình
 		local foundBanner = false
 		for _, child in ipairs(hud:GetChildren()) do
 			if child:IsA("GuiObject") and child.Visible then
 				for _, lbl in ipairs(child:GetDescendants()) do
 					if lbl:IsA("TextLabel") and lbl.Visible then
 						local t = lbl.Text
-						local tUp = string.upper(t) -- [THÊM MỚI]
-						if t:find("WAVE %d+") or t:find("Sóng %d+") or tUp:find("SECRET BOSS", 1, true) or tUp:find("GOLDEN SKY", 1, true) or t == "RAID BOSS" or t == "BOSS RUSH" or t:find("STORY") then -- [SỬA]
+						local tUp = string.upper(t)
+						if t:find("WAVE %d+") or t:find("Sóng %d+") or tUp:find("SECRET BOSS", 1, true) or tUp:find("GOLDEN SKY", 1, true) or t == "RAID BOSS" or t == "BOSS RUSH" or t:find("STORY") then
 							pd.WaveBanner = t
 							foundBanner = true
 							break
@@ -4729,56 +5638,42 @@ local function RefreshLiveGameState()
 		if not foundBanner and snap then
 			pd.WaveBanner = string.format("Wave %d (Best %d)", snap.Wave, snap.BestWave)
 		end
-		local bannerUp = string.upper(tostring(pd.WaveBanner or "")) -- [THÊM MỚI]
-		if string.find(bannerUp, "SECRET BOSS", 1, true) or string.find(bannerUp, "GOLDEN SKY", 1, true) then -- [SỬA] nhận diện đang đánh Golden Sky Emperor cả khi xuất hiện đầu wave Story lẫn Infinite
-			pd.ActiveInstance = "SecretBoss" -- [THÊM MỚI]
-			ScriptStorage.Stats.SecretBossActive = true -- [THÊM MỚI]
-		elseif ScriptStorage.Stats.SecretBossActive and (os.clock() - (ScriptStorage.Stats.LastSecretBossEngageClock or -9999)) > 8 and not IsGuiVisible(hud:FindFirstChild("Revive")) then -- [THÊM MỚI] tự gỡ cờ khi đã xong trận Secret Boss
-			if bannerUp:find("WAVE %d+") or pd.ActiveInstance == "Raid" or pd.ActiveInstance == "BossRush" or pd.ActiveInstance == "ElemRush" or pd.ActiveInstance == "WorldOrGuildBoss" then -- [THÊM MỚI]
-				ScriptStorage.Stats.SecretBossActive = false -- [THÊM MỚI]
-				ScriptStorage.Stats.LastSecretBossHpRatio = nil -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		local bannerUp = string.upper(tostring(pd.WaveBanner or ""))
+		if string.find(bannerUp, "SECRET BOSS", 1, true) or string.find(bannerUp, "GOLDEN SKY", 1, true) then
+			pd.ActiveInstance = "SecretBoss"
+			ScriptStorage.Stats.SecretBossActive = true
+		elseif ScriptStorage.Stats.SecretBossActive and (os.clock() - (ScriptStorage.Stats.LastSecretBossEngageClock or -9999)) > 8 and not IsGuiVisible(hud:FindFirstChild("Revive")) then
+			if bannerUp:find("WAVE %d+") or pd.ActiveInstance == "Raid" or pd.ActiveInstance == "BossRush" or pd.ActiveInstance == "ElemRush" or pd.ActiveInstance == "WorldOrGuildBoss" then
+				ScriptStorage.Stats.SecretBossActive = false
+				ScriptStorage.Stats.LastSecretBossHpRatio = nil
+			end
+		end
 	end
 end
 
--- ============================================================================
--- 8. BỘ XỬ LÝ VƯỢT TUTORIAL ACC MỚI & POPUP KHẨN CẤP (Xác minh trực tiếp từ Video!)
--- ============================================================================
--- Trình tự Tutorial thật trong video (00:07 -> 00:27) & ảnh chụp màn hình tiếng Việt của bạn:
---   Bước 1: Hộp thoại "WELCOME..." [LET'S GO!] hoặc "SUMMON YOUR FIRST FIGHTERS!" / "Triệu hồi những anh hùng đầu tiên" -> bấm nút mở Summon
---   Bước 2: Cửa sổ SUMMON FIGHTERS hiện "A FREE x10 SUMMON!" chỉ vào nút x10 (FREE!) -> bấm quay x10 miễn phí đầu tiên
---   Bước 3: Màn mở thẻ 1/10 (TAP FOR NEXT) -> 10 thẻ (TAP TO CLOSE) -> bấm đóng màn mở thẻ
---   Bước 4: Hộp thoại TIP 1/5 .. 5/5 có nút "SKIP TIPS" góc trái dưới (hoặc "NEXT") -> bấm SKIP TIPS nhận ngay +500 GEMS ("TUTORIAL COMPLETE!")
--- Ngoài ra tự động xử lý 3 Popup quan trọng trong quá trình farm:
---   - "A SECRET BOSS APPEARED! GOLDEN SKY EMPEROR" (đếm ngược IGNORE 9s) -> bấm ngay nút đỏ "FIGHT!"
---   - "INFINITE MODE" hướng dẫn -> bấm "GOT IT"
---   - "YOUR TEAM FELL!" khi thua Raid/Boss Rush -> bấm "GIVE UP" (tuyệt đối không bấm REVIVE R$ 49!)
 local function FindVisibleButtonByKeywords(root, keywords)
-	if not root or not IsGuiVisible(root) then -- [SỬA] bỏ qua ngay nếu khung gốc đang ẩn
+	if not root or not IsGuiVisible(root) then
 		return nil, nil
 	end
 	for _, desc in ipairs(root:GetDescendants()) do
-		-- [SỬA] Bỏ qua khung nền cửa sổ UIKit.window (TextButton có Attribute Window=true hoặc chứa GuiButton con) để luôn bắt trúng nút bấm thật!
 		local hasChildButton = false
-		if desc:IsA("GuiButton") and desc:GetAttribute("Window") ~= true and IsGuiVisible(desc) then -- [SỬA] kiểm tra hiển thị thực tế tới ScreenGui
+		if desc:IsA("GuiButton") and desc:GetAttribute("Window") ~= true and IsGuiVisible(desc) then
 			for _, ch in ipairs(desc:GetDescendants()) do
-				if ch:IsA("GuiButton") and IsGuiVisible(ch) then -- [SỬA]
+				if ch:IsA("GuiButton") and IsGuiVisible(ch) then
 					hasChildButton = true
 					break
 				end
 			end
 		end
-		if desc:IsA("GuiButton") and desc:GetAttribute("Window") ~= true and (not hasChildButton) and IsGuiVisible(desc) and desc.AbsoluteSize.X >= 20 and desc.AbsoluteSize.Y >= 16 then -- [SỬA]
+		if desc:IsA("GuiButton") and desc:GetAttribute("Window") ~= true and (not hasChildButton) and IsGuiVisible(desc) and desc.AbsoluteSize.X >= 20 and desc.AbsoluteSize.Y >= 16 then
 			local combined = string.lower(desc.Name .. " " .. (desc:IsA("TextButton") and desc.Text or ""))
 			for _, sub in ipairs(desc:GetDescendants()) do
-				if sub:IsA("TextLabel") and IsGuiVisible(sub) and #sub.Text > 0 then -- [SỬA]
+				if sub:IsA("TextLabel") and IsGuiVisible(sub) and #sub.Text > 0 then
 					combined = combined .. " " .. string.lower(sub.Text)
 				end
 			end
 			for _, kw in ipairs(keywords) do
 				if string.find(combined, kw, 1, true) then
-					-- Tuyệt đối bỏ qua mọi nút có ký hiệu Robux R$
 					if not string.find(combined, "r$", 1, true) and not string.find(combined, "robux", 1, true) and not string.find(combined, "paid", 1, true) then
 						return desc, kw
 					end
@@ -4790,11 +5685,11 @@ local function FindVisibleButtonByKeywords(root, keywords)
 end
 
 local function FindTextInGui(root, patterns)
-	if not root or not IsGuiVisible(root) then -- [SỬA] không quét cây con của cửa sổ đang ẩn
-		return false, nil -- [SỬA]
+	if not root or not IsGuiVisible(root) then
+		return false, nil
 	end
 	for _, desc in ipairs(root:GetDescendants()) do
-		if desc:IsA("TextLabel") and IsGuiVisible(desc) and #desc.Text > 0 then -- [SỬA] phải hiển thị thực tế trên màn hình mới khớp
+		if desc:IsA("TextLabel") and IsGuiVisible(desc) and #desc.Text > 0 then
 			local lower = string.lower(desc.Text)
 			for _, pat in ipairs(patterns) do
 				if string.find(lower, pat, 1, true) then
@@ -4813,16 +5708,15 @@ local function HandleTutorialAndUrgentModals()
 	local pd = ScriptStorage.PlayerData
 	local snap = ScriptStorage.LiveSnapshot
 
-	local function findModal(name) -- [THÊM MỚI] tìm cửa sổ trên HUD trước, dự phòng quét đệ quy RollBrawl cho Pieces.Window động ở Update 4
-		return (hud and hud:FindFirstChild(name)) or (rollBrawl and rollBrawl:FindFirstChild(name, true)) -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-
-	local function isHudVisible(name)
-		local inst = findModal(name) -- [SỬA]
-		return IsGuiVisible(inst) -- [SỬA] kiểm tra hiển thị thực tế tới ScreenGui
+	local function findModal(name)
+		return (hud and hud:FindFirstChild(name)) or (rollBrawl and rollBrawl:FindFirstChild(name, true))
 	end
 
-	-- [THÊM MỚI] [ƯU TIÊN TUYỆT ĐỐI] Vượt Tutorial acc mới trực tiếp qua Remote chuẩn (tut: 0 -> "pull", tut: 1 -> "done")
+	local function isHudVisible(name)
+		local inst = findModal(name)
+		return IsGuiVisible(inst)
+	end
+
 	if Config.General.AutoClearTutorial and snap and snap.Tut < 2 then
 		pd.TutorialActive = true
 		if snap.Tut == 0 then
@@ -4850,123 +5744,120 @@ local function HandleTutorialAndUrgentModals()
 		return false
 	end
 
-	-- [POPUP KHẨN CẤP 1] Secret Boss "GOLDEN SKY EMPEROR" (cố định vào đánh ngay lập tức 0ms không chờ thời gian!)
-	do -- [SỬA] cố định luôn tự đánh Secret Boss ngay khi xuất hiện
+	do
 		local hasSecretPopup = isHudVisible("SecretOffer") or FindTextInGui(rollBrawl, { "golden sky emperor", "secret boss appeared" })
 		pd.SecretBossModalOpen = hasSecretPopup
 		if hasSecretPopup then
-			ScriptStorage.Stats.SecretBossActive = true -- [THÊM MỚI] đánh dấu phiên giao chiến Secret Boss để theo dõi ngưỡng < 30% máu
-			ScriptStorage.Stats.LastSecretBossEngageClock = os.clock() -- [THÊM MỚI]
-			ScriptStorage.Stats.LastSecretBossHpRatio = 1.0 -- [THÊM MỚI]
-			SetTask("Secret Boss Golden Sky Emperor appeared -> Instant FIGHT!", "SecretBoss", "Drops: Golden Dragon Cannon (Divine) & Mantle") -- [SỬA]
-			InvokeGameAction("SecretBossAction", "fight") -- [THÊM MỚI] gọi thẳng Remotes.Secret:InvokeServer("fight") ngay lập tức
-			local secretWin = findModal("SecretOffer") -- [SỬA]
-			local fightBtn = FindVisibleButtonByKeywords(secretWin or rollBrawl, { "fight!", "chiến đấu" }) -- [SỬA]
+			ScriptStorage.Stats.SecretBossActive = true
+			ScriptStorage.Stats.LastSecretBossEngageClock = os.clock()
+			ScriptStorage.Stats.LastSecretBossHpRatio = 1.0
+			SetTask("Secret Boss Golden Sky Emperor appeared -> Instant FIGHT!", "SecretBoss", "Drops: Golden Dragon Cannon (Divine) & Mantle")
+			InvokeGameAction("SecretBossAction", "fight")
+			local secretWin = findModal("SecretOffer")
+			local fightBtn = FindVisibleButtonByKeywords(secretWin or rollBrawl, { "fight!", "chiến đấu" })
 			if fightBtn then
 				TriggerGuiButton(fightBtn)
 			end
 			ScriptStorage.Stats.SecretBossFights = ScriptStorage.Stats.SecretBossFights + 1
-			task.wait(0.15) -- [SỬA] giảm chờ tối thiểu để không trễ nhịp chuyển trận
+			task.wait(0.15)
 			return true
 		end
 	end
 
-	-- [POPUP KHẨN CẤP 2] Khi đội hình ngã xuống ("YOUR TEAM FELL!" / HUD.Revive):
-	--   - Có sẵn Revive Token miễn phí (>0) VÀ đang đánh Secret Boss còn < 30% máu -> dùng Token hồi sinh dứt điểm Boss (tuyệt đối không dùng Robux)
-	--   - Không có Token hoặc các trường hợp khác -> Give Up ngay và xử lý hồi chiêu đúng chế độ để Kaitun chạy tiếp nhiệm vụ cần làm!
-	local reviveWin = findModal("Revive") -- [SỬA] bắt chuẩn cửa sổ Pieces.Window("Revive") của Update 4
-	local hasFellPopup = IsGuiVisible(reviveWin) -- [SỬA] kiểm tra trực tiếp HUD.Revive đang hiển thị (không quét chữ ẩn hay trùng chữ với GuildBossResult)
+	local reviveWin = findModal("Revive")
+	local hasFellPopup = IsGuiVisible(reviveWin)
 	pd.TeamFellModalOpen = hasFellPopup
 	if hasFellPopup then
-		local freeTokens = (snap and tonumber(snap.ReviveTokens)) or 0 -- [THÊM MỚI]
+		local freeTokens = (snap and tonumber(snap.ReviveTokens)) or 0
 		local inSecretBoss = (pd.ActiveInstance == "SecretBoss")
 			or (ScriptStorage.Stats.SecretBossActive == true and (os.clock() - (ScriptStorage.Stats.LastSecretBossEngageClock or -9999)) < 180)
 			or (snap and snap.FieldHasSecretBoss == true)
-			or FindTextInGui(hud, { "secret boss", "golden sky emperor" }) -- [THÊM MỚI]
-		local sbHpRatio = nil -- [THÊM MỚI]
-		if inSecretBoss then -- [THÊM MỚI]
-			if snap and (snap.FieldHasSecretBoss or pd.ActiveInstance == "SecretBoss" or ScriptStorage.Stats.SecretBossActive) and type(snap.BossHpRatio) == "number" then -- [THÊM MỚI]
-				sbHpRatio = snap.BossHpRatio -- [THÊM MỚI]
-			else -- [THÊM MỚI]
-				sbHpRatio = ScriptStorage.Stats.LastSecretBossHpRatio -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-
-		if freeTokens > 0 and inSecretBoss and type(sbHpRatio) == "number" and sbHpRatio > 0 and sbHpRatio < 0.30 then -- [THÊM MỚI] chỉ dùng Token miễn phí khi Secret Boss còn < 30% máu
-			SetTask(
-				string.format("Secret Boss at %d%% HP (<30%%) -> Using Free Revive Token (%d left)!", math.floor(sbHpRatio * 100 + 0.5), freeTokens), -- [THÊM MỚI]
-				"SecretBoss", -- [THÊM MỚI]
-				"Calling Remotes.Revive('token') to finish Golden Sky Emperor" -- [THÊM MỚI]
-			) -- [THÊM MỚI]
-			local tokenBtn = FindVisibleButtonByKeywords(reviveWin, { "token" }) -- [THÊM MỚI] FindVisibleButtonByKeywords tự chặn mọi nút có R$ / Robux / Paid
-			if tokenBtn then -- [THÊM MỚI]
-				TriggerGuiButton(tokenBtn) -- [THÊM MỚI]
-				task.wait(0.35) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			if IsGuiVisible(reviveWin) then -- [THÊM MỚI]
-				InvokeGameAction("ReviveAction", "token") -- [THÊM MỚI]
-				task.wait(0.25) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			return true -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-
-		do -- [THÊM MỚI] tăng Losses khi Revive (chống đếm trùng 2s với bảng Result)
-			local nowLoss = os.clock() -- [THÊM MỚI]
-			if (nowLoss - (ScriptStorage.Stats.LastLossClock or -9999)) >= 2.0 then -- [THÊM MỚI]
-				ScriptStorage.Stats.LastLossClock = nowLoss -- [THÊM MỚI]
-				ScriptStorage.Stats.Losses = (ScriptStorage.Stats.Losses or 0) + 1 -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		local fellInst = pd.ActiveInstance -- [THÊM MỚI] phân loại đúng chế độ vừa thua để đặt Cổng Power chính xác (KHÔNG khóa cứng theo phút!)
-		local bossHpLeft = (snap and type(snap.BossHpRatio) == "number" and snap.BossHpRatio) or ScriptStorage.Stats.LastActiveBossHpRatio -- [THÊM MỚI]
-		local curSig = (snap and snap.TeamSig) or ScriptStorage.Stats.CurrentTeamSig -- [THÊM MỚI]
-		if inSecretBoss then -- [THÊM MỚI] thua Secret Boss -> không khóa oan Raid/Story, thoát ra chạy tiếp chu trình Kaitun ngay
-			ScriptStorage.Stats.SecretBossActive = false -- [THÊM MỚI]
-			ScriptStorage.Stats.LastSecretBossHpRatio = nil -- [THÊM MỚI]
-			SetTask("Team fell vs Secret Boss -> Instant GIVE UP & resuming Kaitun tasks", "Recovery", "No free token or Boss HP >= 30%") -- [THÊM MỚI]
-		elseif fellInst == "Story" then -- [SỬA] đặt Cổng Power riêng cho đúng màn Story vừa thua (mở ngay khi đủ RequiredPower, không khóa 90s!)
-			RecordTargetPowerGate(ScriptStorage.Stats.ActiveStoryKey, pd.Power, bossHpLeft, curSig) -- [SỬA]
-			SetTask("Team fell in Story push -> PowerGate set & farming cleared stages/Raids", "Recovery", "Instant fallback (no fixed timer)") -- [SỬA]
-		elseif fellInst == "Raid" then -- [SỬA] đặt Cổng Power riêng cho đúng cặp Boss:Diff vừa thua -> 0s lùi bậc thấp hơn hoặc farm Power!
-			local fBk = ScriptStorage.Stats.ActiveRaidBossKey or (snap and snap.OptimalRaidPlan and snap.OptimalRaidPlan.BossKey) -- [THÊM MỚI]
-			local fDf = ScriptStorage.Stats.ActiveRaidDiffId or (snap and snap.OptimalRaidPlan and snap.OptimalRaidPlan.DiffId) -- [THÊM MỚI]
-			if fBk and fDf then -- [THÊM MỚI]
-				RecordTargetPowerGate("raid:" .. tostring(fBk) .. ":" .. tostring(fDf), pd.Power, bossHpLeft, curSig) -- [SỬA]
-			end -- [THÊM MỚI]
-			SetTask("Raid tier too tough -> PowerGate set & downshifting immediately", "Recovery", "Resumes automatically once Power grows") -- [SỬA]
-		elseif fellInst == "ElemRush" then -- [SỬA] đặt Cổng Power riêng cho đúng Boss hệ đó (không khóa lây Boss hệ khác!)
-			RecordTargetPowerGate(ScriptStorage.Stats.ActiveElemBossKey, pd.Power, bossHpLeft, curSig) -- [SỬA]
-			SetTask("Team fell in Elemental Rush -> PowerGate set for this Boss only", "Recovery", "Resumes automatically once Power grows") -- [SỬA]
-		elseif fellInst == "BossRush" or fellInst == "Dungeon" then -- [SỬA]
-			RecordTargetPowerGate((fellInst == "BossRush") and "rush:bijuu" or "dungeon:active", pd.Power, bossHpLeft, curSig) -- [SỬA]
-			SetTask("Team fell in " .. tostring(fellInst) .. " -> PowerGate set & farming Power", "Recovery", "Resumes automatically once Power grows") -- [SỬA]
-		else -- [THÊM MỚI]
-			SetTask("Team fell -> Instant GIVE UP & continuing Kaitun routing", "Recovery", "Returning to active Kaitun cycle") -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		ScriptStorage.Stats.LastActiveBossHpRatio = nil -- [THÊM MỚI]
-		local giveUpBtn = reviveWin:FindFirstChild("ReviveGiveUp", true) or FindVisibleButtonByKeywords(reviveWin, { "give up", "từ bỏ" }) -- [SỬA] ưu tiên đúng nút ReviveGiveUp của Client.ReviveUI để reset luôn biến đếm ngược u39
-		if giveUpBtn then
-			TriggerGuiButton(giveUpBtn)
-			task.wait(0.35) -- [SỬA] chờ callback giveUp() của game gọi Remote và ẩn khung
+			or FindTextInGui(hud, { "secret boss", "golden sky emperor" })
+		local sbHpRatio = nil
+		if inSecretBoss then
+			if snap and (snap.FieldHasSecretBoss or pd.ActiveInstance == "SecretBoss" or ScriptStorage.Stats.SecretBossActive) and type(snap.BossHpRatio) == "number" then
+				sbHpRatio = snap.BossHpRatio
+			else
+				sbHpRatio = ScriptStorage.Stats.LastSecretBossHpRatio
+			end
 		end
-		if IsGuiVisible(reviveWin) then -- [SỬA] lớp dự phòng nếu executor không kích hoạt được signal
-			InvokeGameAction("ReviveAction", "giveup") -- [SỬA]
-			task.wait(0.15) -- [THÊM MỚI]
+
+		if freeTokens > 0 and inSecretBoss and type(sbHpRatio) == "number" and sbHpRatio > 0 and sbHpRatio < 0.30 then
+			SetTask(
+				string.format("Secret Boss at %d%% HP (<30%%) -> Using Free Revive Token (%d left)!", math.floor(sbHpRatio * 100 + 0.5), freeTokens),
+				"SecretBoss",
+				"Calling Remotes.Revive('token') to finish Golden Sky Emperor"
+			)
+			local tokenBtn = FindVisibleButtonByKeywords(reviveWin, { "token" })
+			if tokenBtn then
+				TriggerGuiButton(tokenBtn)
+				task.wait(0.35)
+			end
+			if IsGuiVisible(reviveWin) then
+				InvokeGameAction("ReviveAction", "token")
+				task.wait(0.25)
+			end
+			return true
+		end
+
+		do
+			local nowLoss = os.clock()
+			if (nowLoss - (ScriptStorage.Stats.LastLossClock or -9999)) >= 2.0 then
+				ScriptStorage.Stats.LastLossClock = nowLoss
+				ScriptStorage.Stats.Losses = (ScriptStorage.Stats.Losses or 0) + 1
+			end
+		end
+		local fellInst = pd.ActiveInstance
+		local bossHpLeft = (snap and type(snap.BossHpRatio) == "number" and snap.BossHpRatio) or ScriptStorage.Stats.LastActiveBossHpRatio
+		local curSig = (snap and snap.TeamSig) or ScriptStorage.Stats.CurrentTeamSig
+		if inSecretBoss then
+			ScriptStorage.Stats.SecretBossActive = false
+			ScriptStorage.Stats.LastSecretBossHpRatio = nil
+			SetTask("Team fell vs Secret Boss -> Instant GIVE UP & resuming Kaitun tasks", "Recovery", "No free token or Boss HP >= 30%")
+		elseif fellInst == "Story" then
+			RecordTargetPowerGate(ScriptStorage.Stats.ActiveStoryKey, pd.Power, bossHpLeft, curSig)
+			SetTask("Team fell in Story push -> PowerGate set & farming cleared stages/Raids", "Recovery", "Instant fallback (no fixed timer)")
+		elseif fellInst == "Raid" then
+			local fBk = ScriptStorage.Stats.ActiveRaidBossKey or (snap and snap.OptimalRaidPlan and snap.OptimalRaidPlan.BossKey)
+			local fDf = ScriptStorage.Stats.ActiveRaidDiffId or (snap and snap.OptimalRaidPlan and snap.OptimalRaidPlan.DiffId)
+			if fBk and fDf then
+				RecordTargetPowerGate("raid:" .. tostring(fBk) .. ":" .. tostring(fDf), pd.Power, bossHpLeft, curSig)
+			end
+			SetTask("Raid tier too tough -> PowerGate set & downshifting immediately", "Recovery", "Resumes automatically once Power grows")
+		elseif fellInst == "ElemRush" then
+			RecordTargetPowerGate(ScriptStorage.Stats.ActiveElemBossKey, pd.Power, bossHpLeft, curSig)
+			SetTask("Team fell in Elemental Rush -> PowerGate set for this Boss only", "Recovery", "Resumes automatically once Power grows")
+		elseif fellInst == "BossRush" or fellInst == "Dungeon" then
+			RecordTargetPowerGate((fellInst == "BossRush") and "rush:bijuu" or "dungeon:active", pd.Power, bossHpLeft, curSig)
+			SetTask("Team fell in " .. tostring(fellInst) .. " -> PowerGate set & farming Power", "Recovery", "Resumes automatically once Power grows")
+		else
+			SetTask("Team fell -> Instant GIVE UP & continuing Kaitun routing", "Recovery", "Returning to active Kaitun cycle")
+		end
+		ScriptStorage.Stats.LastActiveBossHpRatio = nil
+		InvokeGameAction("ReviveAction", "giveup")
+		pcall(function()
+			reviveWin.Visible = false
+		end)
+		task.wait(0.08)
+		if IsGuiVisible(reviveWin) then
+			local giveUpBtn = reviveWin:FindFirstChild("ReviveGiveUp", true) or FindVisibleButtonByKeywords(reviveWin, { "give up", "từ bỏ" })
+			if giveUpBtn then
+				TriggerGuiButton(giveUpBtn)
+				task.wait(0.15)
+			end
 			pcall(function()
 				reviveWin.Visible = false
 			end)
 		end
-		task.wait(0.2) -- [SỬA]
 		return true
 	end
 
-	-- [SỬA] [POPUP KHẨN CẤP 3] Bảng chọn giữa các Vĩ Thú trong Tailed Beast Rush (RushChoice -> gọi thẳng Remote Rush('continue'|'quit') trước để chốt tức thì, không bao giờ đứng kẹt hay mất Gems!)
-	local rushFrame = findModal("RushChoice") -- [SỬA] tìm đệ quy trên RollBrawl cho cửa sổ động Pieces.Window("RushChoice")
-	if IsGuiVisible(rushFrame) then -- [SỬA]
+	local rushFrame = findModal("RushChoice")
+	if IsGuiVisible(rushFrame) then
 		local nextRecPower = 0
 		if rushFrame then
 			for _, desc in ipairs(rushFrame:GetDescendants()) do
-				if desc:IsA("TextLabel") and IsGuiVisible(desc) and #desc.Text > 0 then -- [SỬA]
+				if desc:IsA("TextLabel") and IsGuiVisible(desc) and #desc.Text > 0 then
 					local recToken = desc.Text:match("[Pp][Oo][Ww][Ee][Rr]%s*:?%s*([%d%,%.]+[KkMmBb]?)")
 					if recToken then
 						local parsed = ParseNumericText(recToken)
@@ -4979,292 +5870,311 @@ local function HandleTutorialAndUrgentModals()
 		end
 		local safeToContinue = (nextRecPower > 0 and pd.Power >= (nextRecPower * 0.88))
 			or (nextRecPower == 0 and pd.Power >= math.max(55000, Config.Combat.MinPowerForBeastRush))
-		local rushCmd = safeToContinue and "continue" or "quit" -- [THÊM MỚI]
+		local rushCmd = safeToContinue and "continue" or "quit"
 		if safeToContinue then
 			SetTask("Beast Rush Choice -> Team Power sufficient, continuing to next Beast!", "BeastRush", "Calling Remotes.Rush('continue')")
 		else
 			SetTask("Beast Rush Choice -> Next Beast too strong, banking 100% Gems!", "BeastRush", "Calling Remotes.Rush('quit')")
 		end
-		ScriptStorage.Stats.LastBeastRushAttempt = os.clock() -- [THÊM MỚI] chống gọi đè Rush('start') trong lúc đang chuyển Boss / rút lui giữ Gems
-		local okRc, resRc = InvokeGameAction("RushAction", rushCmd) -- [SỬA] gọi thẳng Remote chuẩn Screens.BossRushUI:L1084/L1103 trước (không phụ thuộc click UI)
-		task.wait(0.25) -- [SỬA]
-		if IsGuiVisible(rushFrame) then -- [SỬA] nếu khung UI chưa tự đóng thì kích hoạt nút CONTINUE! / QUIT & BANK hoặc ẩn khung
-			local rushBtn = FindVisibleButtonByKeywords(rushFrame, { rushCmd }) -- [THÊM MỚI]
-			if rushBtn then -- [THÊM MỚI]
-				TriggerGuiButton(rushBtn) -- [THÊM MỚI]
-				task.wait(0.35) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			if okRc and type(resRc) == "table" and resRc.ok == true and IsGuiVisible(rushFrame) then -- [THÊM MỚI]
-				pcall(function() rushFrame.Visible = false end) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		task.wait(0.2) -- [SỬA]
+		ScriptStorage.Stats.LastBeastRushAttempt = os.clock()
+		local okRc, resRc = InvokeGameAction("RushAction", rushCmd)
+		task.wait(0.25)
+		if IsGuiVisible(rushFrame) then
+			local rushBtn = FindVisibleButtonByKeywords(rushFrame, { rushCmd })
+			if rushBtn then
+				TriggerGuiButton(rushBtn)
+				task.wait(0.35)
+			end
+			if okRc and type(resRc) == "table" and resRc.ok == true and IsGuiVisible(rushFrame) then
+				pcall(function() rushFrame.Visible = false end)
+			end
+		end
+		task.wait(0.2)
 		return true
 	end
 
-	-- [THÊM MỚI] Hàm vào Solo Raid chuẩn xác cho cả Krampus ("soloWinter") lẫn Raid thường ("create") — xác minh V6D RaidUI:L4603
-	local function startSoloRaidQuick(bossKey, diffId) -- [THÊM MỚI]
-		local cmd = (bossKey == "krampus") and "soloWinter" or "create" -- [THÊM MỚI]
-		local okCr, resCr = InvokeGameAction("RaidAction", cmd, diffId, bossKey) -- [THÊM MỚI]
-		if okCr and type(resCr) == "table" and resCr.ok == true then -- [THÊM MỚI]
-			task.wait(0.2) -- [THÊM MỚI]
-			InvokeGameAction("RaidAction", "start") -- [THÊM MỚI]
-			return true -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		return false -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	local function startSoloRaidQuick(bossKey, diffId)
+		local cmd = (bossKey == "krampus") and "soloWinter" or "create"
+		local okCr, resCr = InvokeGameAction("RaidAction", cmd, diffId, bossKey)
+		if okCr and type(resCr) == "table" and resCr.ok == true then
+			task.wait(0.2)
+			InvokeGameAction("RaidAction", "start")
+			return true
+		end
+		return false
+	end
 
-	-- [SỬA] [POPUP KHẨN CẤP 4] Tự dọn các màn hình tổng kết thắng/thua (dùng Cổng Power thông minh thay mọi khóa cứng 90s/300s/600s)
-	local function handleResultWindow(winName, remoteKey, remoteArg, failKind) -- [SỬA]
-		local win = findModal(winName) -- [SỬA] tìm đệ quy trên RollBrawl cho Pieces.Window động ở Update 4
-		if not IsGuiVisible(win) then -- [SỬA]
+	local function handleResultWindow(winName, remoteKey, remoteArg, failKind)
+		local win = findModal(winName)
+		if not IsGuiVisible(win) then
 			return false
 		end
-		ScriptStorage.Stats.SecretBossActive = false -- [THÊM MỚI] dọn sạch cờ Secret Boss khi bất kỳ bảng kết quả trận nào hiện ra
-		ScriptStorage.Stats.LastSecretBossHpRatio = nil -- [THÊM MỚI]
-		-- [SỬA] Đọc đúng tiêu đề ribbon.Label / ResTitle thay vì quét toàn khung (tránh bắt nhầm chữ "DEFEATED" trên thanh máu Boss của ElemResult khi thắng)
-		local ribbon = win:FindFirstChild("ribbon", true) -- [THÊM MỚI]
-		local titleLbl = (ribbon and ribbon:FindFirstChild("Label")) or win:FindFirstChild("ResTitle", true) -- [THÊM MỚI]
-		local titleLow = (titleLbl and titleLbl:IsA("TextLabel") and string.lower(titleLbl.Text)) or "" -- [THÊM MỚI]
-		local isDefeat = (string.find(titleLow, "defeat", 1, true) ~= nil) -- [SỬA]
-			or (string.find(titleLow, "lost", 1, true) ~= nil) -- [THÊM MỚI]
-			or (string.find(titleLow, "failed", 1, true) ~= nil) -- [THÊM MỚI]
-			or (winName ~= "GuildBossResult" and string.find(titleLow, "fell", 1, true) ~= nil) -- [THÊM MỚI]
-			or (string.find(titleLow, "thất bại", 1, true) ~= nil) -- [THÊM MỚI]
-		local bossHpLeft = ScriptStorage.Stats.LastActiveBossHpRatio -- [THÊM MỚI]
-		if isDefeat and bossHpLeft == nil then -- [THÊM MỚI] đọc thêm "% HP LEFT" từ RaidResult nếu cần
-			for _, desc in ipairs(win:GetDescendants()) do -- [THÊM MỚI]
-				if desc:IsA("TextLabel") and IsGuiVisible(desc) and #desc.Text > 0 then -- [THÊM MỚI]
-					local pctStr = desc.Text:match("(%d+)%%%s*[Hh][Pp]%s*[Ll][Ee][Ff][Tt]") -- [THÊM MỚI]
-					if pctStr and tonumber(pctStr) then -- [THÊM MỚI]
-						bossHpLeft = math.clamp(tonumber(pctStr) / 100, 0.01, 1.0) -- [THÊM MỚI]
-						break -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		ScriptStorage.Stats.LastActiveBossHpRatio = nil -- [THÊM MỚI]
-		local curSig = (snap and snap.TeamSig) or ScriptStorage.Stats.CurrentTeamSig -- [THÊM MỚI]
-		-- [SỬA] Quyết định trong 0s ngay khi bảng tổng kết vừa hiện (không khóa cứng theo phút, ưu tiên Krampus Blizzard / Daily+Reserve):
-		local modeNow = Config.Combat.Mode -- [THÊM MỚI]
-		if winName == "GuildBossResult" then -- [THÊM MỚI] vừa xong 1 lượt Guild Boss -> quét lại view ngay để đánh nốt lượt còn lại trong ngày
-			ScriptStorage.Stats.LastGuildTavernCheck = 0 -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		if not isDefeat then -- [THÊM MỚI] xóa Cổng Power & tăng Wins ngay khi đánh thắng thực tế
-			local nowWin = os.clock() -- [THÊM MỚI]
-			if (nowWin - (ScriptStorage.Stats.LastWinClock or -9999)) >= 0.8 then -- [THÊM MỚI]
-				ScriptStorage.Stats.LastWinClock = nowWin -- [THÊM MỚI]
-				ScriptStorage.Stats.Wins = (ScriptStorage.Stats.Wins or 0) + 1 -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			if winName == "RaidResult" and ScriptStorage.Stats.ActiveRaidBossKey and ScriptStorage.Stats.ActiveRaidDiffId then -- [THÊM MỚI]
-				local clearedKey = tostring(ScriptStorage.Stats.ActiveRaidBossKey) .. ":" .. tostring(ScriptStorage.Stats.ActiveRaidDiffId) -- [THÊM MỚI]
-				ScriptStorage.Stats.ClearedRaidTiers[clearedKey] = true -- [THÊM MỚI]
-				ClearTargetPowerGate("raid:" .. clearedKey) -- [SỬA]
-			elseif winName == "StoryResult" then -- [THÊM MỚI]
-				ClearTargetPowerGate(ScriptStorage.Stats.ActiveStoryKey) -- [THÊM MỚI]
-			elseif winName == "ElemResult" then -- [THÊM MỚI]
-				ClearTargetPowerGate(ScriptStorage.Stats.ActiveElemBossKey) -- [THÊM MỚI]
-			elseif winName == "RushResult" then -- [THÊM MỚI]
-				ClearTargetPowerGate("rush:bijuu") -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		else -- [THÊM MỚI] tăng Losses (chống đếm trùng 2s với Revive)
-			local nowLoss = os.clock() -- [THÊM MỚI]
-			if (nowLoss - (ScriptStorage.Stats.LastLossClock or -9999)) >= 2.0 then -- [THÊM MỚI]
-				ScriptStorage.Stats.LastLossClock = nowLoss -- [THÊM MỚI]
-				ScriptStorage.Stats.Losses = (ScriptStorage.Stats.Losses or 0) + 1 -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [SỬA]
-		local rushGated = IsTargetPowerGated("rush:bijuu", pd.Power, curSig) -- [THÊM MỚI]
-		local hasUrgentEvent = snap and ( -- [SỬA] dùng Cổng Power độc lập cho từng mục tiêu thay vì khóa cứng 5 phút; chỉ rẽ ra khi đã XONG ván hiện tại (không bao giờ cắt ngang trận!)
+		ScriptStorage.Stats.SecretBossActive = false
+		ScriptStorage.Stats.LastSecretBossHpRatio = nil
+		local ribbon = win:FindFirstChild("ribbon", true)
+		local titleLbl = (ribbon and ribbon:FindFirstChild("Label")) or win:FindFirstChild("ResTitle", true)
+		local titleLow = (titleLbl and titleLbl:IsA("TextLabel") and string.lower(titleLbl.Text)) or ""
+		local isDefeat = (string.find(titleLow, "defeat", 1, true) ~= nil)
+			or (string.find(titleLow, "lost", 1, true) ~= nil)
+			or (string.find(titleLow, "failed", 1, true) ~= nil)
+			or (winName ~= "GuildBossResult" and string.find(titleLow, "fell", 1, true) ~= nil)
+			or (string.find(titleLow, "thất bại", 1, true) ~= nil)
+		local bossHpLeft = ScriptStorage.Stats.LastActiveBossHpRatio
+		if isDefeat and bossHpLeft == nil then
+			for _, desc in ipairs(win:GetDescendants()) do
+				if desc:IsA("TextLabel") and IsGuiVisible(desc) and #desc.Text > 0 then
+					local pctStr = desc.Text:match("(%d+)%%%s*[Hh][Pp]%s*[Ll][Ee][Ff][Tt]")
+					if pctStr and tonumber(pctStr) then
+						bossHpLeft = math.clamp(tonumber(pctStr) / 100, 0.01, 1.0)
+						break
+					end
+				end
+			end
+		end
+		ScriptStorage.Stats.LastActiveBossHpRatio = nil
+		local curSig = (snap and snap.TeamSig) or ScriptStorage.Stats.CurrentTeamSig
+		local modeNow = Config.Combat.Mode
+		if winName == "GuildBossResult" then
+			local remGb = tonumber(ScriptStorage.Stats.GuildBossTriesLeft) or 0
+			if remGb > 1 then
+				ScriptStorage.Stats.GuildBossTriesLeft = remGb - 1
+				local okAg, resAg = InvokeGameAction("Guild", "bossagain")
+				if okAg and type(resAg) == "table" and resAg.ok == true then
+					ScriptStorage.Stats.ActiveTaskLabel = "Guild Boss • Daily Attempt"
+					SetTask(ScriptStorage.Stats.ActiveTaskLabel, "GuildController", "0s chain via Guild('bossagain')")
+					pcall(function() win.Visible = false end)
+					task.wait(0.12)
+					return true
+				end
+			end
+			ScriptStorage.Stats.GuildBossTriesLeft = 0
+			ScriptStorage.Stats.LastGuildTavernCheck = 0
+		end
+		if not isDefeat then
+			local nowWin = os.clock()
+			if (nowWin - (ScriptStorage.Stats.LastWinClock or -9999)) >= 0.8 then
+				ScriptStorage.Stats.LastWinClock = nowWin
+				ScriptStorage.Stats.Wins = (ScriptStorage.Stats.Wins or 0) + 1
+			end
+			if winName == "RaidResult" and ScriptStorage.Stats.ActiveRaidBossKey and ScriptStorage.Stats.ActiveRaidDiffId then
+				local clearedKey = tostring(ScriptStorage.Stats.ActiveRaidBossKey) .. ":" .. tostring(ScriptStorage.Stats.ActiveRaidDiffId)
+				ScriptStorage.Stats.ClearedRaidTiers[clearedKey] = true
+				ClearTargetPowerGate("raid:" .. clearedKey)
+			elseif winName == "StoryResult" then
+				ClearTargetPowerGate(ScriptStorage.Stats.ActiveStoryKey)
+			elseif winName == "ElemResult" then
+				ClearTargetPowerGate(ScriptStorage.Stats.ActiveElemBossKey)
+			elseif winName == "RushResult" then
+				ClearTargetPowerGate("rush:bijuu")
+			end
+		else
+			local nowLoss = os.clock()
+			if (nowLoss - (ScriptStorage.Stats.LastLossClock or -9999)) >= 2.0 then
+				ScriptStorage.Stats.LastLossClock = nowLoss
+				ScriptStorage.Stats.Losses = (ScriptStorage.Stats.Losses or 0) + 1
+			end
+		end
+		if pd.Power >= 87500 then
+			ClearTargetPowerGate("rush:bijuu")
+		end
+		local rushGated = IsTargetPowerGated("rush:bijuu", pd.Power, curSig)
+		local hasUrgentEvent = snap and (
 			(Config.Combat.PrioritizeWorldBoss and snap.WorldBossUp and not ScriptStorage.Stats.WorldBossDead)
-			or ScriptStorage.Stats.GuildBossReady -- [SỬA] rẽ ra đánh Guild Boss ngay khi kết thúc ván Story/Raid hiện tại
-			or (snap.ArenaSeasonInfo and snap.ArenaSeasonInfo.CanFight == true) -- [THÊM MỚI] rẽ ra đánh Season Arena khi đã xong ván hiện tại & chưa đủ điểm Arena Shop
-			or ((not rushGated) and (snap.NextStoryTarget == nil) and Config.Combat.PrioritizeTailedBeastRush and (snap.RushRestLeft or 0) <= 0 and pd.Power >= Config.Combat.MinPowerForBeastRush) -- [SỬA] ưu tiên đẩy hết Story màn mới trước rồi mới rẽ sang Boss Rush
-			or (Config.Combat.AutoElementalRush and snap.ElemRushTarget ~= nil) -- [SỬA] ElemRushTarget đã tự lọc Cổng Power riêng cho từng Boss
-		) -- [THÊM MỚI]
-		local raidEligible = snap and modeNow ~= "Story" and modeNow ~= "Infinite" -- [SỬA] bỏ khóa cứng 5 phút LastRaidFailClock
-			and pd.Level >= Config.Combat.MinLevelForRaidPivot and pd.Power >= Config.Combat.MinPowerForRaid and snap.OptimalRaidPlan ~= nil -- [THÊM MỚI]
-		local pxWantsWaves = (snap and snap.Pixelmas and snap.Pixelmas.NeedsWavesQuest == true) -- [THÊM MỚI]
-		local urgentKrampusNow = raidEligible and (snap.OptimalRaidPlan.UrgentPixelmas == true) and (not pxWantsWaves) -- [THÊM MỚI]
-		-- [THÊM MỚI] CHỈ khi đã đánh XONG ván Story/Raid hiện tại (hiện bảng kết quả giữa 2 ván, KHÔNG bao giờ ngắt dở trận!): nếu kho vừa có tướng mạnh hơn thì thoát ra Infinite 0.25s để SetTeam đổi tướng mới rồi vào thẳng màn tiếp theo ngay!
-		local needBetweenMatchTeamSwap = Config.TeamAndHeroes.AutoEquipBestTeam and snap and snap.NeedTeamUpdate and #snap.BestTeam4 > 0 -- [THÊM MỚI]
+			or ScriptStorage.Stats.GuildBossReady
+			or ((not rushGated) and Config.Combat.PrioritizeTailedBeastRush and (snap.RushRestLeft or 0) <= 0 and pd.Power >= Config.Combat.MinPowerForBeastRush)
+			or (snap.ArenaSeasonInfo and snap.ArenaSeasonInfo.CanFight == true)
+			or (Config.Combat.AutoElementalRush and snap.ElemRushTarget ~= nil)
+		)
+		local raidEligible = snap and modeNow ~= "Story" and modeNow ~= "Infinite"
+			and pd.Level >= Config.Combat.MinLevelForRaidPivot and pd.Power >= Config.Combat.MinPowerForRaid and snap.OptimalRaidPlan ~= nil
+		local pxWantsWaves = (snap and snap.Pixelmas and snap.Pixelmas.NeedsWavesQuest == true)
+		local urgentKrampusNow = raidEligible and (snap.OptimalRaidPlan.UrgentPixelmas == true) and (not pxWantsWaves)
+		local preferStoryToLv50 = (modeNow == "All") and (pd.Level < 50) and (snap ~= nil and snap.BestReplayStoryTarget ~= nil) and (not urgentKrampusNow) and (not (snap and snap.OptimalRaidPlan and snap.OptimalRaidPlan.UrgentMedal))
+		local replayIsWorld2 = (snap ~= nil and snap.BestReplayStoryTarget ~= nil and (tonumber(snap.BestReplayStoryTarget.Stage) or 0) >= 46)
+		local preferRaidOverW1 = (modeNow == "All") and (pd.Level >= 50) and snap ~= nil and ((snap.AllMainTeamMaxLevel == true) or (not snap.InFoundationWork)) and (not replayIsWorld2) and raidEligible
+		local needBetweenMatchTeamSwap = Config.TeamAndHeroes.AutoEquipBestTeam and snap and snap.NeedTeamUpdate and #snap.BestTeam4 > 0
 
-		if winName == "StoryResult" and modeNow ~= "Infinite" and not hasUrgentEvent and not needBetweenMatchTeamSwap and snap then -- [SỬA]
-			if isDefeat then -- [SỬA] thua màn mới -> đặt Cổng Power riêng cho đúng màn đó & lùi ngay về farm màn Story cao nhất đã thắng trong 0s!
-				RecordTargetPowerGate(ScriptStorage.Stats.ActiveStoryKey, pd.Power, bossHpLeft, curSig) -- [SỬA]
-				local fb = snap.BestReplayStoryTarget -- [THÊM MỚI]
-				if fb and (modeNow ~= "Raid" or not raidEligible) and (not urgentKrampusNow) then -- [SỬA]
-					ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(fb.Stage) .. ":" .. tostring(fb.DiffId) -- [THÊM MỚI]
-					ScriptStorage.Stats.ActiveTaskLabel = string.format("Story • %s [%s]", FormatStoryStage(fb.Stage), fb.DiffName) -- [THÊM MỚI]
-					SetTask(ScriptStorage.Stats.ActiveTaskLabel, "StoryController", "PowerGate set on failed stage") -- [SỬA]
-					local okFb, resFb = InvokeGameAction("StoryAction", "start", fb.Stage, fb.DiffId) -- [THÊM MỚI]
-					if okFb and type(resFb) == "table" and resFb.ok == true then -- [THÊM MỚI]
-						pcall(function() win.Visible = false end) -- [THÊM MỚI]
-						task.wait(0.2) -- [THÊM MỚI]
-						return true -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			else -- [THÊM MỚI] thắng Story -> nếu Krampus đang ưu tiên (Blizzard hoặc gom Shards Daily/Ngày mai) thì rẽ thẳng sang Krampus ngay!
-				local pushTarget = snap.NextStoryTarget -- [SỬA] NextStoryTarget đã tự lọc bằng Cổng Power (không cần khóa cứng 90s!)
-				if (urgentKrampusNow and not pushTarget) or (raidEligible and (modeNow == "Raid" or ((not pushTarget) and (snap.OptimalRaidPlan.UrgentMedal or ScriptStorage.Stats.HybridPhaseRuns >= 2)))) then -- [SỬA] đẩy sạch Story màn mới trước khi rẽ Krampus/Raid
-					ScriptStorage.Stats.HybridModePhase = "Raid" -- [THÊM MỚI]
-					ScriptStorage.Stats.HybridPhaseRuns = 0 -- [THÊM MỚI]
-				else -- [THÊM MỚI]
-					local stNext = pushTarget or snap.BestReplayStoryTarget -- [THÊM MỚI]
-					if stNext then -- [THÊM MỚI]
-						if stNext.IsReplay then -- [THÊM MỚI]
-							ScriptStorage.Stats.HybridModePhase = "Story" -- [THÊM MỚI]
-							ScriptStorage.Stats.HybridPhaseRuns = (ScriptStorage.Stats.HybridPhaseRuns or 0) + 1 -- [THÊM MỚI]
-						else -- [THÊM MỚI]
-							ScriptStorage.Stats.HybridPhaseRuns = 0 -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-						ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(stNext.Stage) .. ":" .. tostring(stNext.DiffId) -- [THÊM MỚI]
-						ScriptStorage.Stats.ActiveTaskLabel = string.format("Story • %s [%s]", FormatStoryStage(stNext.Stage), stNext.DiffName) -- [THÊM MỚI]
-						SetTask(ScriptStorage.Stats.ActiveTaskLabel, "StoryController", "0s Story transition") -- [SỬA]
-						local okSt, resSt = InvokeGameAction("StoryAction", "start", stNext.Stage, stNext.DiffId) -- [THÊM MỚI]
-						if okSt and type(resSt) == "table" and resSt.ok == true then -- [THÊM MỚI]
-							pcall(function() win.Visible = false end) -- [THÊM MỚI]
-							task.wait(0.2) -- [THÊM MỚI]
-							return true -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		elseif (not isDefeat) and winName == "RaidResult" and not hasUrgentEvent and not needBetweenMatchTeamSwap and raidEligible and snap then -- [SỬA] nhường 0.25s đổi tướng mới giữa 2 ván Raid nếu kho vừa nổ tướng xịn hơn
-			local rp = snap.OptimalRaidPlan -- [THÊM MỚI]
-			local keepKrampusPriority = (rp.UrgentPixelmas == true) and (not pxWantsWaves) -- [THÊM MỚI] giữ mạch đánh Krampus liên tục khi đang cày Blizzard hoặc gom Shards Daily+Ngày mai
-			local hasNewStoryPush = (modeNow == "All") and (snap.NextStoryTarget ~= nil) -- [SỬA] ưu tiên đẩy hết màn Story mới đủ Power trước khi nối tiếp Raid/Krampus
-			local switchToStoryBatch = (not keepKrampusPriority) and (modeNow == "All") and (not rp.UrgentMedal) and (snap.BestReplayStoryTarget ~= nil) and (ScriptStorage.Stats.HybridPhaseRuns >= 2) -- [SỬA]
-			if hasNewStoryPush or switchToStoryBatch or pxWantsWaves then -- [SỬA]
-				ScriptStorage.Stats.HybridModePhase = "Story" -- [THÊM MỚI]
-				ScriptStorage.Stats.HybridPhaseRuns = 0 -- [THÊM MỚI]
-			else -- [THÊM MỚI] vào thẳng ván Solo Raid tiếp theo trong 0s (dùng đúng "soloWinter" cho Krampus!)
-				ScriptStorage.Stats.HybridModePhase = "Raid" -- [THÊM MỚI]
-				ScriptStorage.Stats.HybridPhaseRuns = (ScriptStorage.Stats.HybridPhaseRuns or 0) + 1 -- [THÊM MỚI]
-				ScriptStorage.Stats.ActiveRaidBossKey = rp.BossKey -- [THÊM MỚI]
-				ScriptStorage.Stats.ActiveRaidDiffId = rp.DiffId -- [THÊM MỚI]
-				ScriptStorage.Stats.ActiveTaskLabel = string.format("%s • %s [%s]", (rp.BossKey == "krampus") and "Pixelmas Raid" or "Raid Boss", rp.BossName, rp.DiffName) -- [THÊM MỚI]
-				SetTask(ScriptStorage.Stats.ActiveTaskLabel, "RaidController", "0s Raid transition") -- [SỬA]
-				InvokeGameAction("RaidAction", "back") -- [THÊM MỚI]
-				if startSoloRaidQuick(rp.BossKey, rp.DiffId) then -- [SỬA]
-					pcall(function() win.Visible = false end) -- [THÊM MỚI]
-					task.wait(0.2) -- [THÊM MỚI]
-					return true -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		if winName == "StoryResult" and modeNow ~= "Infinite" and not hasUrgentEvent and not needBetweenMatchTeamSwap and snap then
+			if isDefeat then
+				RecordTargetPowerGate(ScriptStorage.Stats.ActiveStoryKey, pd.Power, bossHpLeft, curSig)
+				local fb = snap.BestReplayStoryTarget
+				if fb and (modeNow ~= "Raid" or not raidEligible) and (not urgentKrampusNow) then
+					ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(fb.Stage) .. ":" .. tostring(fb.DiffId)
+					ScriptStorage.Stats.ActiveTaskLabel = string.format("Story • %s [%s]", FormatStoryStage(fb.Stage), fb.DiffName)
+					SetTask(ScriptStorage.Stats.ActiveTaskLabel, "StoryController", "PowerGate set on failed stage")
+					local okFb, resFb = InvokeGameAction("StoryAction", "start", fb.Stage, fb.DiffId)
+					if okFb and type(resFb) == "table" and resFb.ok == true then
+						pcall(function() win.Visible = false end)
+						task.wait(0.1)
+						return true
+					end
+				end
+			else
+				local pushTarget = snap.NextStoryTarget
+				if (urgentKrampusNow and not pushTarget) or (raidEligible and (not preferStoryToLv50) and (modeNow == "Raid" or ((not pushTarget) and (snap.OptimalRaidPlan.UrgentMedal or preferRaidOverW1 or ScriptStorage.Stats.HybridPhaseRuns >= 2)))) then
+					ScriptStorage.Stats.HybridModePhase = "Raid"
+					ScriptStorage.Stats.HybridPhaseRuns = 0
+				else
+					local stNext = pushTarget or snap.BestReplayStoryTarget
+					if stNext then
+						if stNext.IsReplay then
+							ScriptStorage.Stats.HybridModePhase = "Story"
+							ScriptStorage.Stats.HybridPhaseRuns = (ScriptStorage.Stats.HybridPhaseRuns or 0) + 1
+						else
+							ScriptStorage.Stats.HybridPhaseRuns = 0
+						end
+						ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(stNext.Stage) .. ":" .. tostring(stNext.DiffId)
+						ScriptStorage.Stats.ActiveTaskLabel = string.format("Story • %s [%s]", FormatStoryStage(stNext.Stage), stNext.DiffName)
+						SetTask(ScriptStorage.Stats.ActiveTaskLabel, "StoryController", "0s Story transition")
+						local okSt, resSt = InvokeGameAction("StoryAction", "start", stNext.Stage, stNext.DiffId)
+						if okSt and type(resSt) == "table" and resSt.ok == true then
+							pcall(function() win.Visible = false end)
+							task.wait(0.1)
+							return true
+						end
+					end
+				end
+			end
+		elseif (not isDefeat) and winName == "RaidResult" and not hasUrgentEvent and not needBetweenMatchTeamSwap and raidEligible and snap then
+			local rp = snap.OptimalRaidPlan
+			local keepKrampusPriority = (rp.UrgentPixelmas == true) and (not pxWantsWaves)
+			local hasNewStoryPush = (modeNow == "All") and (snap.NextStoryTarget ~= nil)
+			local switchToStoryBatch = (not keepKrampusPriority) and (modeNow == "All") and (not rp.UrgentMedal) and (snap.BestReplayStoryTarget ~= nil) and (preferStoryToLv50 or ((not preferRaidOverW1) and ScriptStorage.Stats.HybridPhaseRuns >= 2))
+			if hasNewStoryPush or switchToStoryBatch or pxWantsWaves then
+				ScriptStorage.Stats.HybridModePhase = "Story"
+				ScriptStorage.Stats.HybridPhaseRuns = 0
+			else
+				ScriptStorage.Stats.HybridModePhase = "Raid"
+				ScriptStorage.Stats.HybridPhaseRuns = (ScriptStorage.Stats.HybridPhaseRuns or 0) + 1
+				ScriptStorage.Stats.ActiveRaidBossKey = rp.BossKey
+				ScriptStorage.Stats.ActiveRaidDiffId = rp.DiffId
+				ScriptStorage.Stats.ActiveTaskLabel = string.format("%s • %s [%s]", (rp.BossKey == "krampus") and "Pixelmas Raid" or "Raid Boss", rp.BossName, rp.DiffName)
+				SetTask(ScriptStorage.Stats.ActiveTaskLabel, "RaidController", "0s Raid transition")
+				InvokeGameAction("RaidAction", "back")
+				if startSoloRaidQuick(rp.BossKey, rp.DiffId) then
+					pcall(function() win.Visible = false end)
+					task.wait(0.1)
+					return true
+				end
+			end
+		end
 		if isDefeat then
-			if failKind == "story" then -- [SỬA] đặt Cổng Power riêng cho màn Story vừa thua
-				RecordTargetPowerGate(ScriptStorage.Stats.ActiveStoryKey, pd.Power, bossHpLeft, curSig) -- [SỬA]
-			elseif failKind == "raid" then -- [SỬA]
-				if winName == "RaidResult" then -- [SỬA] đặt Cổng Power riêng cho cặp Boss:Diff vừa thua -> 0s lùi bậc thấp hơn hoặc farm Power!
-					local fBk = ScriptStorage.Stats.ActiveRaidBossKey or (snap and snap.OptimalRaidPlan and snap.OptimalRaidPlan.BossKey) -- [THÊM MỚI]
-					local fDf = ScriptStorage.Stats.ActiveRaidDiffId or (snap and snap.OptimalRaidPlan and snap.OptimalRaidPlan.DiffId) -- [THÊM MỚI]
-					if fBk and fDf then -- [THÊM MỚI]
-						RecordTargetPowerGate("raid:" .. tostring(fBk) .. ":" .. tostring(fDf), pd.Power, bossHpLeft, curSig) -- [SỬA]
-					end -- [THÊM MỚI]
-				elseif winName == "ElemResult" then -- [THÊM MỚI]
-					RecordTargetPowerGate(ScriptStorage.Stats.ActiveElemBossKey, pd.Power, bossHpLeft, curSig) -- [THÊM MỚI]
-				elseif winName == "RushResult" then -- [THÊM MỚI]
-					RecordTargetPowerGate("rush:bijuu", pd.Power, bossHpLeft, curSig) -- [THÊM MỚI]
-				end -- [THÊM MỚI]
+			if failKind == "story" then
+				RecordTargetPowerGate(ScriptStorage.Stats.ActiveStoryKey, pd.Power, bossHpLeft, curSig)
+			elseif failKind == "raid" then
+				if winName == "RaidResult" then
+					local fBk = ScriptStorage.Stats.ActiveRaidBossKey or (snap and snap.OptimalRaidPlan and snap.OptimalRaidPlan.BossKey)
+					local fDf = ScriptStorage.Stats.ActiveRaidDiffId or (snap and snap.OptimalRaidPlan and snap.OptimalRaidPlan.DiffId)
+					if fBk and fDf then
+						RecordTargetPowerGate("raid:" .. tostring(fBk) .. ":" .. tostring(fDf), pd.Power, bossHpLeft, curSig)
+					end
+				elseif winName == "ElemResult" then
+					RecordTargetPowerGate(ScriptStorage.Stats.ActiveElemBossKey, pd.Power, bossHpLeft, curSig)
+				elseif winName == "RushResult" then
+					RecordTargetPowerGate("rush:bijuu", pd.Power, bossHpLeft, curSig)
+				end
 			end
-			SetTask("Defeated on " .. winName .. " -> PowerGate set & returning to Infinite", "Recovery", "Exiting " .. winName) -- [SỬA]
-		else -- [THÊM MỚI]
-			SetTask("Closing completed " .. winName .. " -> Returning to Infinite", "PopupCleaner", "Exiting " .. winName) -- [THÊM MỚI]
+			SetTask("Defeated on " .. winName .. " -> PowerGate set & returning to Infinite", "Recovery", "Exiting " .. winName)
+		else
+			SetTask("Closing completed " .. winName .. " -> Returning to Infinite", "PopupCleaner", "Exiting " .. winName)
 		end
-		local exitBtn = FindVisibleButtonByKeywords(win, { "infinite", "vô tận", "leave", "back" }) -- [SỬA] hỗ trợ cả BossBack ("BACK") của GuildBossResult và ResLeave ("LEAVE") của DungeonResult
-		local closeBtn = win:FindFirstChild("Close", true) -- [THÊM MỚI] trong StoryUI/BossRushUI/ElemRushUI, nút Close tự gọi call("leave") và ẩn cửa sổ
-		if exitBtn then -- [SỬA]
-			TriggerGuiButton(exitBtn)
-			task.wait(0.4) -- [THÊM MỚI]
-		elseif IsGuiVisible(closeBtn) then -- [THÊM MỚI]
-			TriggerGuiButton(closeBtn) -- [THÊM MỚI]
-			task.wait(0.4) -- [THÊM MỚI]
+		if remoteKey then
+			InvokeGameAction(remoteKey, remoteArg)
 		end
-		if IsGuiVisible(win) then -- [SỬA] dự phòng gọi thẳng Remote và ẩn khung (không Destroy vì các khung Result được tái sử dụng)
-			if remoteKey then
-				InvokeGameAction(remoteKey, remoteArg)
+		pcall(function()
+			win.Visible = false
+		end)
+		if winName == "SeasonResult" or winName == "SeasonArenaResult" or winName == "ArenaSeasonResult" then
+			ScriptStorage.Stats.LastArenaActionClock = 0
+			ScriptStorage.Stats.LastCombatActionClock = 0
+		end
+		task.wait(0.08)
+		if IsGuiVisible(win) then
+			local exitBtn = FindVisibleButtonByKeywords(win, { "infinite", "vô tận", "leave", "back" })
+			local closeBtn = win:FindFirstChild("Close", true)
+			if exitBtn then
+				TriggerGuiButton(exitBtn)
+				task.wait(0.15)
+			elseif IsGuiVisible(closeBtn) then
+				TriggerGuiButton(closeBtn)
+				task.wait(0.15)
 			end
-			task.wait(0.15)
-			if IsGuiVisible(win) then -- [SỬA]
+			if IsGuiVisible(win) then
 				pcall(function()
 					win.Visible = false
 				end)
 			end
 		end
-		if needBetweenMatchTeamSwap and snap and #snap.BestTeam4 > 0 then -- [THÊM MỚI] vừa kết thúc ván và ra Infinite -> đổi ngay tướng mạnh mới trong 0.25s trước khi vào ván tiếp theo
-			task.wait(0.25) -- [THÊM MỚI]
-			SetTask(string.format("Swapping in Stronger %d-Hero Squad between matches...", #snap.BestTeam4), "TeamBuilder", "Calling Remotes.SetTeam() after stage clear") -- [THÊM MỚI]
-			InvokeGameAction("SetTeam", snap.BestTeam4) -- [THÊM MỚI]
-			task.wait(0.2) -- [THÊM MỚI]
-			return true -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		task.wait(0.25) -- [SỬA]
+		if needBetweenMatchTeamSwap and snap and #snap.BestTeam4 > 0 then
+			task.wait(0.15)
+			SetTask(string.format("Swapping in Stronger %d-Hero Squad between matches...", #snap.BestTeam4), "TeamBuilder", "Calling Remotes.SetTeam() after stage clear")
+			InvokeGameAction("SetTeam", snap.BestTeam4)
+			task.wait(0.12)
+			return true
+		end
 		return true
 	end
 
-	if handleResultWindow("StoryResult", "StoryAction", "leave", "story") then -- [SỬA]
+	if handleResultWindow("StoryResult", "StoryAction", "leave", "story") then
 		return true
 	end
-	if handleResultWindow("RushResult", "RushAction", "leave", "raid") then -- [SỬA]
+	if handleResultWindow("RushResult", "RushAction", "leave", "raid") then
 		return true
 	end
-	if handleResultWindow("ElemResult", "ElemRushAction", "leave", "raid") then -- [SỬA]
+	if handleResultWindow("ElemResult", "ElemRushAction", "leave", "raid") then
 		return true
 	end
-	if handleResultWindow("RaidResult", "RaidAction", "back", "raid") then -- [SỬA]
+	if handleResultWindow("RaidResult", "RaidAction", "back", "raid") then
 		return true
 	end
-	if handleResultWindow("GuildBossResult", "Guild", "bossquit", nil) then -- [SỬA] truyền đúng lệnh bossquit dự phòng theo Client.GuildUI:6580
+	if handleResultWindow("GuildBossResult", "Guild", "bossquit", nil) then
 		return true
 	end
-	if handleResultWindow("DungeonResult", "DungeonAction", "leave", "raid") then -- [THÊM MỚI]
+	if handleResultWindow("DungeonResult", "DungeonAction", "leave", "raid") then
 		return true
 	end
-	if handleResultWindow("ArenaResult", "ArenaAction", "leave", nil) then -- [THÊM MỚI]
+	if handleResultWindow("ArenaResult", "ArenaAction", "leave", nil) then
 		return true
 	end
-	if handleResultWindow("SeasonArenaResult", "ArenaSeason", "leave", nil) or handleResultWindow("ArenaSeasonResult", "ArenaSeason", "leave", nil) then -- [THÊM MỚI] thoát bảng tổng kết Season Arena Update 4 (Screens.ArenaSeasonUI:L0330)
-		return true -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	if rollBrawl then -- [THÊM MỚI] dự phòng quét bất kỳ khung *Arena*Result động nào đang mở của ArenaSeasonUI
-		for _, desc in ipairs(rollBrawl:GetDescendants()) do -- [THÊM MỚI]
-			if desc:IsA("GuiObject") and desc.Visible then -- [THÊM MỚI]
-				local lowN = string.lower(desc.Name) -- [THÊM MỚI]
-				if lowN:find("arena", 1, true) and lowN:find("result", 1, true) and IsGuiVisible(desc) then -- [THÊM MỚI]
-					if handleResultWindow(desc.Name, "ArenaSeason", "leave", nil) then -- [THÊM MỚI]
-						return true -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-					break -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	if handleResultWindow("DuelResult", nil, nil, nil) then -- [THÊM MỚI]
+	if handleResultWindow("SeasonResult", "ArenaSeason", "leave", nil) or handleResultWindow("SeasonArenaResult", "ArenaSeason", "leave", nil) or handleResultWindow("ArenaSeasonResult", "ArenaSeason", "leave", nil) then
+		return true
+	end
+	if rollBrawl then
+		for _, desc in ipairs(rollBrawl:GetDescendants()) do
+			if desc:IsA("GuiObject") and desc.Visible then
+				local lowN = string.lower(desc.Name)
+				if (lowN:find("arena", 1, true) or lowN:find("season", 1, true)) and lowN:find("result", 1, true) and IsGuiVisible(desc) then
+					if handleResultWindow(desc.Name, "ArenaSeason", "leave", nil) then
+						return true
+					end
+					break
+				end
+			end
+		end
+	end
+	if handleResultWindow("DuelResult", nil, nil, nil) then
 		return true
 	end
 
-	-- [SỬA] [POPUP KHẨN CẤP 5] Hộp thoại giới thiệu "INFINITE MODE" (HUD.InfiniteTip / nút TipOk "GOT IT") -> Đóng triệt để chống đứng yên!
-	local infTipWin = findModal("InfiniteTip") -- [SỬA]
-	local infTipVisible = IsGuiVisible(infTipWin) -- [SỬA] kiểm tra trực tiếp cửa sổ HUD.InfiniteTip thực tế
+	local infTipWin = findModal("InfiniteTip")
+	local infTipVisible = IsGuiVisible(infTipWin)
 	if infTipVisible and (os.clock() - ScriptStorage.Stats.LastInfiniteTipDismiss) >= 1.5 then
 		ScriptStorage.Stats.LastInfiniteTipDismiss = os.clock()
 		SetTask("Dismissing INFINITE MODE tip popup (GOT IT)...", "PopupCleaner", "Sending tipInf=true & closing InfiniteTip")
-		InvokeGameAction("SettingEvent", "opt", { "tipInf", true }) -- [SỬA] gói vào bảng {key, val} khớp Screens.MoreUI:L0415
+		InvokeGameAction("SettingEvent", "opt", { "tipInf", true })
 		if infTipWin then
-			local tipOk = infTipWin:FindFirstChild("TipOk", true) or FindVisibleButtonByKeywords(infTipWin, { "got it", "đã hiểu" }) -- [SỬA]
-			if IsGuiVisible(tipOk) then -- [SỬA]
+			local tipOk = infTipWin:FindFirstChild("TipOk", true) or FindVisibleButtonByKeywords(infTipWin, { "got it", "đã hiểu" })
+			if IsGuiVisible(tipOk) then
 				TriggerGuiButton(tipOk)
-				task.wait(0.3) -- [THÊM MỚI]
+				task.wait(0.3)
 			end
 			local tipClose = infTipWin:FindFirstChild("Close", true)
-			if IsGuiVisible(infTipWin) and IsGuiVisible(tipClose) then -- [SỬA]
+			if IsGuiVisible(infTipWin) and IsGuiVisible(tipClose) then
 				TriggerGuiButton(tipClose)
-				task.wait(0.2) -- [THÊM MỚI]
+				task.wait(0.2)
 			end
 		end
-		if IsGuiVisible(infTipWin) then -- [SỬA]
+		if IsGuiVisible(infTipWin) then
 			pcall(function()
 				infTipWin.Visible = false
 			end)
@@ -5273,57 +6183,53 @@ local function HandleTutorialAndUrgentModals()
 		return true
 	end
 
-	-- [SỬA] [POPUP KHẨN CẤP 6] Bảng nhận quà Offline "WELCOME BACK!" (cố định luôn tự nhận & Destroy cửa sổ HUD.Offline)
-	do -- [SỬA] luôn tự động nhận quà Offline
-		local offlineWin = hud and hud:FindFirstChild("Offline") -- [SỬA] đường dẫn chính xác từ Client.Menus:4246 (UIKit.window(hud, "Offline", ...))
-		if IsGuiVisible(offlineWin) and (os.clock() - ScriptStorage.Stats.LastOfflineDismiss) >= 1.5 then -- [SỬA]
+	do
+		local offlineWin = hud and hud:FindFirstChild("Offline")
+		if IsGuiVisible(offlineWin) and (os.clock() - ScriptStorage.Stats.LastOfflineDismiss) >= 1.5 then
 			ScriptStorage.Stats.LastOfflineDismiss = os.clock()
 			SetTask("Collecting WELCOME BACK! Offline Idle Rewards (COLLECT)...", "ClaimManager", "Claiming Gems, Ore, Crest Tokens & Pet Eggs")
-			local collectBtn = FindVisibleButtonByKeywords(offlineWin, { "collect", "nhận" }) or offlineWin:FindFirstChild("Button", true) -- [SỬA] đúng nút Offline.panel.Button
+			local collectBtn = FindVisibleButtonByKeywords(offlineWin, { "collect", "nhận" }) or offlineWin:FindFirstChild("Button", true)
 			if collectBtn then
-				TriggerGuiButton(collectBtn) -- [SỬA] kích hoạt callback Client.Menus:4306 (gọi Claim("offline"), hiện quà và tự u14:Destroy())
-				for _ = 1, 6 do -- [THÊM MỚI] chờ tối đa 0.6s để callback của game tự nhận và Destroy cửa sổ
-					if not IsGuiVisible(offlineWin) then -- [THÊM MỚI]
-						break -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-					task.wait(0.1) -- [THÊM MỚI]
-				end -- [THÊM MỚI]
+				TriggerGuiButton(collectBtn)
+				for _ = 1, 6 do
+					if not IsGuiVisible(offlineWin) then
+						break
+					end
+					task.wait(0.1)
+				end
 			end
-			if IsGuiVisible(offlineWin) then -- [SỬA] dự phòng cho mọi Executor: gọi thẳng Claim("offline") và Destroy() giống hệt dòng 5519 của Client.Menus
+			if IsGuiVisible(offlineWin) then
 				InvokeGameAction("ClaimReward", "offline")
 				task.wait(0.15)
 				pcall(function()
-					offlineWin:Destroy() -- [SỬA] Destroy để kích hoạt Destroying dọn sạch bảng UIKit.closers và lớp nền tối mờ
+					offlineWin:Destroy()
 				end)
 			end
 			return true
 		end
 	end
 
-	-- [SỬA] Đưa bước đảm bảo AUTO chiến đấu & gỡ PauseInfinite lên trước cờ AutoClearTutorial để luôn hoạt động
-	if hud and Config.Combat.AutoBattleAndSpecial then -- [SỬA]
-		local infPausedLbl = hud:FindFirstChild("InfinitePaused") -- [THÊM MỚI]
-		local pauseBtn = hud:FindFirstChild("PauseInfinite") -- [THÊM MỚI]
-		if IsGuiVisible(infPausedLbl) then -- [SỬA]
-			InvokeGameAction("SettingEvent", "hold", false) -- [THÊM MỚI]
-			if IsGuiVisible(pauseBtn) then -- [SỬA]
-				TriggerGuiButton(pauseBtn) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		local autoModeBtn = hud:FindFirstChild("AutoMode") -- [THÊM MỚI]
-		if IsGuiVisible(autoModeBtn) and FindTextInGui(autoModeBtn, { "manual", "thủ công" }) then -- [SỬA]
-			SetTask("Enabling AUTO combat & auto-ultimate mode...", "CombatHUD", "Switching MANUAL -> AUTO") -- [THÊM MỚI]
-			InvokeGameAction("SettingEvent", "auto", true) -- [THÊM MỚI]
-			TriggerGuiButton(autoModeBtn) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	if hud and Config.Combat.AutoBattleAndSpecial then
+		local infPausedLbl = hud:FindFirstChild("InfinitePaused")
+		local pauseBtn = hud:FindFirstChild("PauseInfinite")
+		if IsGuiVisible(infPausedLbl) then
+			InvokeGameAction("SettingEvent", "hold", false)
+			if IsGuiVisible(pauseBtn) then
+				TriggerGuiButton(pauseBtn)
+			end
+		end
+		local autoModeBtn = hud:FindFirstChild("AutoMode")
+		if IsGuiVisible(autoModeBtn) and FindTextInGui(autoModeBtn, { "manual", "thủ công" }) then
+			SetTask("Enabling AUTO combat & auto-ultimate mode...", "CombatHUD", "Switching MANUAL -> AUTO")
+			InvokeGameAction("SettingEvent", "auto", true)
+			TriggerGuiButton(autoModeBtn)
+		end
+	end
 
-	-- [VƯỢT TUTORIAL ACC MỚI — Lớp dự phòng UI nếu còn lớp phủ màn lật thẻ/Tip chưa ẩn]
 	if not Config.General.AutoClearTutorial then
 		return false
 	end
 
-	-- B1: Đóng màn hình lật thẻ Summon ("TAP FOR NEXT" / "TAP TO CLOSE") nếu đang mở (100% Lua thuần, KHÔNG dùng chuột ảo!)
 	local hasTapReveal, tapLabel = FindTextInGui(rollBrawl, { "tap to close", "tap for next", "nhấn để đóng", "nhấn để tiếp" })
 	if hasTapReveal then
 		SetTask("Advancing summon card reveal screen...", "TutorialController", "Closing gacha animation overlay")
@@ -5331,7 +6237,6 @@ local function HandleTutorialAndUrgentModals()
 		if closeBtn then
 			TriggerGuiButton(closeBtn)
 		elseif tapLabel then
-			-- [SỬA] Dò ngược lên GuiButton / lớp phủ lật thẻ để kích hoạt sự kiện Lua hoặc ẩn khung trực tiếp (đã bỏ hẳn VirtualInputManager)
 			local cur = tapLabel.Parent
 			local topOverlay = nil
 			local firedTap = false
@@ -5354,13 +6259,12 @@ local function HandleTutorialAndUrgentModals()
 		return true
 	end
 
-	-- B2: Bấm "SKIP TIPS" (hoặc "NEXT") trên chuỗi hướng dẫn TIP 1/5 -> 5/5 & gọi đúng Remote Tutorial("done")
 	local skipTipsBtn = FindVisibleButtonByKeywords(rollBrawl, { "skip tips", "bỏ qua hướng dẫn" })
 	if skipTipsBtn then
 		pd.TutorialActive = true
 		SetTask("Skipping Tutorial Tips (1/5..5/5) for +500 Free Gems!", "TutorialController", "Clicking SKIP TIPS & Tutorial('done')")
 		TriggerGuiButton(skipTipsBtn)
-		InvokeGameAction("Tutorial", "done") -- [SỬA] tham số chính xác xác minh từ TutorialUI là "done" (không phải "skip")
+		InvokeGameAction("Tutorial", "done")
 		pd.TutorialCompleted = true
 		task.wait(0.5)
 		return true
@@ -5377,8 +6281,7 @@ local function HandleTutorialAndUrgentModals()
 		end
 	end
 
-	-- B3: Bấm "LET'S GO!" / "START PLAYING" trên bảng chào mừng & kết thúc hướng dẫn tân thủ
-	local letsGoBtn = FindVisibleButtonByKeywords(rollBrawl, { "let's go", "lets go", "start playing", "bắt đầu ngay", "bắt đầu chơi" }) -- [SỬA] thêm "start playing" từ video thực tế (00:25)
+	local letsGoBtn = FindVisibleButtonByKeywords(rollBrawl, { "let's go", "lets go", "start playing", "bắt đầu ngay", "bắt đầu chơi" })
 	if letsGoBtn then
 		pd.TutorialActive = true
 		SetTask("Accepting Welcome tutorial modal (LET'S GO!)...", "TutorialController", "First-session account onboarding")
@@ -5387,7 +6290,6 @@ local function HandleTutorialAndUrgentModals()
 		return true
 	end
 
-	-- B4: Dự phòng nếu Luồng 2A chưa đọc được snap.Tut mà acc trắng vẫn còn hộp thoại hướng dẫn Summon
 	local isBrandNewNoTeam = (not snap) and (pd.Level <= 1 and pd.Power <= 0 and #ScriptStorage.EquippedTeam == 0)
 	local hasFirstHeroPrompt = (not snap or snap.Tut < 2) and FindTextInGui(rollBrawl, {
 		"summon your first",
@@ -5398,7 +6300,7 @@ local function HandleTutorialAndUrgentModals()
 
 	if isBrandNewNoTeam or hasFirstHeroPrompt then
 		pd.TutorialActive = true
-		InvokeGameAction("Tutorial", "pull") -- [THÊM MỚI] thử gọi thẳng Remote trước
+		InvokeGameAction("Tutorial", "pull")
 		local isSummonWindowOpen = FindTextInGui(rollBrawl, { "summon fighters", "featured mythic", "free x10", "triệu hồi anh hùng" })
 		if isSummonWindowOpen then
 			local freeX10Btn = FindVisibleButtonByKeywords(rollBrawl, { "free!", "free x10", "x10", "1,000" })
@@ -5432,18 +6334,15 @@ local function HandleTutorialAndUrgentModals()
 		pd.TutorialActive = false
 	end
 
-	return false -- [SỬA] đã chuyển khối B5 lên trước nhánh AutoClearTutorial
+	return false
 end
 
--- ============================================================================
--- 9. DISCORD WEBHOOK REPORTER (TỰ ĐỘNG GỬI ĐỊNH KỲ THEO CONFIG, ĐÃ BỎ NÚT UI)
--- ============================================================================
 local LastWebhookSentClock = 0
 
-local WEBHOOK_AVATAR_URL = "https://i.pinimg.com/736x/63/ad/05/63ad0508f678db63b54ba2b49e52699f.jpg" -- [THÊM MỚI] placeholder vì Discord không đọc rbxthumb://
-local WEBHOOK_FOOTER_ICON = "https://i.pinimg.com/736x/63/ad/05/63ad0508f678db63b54ba2b49e52699f.jpg" -- [THÊM MỚI] placeholder vì Discord không đọc rbxassetid://
+local WEBHOOK_AVATAR_URL = "https://i.pinimg.com/736x/63/ad/05/63ad0508f678db63b54ba2b49e52699f.jpg"
+local WEBHOOK_FOOTER_ICON = "https://i.pinimg.com/736x/63/ad/05/63ad0508f678db63b54ba2b49e52699f.jpg"
 
-local function IsValidDiscordWebhook(url) -- [THÊM MỚI] kiểm tra 4 domain Discord Webhook hợp lệ
+local function IsValidDiscordWebhook(url)
 	if type(url) ~= "string" or #url == 0 then
 		return false
 	end
@@ -5451,9 +6350,9 @@ local function IsValidDiscordWebhook(url) -- [THÊM MỚI] kiểm tra 4 domain D
 		or string.match(url, "^https://discordapp%.com/api/webhooks/") ~= nil
 		or string.match(url, "^https://ptb%.discord%.com/api/webhooks/") ~= nil
 		or string.match(url, "^https://canary%.discord%.com/api/webhooks/") ~= nil
-end -- [THÊM MỚI]
+end
 
-local function GetSharedWebhookUrl() -- [THÊM MỚI] lấy 1 URL webhook dùng chung cho cả Status & Item Drop
+local function GetSharedWebhookUrl()
 	if type(Config.Webhook) ~= "table" or not Config.Webhook.Enabled then
 		return nil
 	end
@@ -5462,9 +6361,9 @@ local function GetSharedWebhookUrl() -- [THÊM MỚI] lấy 1 URL webhook dùng 
 		return nil
 	end
 	return url
-end -- [THÊM MỚI]
+end
 
-local function BuildInventoryField() -- [THÊM MỚI] helper dùng chung cho cả 2 webhook (đọc ScriptStorage.InventorySummary, bỏ nhóm trống)
+local function BuildInventoryField()
 	local inv = ScriptStorage.InventorySummary
 	if type(inv) ~= "table" then
 		return nil
@@ -5511,9 +6410,9 @@ local function BuildInventoryField() -- [THÊM MỚI] helper dùng chung cho c�
 		val = string.sub(val, 1, 1017) .. "..."
 	end
 	return { name = "🎒 Inventory", value = val, inline = false }
-end -- [THÊM MỚI]
+end
 
-local function SendItemDropWebhook(dropRecord) -- [SỬA] webhook riêng báo nổ đồ hiếm (không phụ thuộc Interval, dùng chung URL)
+local function SendItemDropWebhook(dropRecord)
 	if type(dropRecord) ~= "table" then
 		return false
 	end
@@ -5560,16 +6459,16 @@ local function SendItemDropWebhook(dropRecord) -- [SỬA] webhook riêng báo n�
 	end
 	DebugLogEvery("wh.drop.err", "WARN", "Item drop webhook failed: " .. tostring(err or (res and res.StatusCode) or "unknown"), 120)
 	return false
-end -- [SỬA]
+end
 
-local function SendStatusWebhook() -- [SỬA] webhook báo cáo định kỳ (đã bỏ dòng item drop, dùng chung URL, giữ Crest Tokens)
+local function SendStatusWebhook()
 	local url = GetSharedWebhookUrl()
 	if not url then
 		return false
 	end
 	local pd = ScriptStorage.PlayerData
 	local sessSec = TimeTracker:GetSessionSeconds()
-	local gemDelta = pd.Gems - (pd.StartGems or pd.Gems)
+	local gemDelta = math.max(0, tonumber(pd.SessionGemsEarned) or 0)
 	local gemPerHour = (sessSec > 30) and math.floor((gemDelta / sessSec) * 3600) or 0
 	local modeRaw = tostring(pd.ActiveInstance or "Infinite")
 	local modeDisplay = (modeRaw == "WorldOrGuildBoss" and "WGBoss")
@@ -5635,18 +6534,15 @@ local function SendStatusWebhook() -- [SỬA] webhook báo cáo định kỳ (đ
 	end
 	DebugLogEvery("wh.err", "WARN", "Status webhook failed: " .. tostring(err or (res and res.StatusCode) or "unknown"), 120)
 	return false
-end -- [SỬA]
+end
 
-local function SendDiscordWebhook(reasonTitle, highlightColor, extraDropRecord) -- [SỬA] giữ wrapper tương thích ngược
+local function SendDiscordWebhook(reasonTitle, highlightColor, extraDropRecord)
 	if extraDropRecord then
 		return SendItemDropWebhook(extraDropRecord)
 	end
 	return SendStatusWebhook()
-end -- [SỬA]
+end
 
--- ============================================================================
--- 10. BỘ NÃO QUYẾT ĐỊNH LOGIC KAITUN ĐẦY ĐỦ 10 PHÂN HỆ (KaitunEngine V4)
--- ============================================================================
 local FOOD_NAME_TO_ID = {
 	["cosmic parfait"] = "parfait",
 	["parfait"] = "parfait",
@@ -5666,17 +6562,16 @@ local FOOD_NAME_TO_ID = {
 	["onigiri"] = "onigiri",
 }
 
--- [THÊM MỚI] Phân hệ 0B: Đồng bộ cài đặt tối ưu phía server (2x/3x speed, auto combat, auto Secret Boss, tipInf, crestSkip, BoostFps 2D opts)
 local function SyncOptimalServerSettings(snap, now)
-	if not snap then -- [SỬA] kiểm tra tốc độ Server & Auto mỗi nhịp để luôn khóa cứng trần 3x/2x (không bao giờ tụt về 1x)
+	if not snap then
 		return
 	end
-	if Config.Combat.AutoBattleAndSpecial and not snap.Auto then -- [SỬA] bật ngay không chờ 30s
+	if Config.Combat.AutoBattleAndSpecial and not snap.Auto then
 		InvokeGameAction("SettingEvent", "auto", true)
 	end
-	local realHas3x = (snap.RawPassOwn and snap.RawPassOwn.speed) == true -- [THÊM MỚI] dùng cờ Pass thật của Server (đã kiểm chứng trên Server V11)
-	local maxAllowedSpeed = realHas3x and 3 or 2 -- [SỬA]
-	if snap.Speed ~= maxAllowedSpeed then -- [SỬA] khóa cứng đúng trần hợp lệ cao nhất trên Server (2x miễn phí / 3x có Pass, tránh mọi gói sai ép về 1x)
+	local realHas3x = (snap.RawPassOwn and snap.RawPassOwn.speed) == true
+	local maxAllowedSpeed = realHas3x and 3 or 2
+	if snap.Speed ~= maxAllowedSpeed then
 		InvokeGameAction("SettingEvent", "speed", maxAllowedSpeed)
 		DebugLogEvery("spd.sync", "SETTINGS", string.format("Synced server battle speed -> %dx (Client Overdrive: 50x)", maxAllowedSpeed), 30)
 	end
@@ -5685,81 +6580,80 @@ local function SyncOptimalServerSettings(snap, now)
 		return
 	end
 	ScriptStorage.Stats.LastSettingsSync = now
-	if typeof(setfpscap) == "function" and Config.FpsCap then -- [THÊM MỚI] ghim lại FpsCap mỗi 30s tránh bị Roblox reset khi chuyển cửa sổ
-		pcall(setfpscap, Config.FpsCap) -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	if typeof(setfpscap) == "function" and Config.FpsCap then
+		pcall(setfpscap, Config.FpsCap)
+	end
 
-	if snap.Opts.cutin ~= false then -- [THÊM MỚI] cố định tắt Cut-In (0.75s dừng trận mỗi lần tung Ultimate) để tối đa hóa tốc độ đánh Server
-		InvokeGameAction("SettingEvent", "opt", { "cutin", false }) -- [SỬA] gói vào bảng {key, val} khớp Screens.MoreUI:L0415
-	end -- [THÊM MỚI]
+	if snap.Opts.cutin ~= false then
+		InvokeGameAction("SettingEvent", "opt", { "cutin", false })
+	end
 	if Config.Combat.AutoFightSecretBoss then
 		if snap.Opts.sbAuto ~= true then
-			InvokeGameAction("SettingEvent", "opt", { "sbAuto", true }) -- [SỬA]
+			InvokeGameAction("SettingEvent", "opt", { "sbAuto", true })
 		end
 		if snap.Opts.sbIgnore == true then
-			InvokeGameAction("SettingEvent", "opt", { "sbIgnore", false }) -- [SỬA]
+			InvokeGameAction("SettingEvent", "opt", { "sbIgnore", false })
 		end
 	end
 	if snap.Opts.tipInf ~= true then
-		InvokeGameAction("SettingEvent", "opt", { "tipInf", true }) -- [SỬA]
+		InvokeGameAction("SettingEvent", "opt", { "tipInf", true })
 	end
-	-- [THÊM MỚI] Nếu bật BoostFps thì tắt thêm các hiệu ứng 2D nặng của game (fx, flash, shake, damage nums)
 	if Config.BoostFps then
-		if snap.Opts.fx ~= 1 then -- [SỬA] trong Shared.Ops.Settings:26, fx chỉ nhận {1, 2} (1 = OFF, 2 = ON)
-			InvokeGameAction("SettingEvent", "opt", { "fx", 1 }) -- [SỬA]
+		if snap.Opts.fx ~= 1 then
+			InvokeGameAction("SettingEvent", "opt", { "fx", 1 })
 		end
 		if snap.Opts.flash ~= false then
-			InvokeGameAction("SettingEvent", "opt", { "flash", false }) -- [SỬA]
+			InvokeGameAction("SettingEvent", "opt", { "flash", false })
 		end
 		if snap.Opts.shake ~= false then
-			InvokeGameAction("SettingEvent", "opt", { "shake", false }) -- [SỬA]
+			InvokeGameAction("SettingEvent", "opt", { "shake", false })
 		end
 		if snap.Opts.nums ~= false then
-			InvokeGameAction("SettingEvent", "opt", { "nums", false }) -- [SỬA]
+			InvokeGameAction("SettingEvent", "opt", { "nums", false })
 		end
 	end
-	-- Tắt rushAuto server để Kaitun tự kiểm tra RecPower tại RushChoice và Quit & Bank 100% Gems an toàn
-	if snap.Opts.rushAuto ~= false then -- [SỬA] trong game mặc định IsAutoContinueOn=true khi rushAuto==nil (V9 L0094), bắt buộc gửi false!
-		InvokeGameAction("SettingEvent", "opt", { "rushAuto", false }) -- [SỬA]
+	if snap.Opts.rushAuto ~= false then
+		InvokeGameAction("SettingEvent", "opt", { "rushAuto", false })
 	end
-	local urgentBossPending = (Config.Combat.PrioritizeWorldBoss and snap.WorldBossUp and not ScriptStorage.Stats.WorldBossDead) -- [THÊM MỚI]
-		or ScriptStorage.Stats.GuildBossReady -- [THÊM MỚI]
-		or (snap.ArenaSeasonInfo and snap.ArenaSeasonInfo.CanFight == true) -- [THÊM MỚI] tạm nhường RaidAuto khi có vé Season Arena cần đánh đổi shop tuần
-		or (Config.Combat.PrioritizeTailedBeastRush and (snap.RushRestLeft or 0) <= 0 and ScriptStorage.PlayerData.Power >= Config.Combat.MinPowerForBeastRush) -- [THÊM MỚI]
-		or (Config.Combat.AutoElementalRush and snap.ElemRushTarget ~= nil) -- [THÊM MỚI]
-	local wantRaidAuto = (Config.Combat.Mode == "Raid") and (not urgentBossPending) -- [SỬA] tắt tạm raidAuto khi có Boss/Event khẩn cấp để rẽ ra đánh
-	if snap.RaidAuto ~= wantRaidAuto then -- [THÊM MỚI]
-		InvokeGameAction("SettingEvent", "raidAuto", wantRaidAuto) -- [THÊM MỚI] khớp Client.RaidUI:424
-	end -- [THÊM MỚI]
-	local wantStoryAuto = false -- [SỬA] luôn tắt storyAuto (AUTO: REPEAT) trên Server để game không tự lặp mãi màn 1-1; Kaitun tự nối 0s sang màn mới tiếp theo!
-	if (snap.StoryAuto == true or snap.StoryAuto == "repeat") ~= wantStoryAuto then -- [THÊM MỚI]
-		InvokeGameAction("SettingEvent", "storyAuto", wantStoryAuto) -- [THÊM MỚI] khớp Client.StoryUI:2838
-	end -- [THÊM MỚI]
-	if snap.PassOwn.autoskip or Config.General.UnlockAllGamepasses then -- [SỬA] luôn bật bỏ qua hoạt ảnh Summon (ChangeSetting không chặn HasPass trên opts!)
+	if ScriptStorage.PlayerData.Power >= 87500 then
+		ClearTargetPowerGate("rush:bijuu")
+	end
+	local rushGatedSync = IsTargetPowerGated("rush:bijuu", ScriptStorage.PlayerData.Power, snap.TeamSig)
+	local urgentBossPending = (Config.Combat.PrioritizeWorldBoss and snap.WorldBossUp and not ScriptStorage.Stats.WorldBossDead)
+		or ScriptStorage.Stats.GuildBossReady
+		or (snap.ArenaSeasonInfo and snap.ArenaSeasonInfo.CanFight == true)
+		or ((not rushGatedSync) and Config.Combat.PrioritizeTailedBeastRush and (snap.RushRestLeft or 0) <= 0 and ScriptStorage.PlayerData.Power >= Config.Combat.MinPowerForBeastRush)
+		or (Config.Combat.AutoElementalRush and snap.ElemRushTarget ~= nil)
+	local wantRaidAuto = (Config.Combat.Mode == "Raid") and (not urgentBossPending)
+	if snap.RaidAuto ~= wantRaidAuto then
+		InvokeGameAction("SettingEvent", "raidAuto", wantRaidAuto)
+	end
+	local wantStoryAuto = false
+	if (snap.StoryAuto == true or snap.StoryAuto == "repeat") ~= wantStoryAuto then
+		InvokeGameAction("SettingEvent", "storyAuto", wantStoryAuto)
+	end
+	if snap.PassOwn.autoskip or Config.General.UnlockAllGamepasses then
 		if snap.Opts.skipSummon ~= true then
-			InvokeGameAction("SettingEvent", "opt", { "skipSummon", true }) -- [SỬA]
+			InvokeGameAction("SettingEvent", "opt", { "skipSummon", true })
 		end
 		if snap.Opts.hideSummon ~= true then
-			InvokeGameAction("SettingEvent", "opt", { "hideSummon", true }) -- [SỬA]
+			InvokeGameAction("SettingEvent", "opt", { "hideSummon", true })
 		end
 	end
-	if Config.SummonAndRoll.AutoRollCrests then
-		local skipMax = tonumber(snap.DesiredCrestSkipMax) or 0 -- [SỬA] chỉ bật auto-skip các bậc thấp hơn hẳn tướng yếu nhất để không vứt mất Epic/Legendary khi leo nấc
+	if Config.SummonAndRoll.AutoRollCrests and type(snap.DesiredCrestSkip) == "table" then
 		for rIdx = 1, 3 do
-			local wantSkip = (rIdx <= skipMax) -- [THÊM MỚI]
-			if (snap.CrestSkip[rIdx] == true) ~= wantSkip then -- [SỬA]
-				InvokeGameAction("SettingEvent", "crestSkip", { rIdx, wantSkip }) -- [SỬA] truyền chuẩn bảng {rIdx, wantSkip} khớp Client.CrestsUI:2156
+			local wantSkip = (snap.DesiredCrestSkip[rIdx] == true)
+			if (snap.CrestSkip[rIdx] == true) ~= wantSkip then
+				InvokeGameAction("SettingEvent", "crestSkip", { rIdx, wantSkip })
 			end
 		end
 	end
 end
 
--- [THÊM MỚI] Phân hệ 1: Nhận Offline, Daily, Group, Quests, Milestones, Codes & Mở túi Boss Bags
 local function ProcessClaimsAndCodes(snap, now)
 	local pd = ScriptStorage.PlayerData
 
-	-- [SỬA] Cố định luôn tự động nhập toàn bộ Code mốc Level, nhận Offline, mở Boss Bags, nhận Daily, Group, Quests, Index & Milestones
-	for _, codeInfo in ipairs(META_DB.LevelGatedCodes) do -- [SỬA]
+	for _, codeInfo in ipairs(META_DB.LevelGatedCodes) do
 		local codeUp = string.upper(codeInfo.Code)
 		if pd.Level >= codeInfo.MinLevel and not ScriptStorage.RedeemedCodes[codeUp] and not (snap and snap.Codes[codeUp]) then
 			SetTask(
@@ -5777,7 +6671,7 @@ local function ProcessClaimsAndCodes(snap, now)
 		return
 	end
 
-	if snap.HasOffline then -- [SỬA] cố định nhận quà Offline
+	if snap.HasOffline then
 		SetTask("Collecting Offline Idle Rewards (Gems / Ore / Crests / Eggs)...", "ClaimManager", "Calling Remotes.Claim('offline')")
 		InvokeGameAction("ClaimReward", "offline")
 		task.wait(0.25)
@@ -5792,238 +6686,311 @@ local function ProcessClaimsAndCodes(snap, now)
 		end)
 	end
 
-	if snap.WbBags > 0 then -- [SỬA] cố định tự mở World Boss Bags
+	if snap.WbBags > 0 then
 		SetTask(string.format("Opening %d World Boss Loot Bag(s)...", snap.WbBags), "LootOpener", "Calling WorldBoss('openbag')")
 		InvokeGameAction("WorldBossAction", "openbag")
 		task.wait(0.25)
 	end
-	if snap.LootBags > 0 then -- [SỬA] cố định tự mở Guild Loot Bags
+	if snap.LootBags > 0 then
 		SetTask(string.format("Opening %d Guild Loot Bag(s)...", snap.LootBags), "LootOpener", "Calling Guild('openbag')")
 		InvokeGameAction("Guild", "openbag")
 		task.wait(0.25)
 	end
 
+	local dailyVipReady = (snap.DailyVipXpReady == true) and (ScriptStorage.Stats.LastDailyVipXpDay ~= snap.CurUtcDay)
 	local hasPendingReward = snap.DailyReady
+		or dailyVipReady
 		or snap.HasClaimableQuests
 		or snap.HasClaimableAchievements
 		or snap.HasClaimableMilestones
 		or snap.QuestBonusReady
 		or (#snap.ClaimableMilestones > 0)
 		or (snap.MailClaimIds and #snap.MailClaimIds > 0)
-		or (snap.GroupReady and (now - ScriptStorage.Stats.LastGroupClaimAttempt) >= 1800) -- [THÊM MỚI]
-	local claimGap = hasPendingReward and 2.5 or 15.0 -- [SỬA] khi có thưởng chưa nhận thì quét liên tục mỗi 2.5s thay vì chờ 30s
-	if (now - ScriptStorage.Stats.LastDailyClaim) >= claimGap then -- [SỬA]
+		or (snap.GroupReady and (now - ScriptStorage.Stats.LastGroupClaimAttempt) >= 1800)
+	local claimGap = hasPendingReward and 2.5 or 15.0
+	if (now - ScriptStorage.Stats.LastDailyClaim) >= claimGap then
 		ScriptStorage.Stats.LastDailyClaim = now
-		if snap.DailyReady then -- [SỬA]
+		if snap.DailyReady then
 			SetTask("Claiming Daily Login Streak Reward...", "ClaimManager", "Calling Remotes.Claim('daily')")
 			InvokeGameAction("ClaimReward", "daily")
-			task.wait(0.15) -- [SỬA]
+			task.wait(0.15)
 		end
-		if snap.GroupReady and (now - ScriptStorage.Stats.LastGroupClaimAttempt) >= 1800 then -- [SỬA]
+		if dailyVipReady then
+			ScriptStorage.Stats.LastDailyVipXpDay = snap.CurUtcDay
+			SetTask("Claiming Daily VIP Crown XP...", "ClaimManager", "Calling Remotes.ClaimDailyVipXP()")
+			InvokeGameAction("ClaimDailyVipXP")
+			task.wait(0.15)
+		end
+		if snap.GroupReady and (now - ScriptStorage.Stats.LastGroupClaimAttempt) >= 1800 then
 			ScriptStorage.Stats.LastGroupClaimAttempt = now
 			InvokeGameAction("ClaimReward", "group")
-			task.wait(0.15) -- [SỬA]
+			task.wait(0.15)
 		end
-		if snap.HasClaimableQuests or snap.HasClaimableAchievements or snap.HasClaimableMilestones then -- [SỬA]
+		if snap.HasClaimableQuests or snap.HasClaimableAchievements or snap.HasClaimableMilestones then
 			SetTask("Claiming Completed Quests & Achievements...", "ClaimManager", "Calling Remotes.Claim('all')")
 			InvokeGameAction("ClaimReward", "all")
-			task.wait(0.15) -- [SỬA]
+			task.wait(0.15)
 		end
-		if snap.QuestBonusReady then -- [SỬA]
+		if snap.QuestBonusReady then
 			InvokeGameAction("ClaimReward", "bonus")
-			task.wait(0.15) -- [SỬA]
+			task.wait(0.15)
 		end
-		if #snap.ClaimableMilestones > 0 then -- [SỬA] tăng số mốc nhận mỗi nhịp lên 15 để dọn sạch Index & Achievements trong vài giây
-			for i = 1, math.min(15, #snap.ClaimableMilestones) do -- [SỬA]
+		if #snap.ClaimableMilestones > 0 then
+			for i = 1, math.min(15, #snap.ClaimableMilestones) do
 				InvokeGameAction("ClaimReward", "milestone", snap.ClaimableMilestones[i])
-				task.wait(0.1) -- [SỬA]
+				task.wait(0.1)
 			end
 		end
-		if snap.MailClaimIds and #snap.MailClaimIds > 0 then -- [THÊM MỚI] tự động nhận Gems/vật phẩm Đấu giá từ Hộp thư (Client.AuctionUI:5326)
-			for i = 1, math.min(8, #snap.MailClaimIds) do -- [SỬA]
-				InvokeGameAction("AuctionAction", "claim", snap.MailClaimIds[i]) -- [THÊM MỚI]
-				task.wait(0.12) -- [SỬA]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		if snap.MailClaimIds and #snap.MailClaimIds > 0 then
+			for i = 1, math.min(8, #snap.MailClaimIds) do
+				InvokeGameAction("AuctionAction", "claim", snap.MailClaimIds[i])
+				task.wait(0.12)
+			end
+		end
 	end
 end
 
--- [THÊM MỚI] Phân hệ 2: Guild Daily / Quests / Boss, TokenShop Mua Nhanh & Tavern Quest Board
 local function ProcessGuildAndTavern(snap, now)
-	if not snap then -- [SỬA] tách nhịp mua TokenShop (3s khi đủ tiền) khỏi nhịp quét Guild 120s để đổi đồ ArenaShop ngay sau trận
+	if not snap then
 		return
 	end
-	if snap.TokenShopBuys and #snap.TokenShopBuys > 0 and (now - (ScriptStorage.Stats.LastTokenShopBuy or -9999)) >= 3.0 then -- [THÊM MỚI]
-		ScriptStorage.Stats.LastTokenShopBuy = now -- [THÊM MỚI]
-		for i = 1, math.min(5, #snap.TokenShopBuys) do -- [THÊM MỚI]
-			local b = snap.TokenShopBuys[i] -- [THÊM MỚI]
-			SetTask(string.format("Buying %s from %s Shop (%d Tokens)", b.Name, string.upper(b.Shop), b.Price), "TokenShop", "Calling TokenShop('buy')") -- [THÊM MỚI]
-			InvokeGameAction("TokenShopAction", "buy", b.Shop, b.Id) -- [THÊM MỚI]
-			task.wait(0.2) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	if (now - ScriptStorage.Stats.LastGuildTavernCheck) < 120 then -- [SỬA]
+	if snap.TokenShopBuys and #snap.TokenShopBuys > 0 and (now - (ScriptStorage.Stats.LastTokenShopBuy or -9999)) >= 3.0 then
+		ScriptStorage.Stats.LastTokenShopBuy = now
+		for i = 1, math.min(5, #snap.TokenShopBuys) do
+			local b = snap.TokenShopBuys[i]
+			SetTask(string.format("Buying %s from %s Shop (%d Tokens)", b.Name, string.upper(b.Shop), b.Price), "TokenShop", "Calling TokenShop('buy')")
+			InvokeGameAction("TokenShopAction", "buy", b.Shop, b.Id)
+			task.wait(0.2)
+		end
+	end
+	if (now - ScriptStorage.Stats.LastGuildTavernCheck) < 120 then
 		return
 	end
 	ScriptStorage.Stats.LastGuildTavernCheck = now
 
-	-- [THÊM MỚI] Nếu acc chưa ở trong Guild -> tự chấp nhận lời mời hoặc tìm bang "open" còn chỗ, đủ minPower, cấp cao nhất để vào ngay!
-	if #snap.GuildId == 0 then -- [THÊM MỚI]
-		ScriptStorage.Stats.GuildBossReady = false -- [THÊM MỚI]
-		local joinedId = nil -- [THÊM MỚI]
-		local pendingAsk = tostring(snap.GuildAsk or "") -- [THÊM MỚI]
-		local okV0, gView0 = InvokeGameAction("Guild", "view") -- [THÊM MỚI]
-		if okV0 and type(gView0) == "table" then -- [THÊM MỚI]
-			if type(gView0.guild) == "table" and gView0.guild.id then -- [THÊM MỚI]
-				joinedId = tostring(gView0.guild.id) -- [THÊM MỚI]
-			elseif type(gView0.invites) == "table" and #gView0.invites > 0 then -- [THÊM MỚI]
-				for _, inv in ipairs(gView0.invites) do -- [THÊM MỚI]
-					if type(inv) == "table" and inv.id then -- [THÊM MỚI]
-						local okJ, resJ = InvokeGameAction("Guild", "join", inv.id) -- [THÊM MỚI]
-						if okJ and type(resJ) == "table" and resJ.ok == true then -- [THÊM MỚI]
-							joinedId = tostring(inv.id) -- [THÊM MỚI]
-							break -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			if #pendingAsk == 0 and type(gView0.ask) == "string" then -- [THÊM MỚI]
-				pendingAsk = gView0.ask -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		if not joinedId then -- [THÊM MỚI]
-			local okB, bRes = InvokeGameAction("Guild", "browse") -- [THÊM MỚI] khớp Client.GuildUI:5049
-			if okB and type(bRes) == "table" and bRes.ok == true and type(bRes.list) == "table" then -- [THÊM MỚI]
-				local openList, bestReq = {}, nil -- [THÊM MỚI]
-				local myPwr = ScriptStorage.PlayerData.Power or 0 -- [THÊM MỚI]
-				for _, g in ipairs(bRes.list) do -- [THÊM MỚI]
-					if type(g) == "table" and g.id and (tonumber(g.count) or 0) < (tonumber(g.cap) or 51) and myPwr >= (tonumber(g.minPower) or 0) then -- [THÊM MỚI]
-						if g.mode == "open" then -- [THÊM MỚI]
-							table.insert(openList, g) -- [THÊM MỚI]
-						elseif g.mode == "request" and ((not bestReq) or (tonumber(g.level) or 1) > (tonumber(bestReq.level) or 1)) then -- [THÊM MỚI]
-							bestReq = g -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				table.sort(openList, function(a, b) -- [THÊM MỚI] ưu tiên bang cấp cao & đông thành viên hoạt động
-					local la, lb = tonumber(a.level) or 1, tonumber(b.level) or 1 -- [THÊM MỚI]
-					if la ~= lb then return la > lb end -- [THÊM MỚI]
-					return (tonumber(a.count) or 0) > (tonumber(b.count) or 0) -- [THÊM MỚI]
-				end) -- [THÊM MỚI]
-				for idx = 1, math.min(3, #openList) do -- [THÊM MỚI]
-					local cand = openList[idx] -- [THÊM MỚI]
-					SetTask("Auto-Joining Open Guild: " .. tostring(cand.name or cand.id), "GuildController", "Calling Guild('join')") -- [THÊM MỚI]
-					local okJ, resJ = InvokeGameAction("Guild", "join", cand.id) -- [THÊM MỚI]
-					if okJ and type(resJ) == "table" and resJ.ok == true then -- [THÊM MỚI]
-						joinedId = tostring(cand.id) -- [THÊM MỚI]
-						break -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-					task.wait(0.15) -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				if (not joinedId) and bestReq and #pendingAsk == 0 then -- [THÊM MỚI]
-					InvokeGameAction("Guild", "request", bestReq.id) -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		if joinedId then -- [THÊM MỚI]
-			snap.GuildId = joinedId -- [THÊM MỚI]
-			task.wait(0.2) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	if #snap.GuildId == 0 then
+		ScriptStorage.Stats.GuildBossReady = false
+		ScriptStorage.Stats.GuildBossTriesLeft = 0
+		local joinedId = nil
+		local pendingAsk = tostring(snap.GuildAsk or "")
+		local okV0, gView0 = InvokeGameAction("Guild", "view")
+		if okV0 and type(gView0) == "table" then
+			if type(gView0.guild) == "table" and gView0.guild.id then
+				joinedId = tostring(gView0.guild.id)
+			elseif type(gView0.invites) == "table" and #gView0.invites > 0 then
+				for _, inv in ipairs(gView0.invites) do
+					if type(inv) == "table" and inv.id then
+						local okJ, resJ = InvokeGameAction("Guild", "join", inv.id)
+						if okJ and type(resJ) == "table" and resJ.ok == true then
+							joinedId = tostring(inv.id)
+							break
+						end
+					end
+				end
+			end
+			if #pendingAsk == 0 and type(gView0.ask) == "string" then
+				pendingAsk = gView0.ask
+			end
+		end
+		if not joinedId then
+			local okB, bRes = InvokeGameAction("Guild", "browse")
+			local browseList = (okB and type(bRes) == "table" and bRes.ok == true and type(bRes.list) == "table") and bRes.list or {}
+			local myPwr = ScriptStorage.PlayerData.Power or 0
+			local targetList = (type(Config.Guild) == "table" and type(Config.Guild.TargetGuilds) == "table") and Config.Guild.TargetGuilds or {}
+			local sentTargetRequest = false
 
-	local shouldStartGuildBoss = false -- [SỬA] hoàn tất thu/gửi Tavern & mua TokenShop trước rồi mới vào Guild Boss để không bị bỏ lỡ lượt
-	if #snap.GuildId > 0 then -- [SỬA] cố định tự điểm danh, mở Rương Guild ("claim"), nhận Quest/Milestone & đánh Guild Boss khi đã vào Guild
+			if #targetList > 0 then
+				local function findInList(list, wantLow)
+					for _, g in ipairs(list) do
+						if type(g) == "table" and g.id then
+							local gNameLow = string.lower((string.gsub(tostring(g.name or ""), "^%s*(.-)%s*$", "%1")))
+							local gIdLow = string.lower(tostring(g.id))
+							if gNameLow == wantLow or gIdLow == wantLow then
+								return g
+							end
+						end
+					end
+					return nil
+				end
+				for _, wantRaw in ipairs(targetList) do
+					local wantTrim = (string.gsub(tostring(wantRaw or ""), "^%s*(.-)%s*$", "%1"))
+					local wantLow = string.lower(wantTrim)
+					if #wantLow > 0 then
+						local matched = findInList(browseList, wantLow)
+						if not matched then
+							local okS, sRes = InvokeGameAction("Guild", "browse", wantTrim)
+							if okS and type(sRes) == "table" and sRes.ok == true and type(sRes.list) == "table" then
+								matched = findInList(sRes.list, wantLow)
+							end
+						end
+						if matched then
+							local gCnt, gCap = tonumber(matched.count) or 0, tonumber(matched.cap) or 51
+							local gMinPwr = tonumber(matched.minPower) or 0
+							if gCnt < gCap and myPwr >= gMinPwr then
+								if matched.mode == "open" then
+									SetTask("Joining Target Guild: " .. tostring(matched.name or matched.id), "GuildController", "Calling Guild('join')")
+									local okJ, resJ = InvokeGameAction("Guild", "join", matched.id)
+									if okJ and type(resJ) == "table" and resJ.ok == true then
+										joinedId = tostring(matched.id)
+										break
+									end
+								elseif matched.mode == "request" then
+									if #pendingAsk == 0 then
+										InvokeGameAction("Guild", "request", matched.id)
+										pendingAsk = tostring(matched.id)
+									end
+									sentTargetRequest = true
+									break
+								end
+							else
+								DebugLogEvery("guild.full." .. wantLow, "GUILD", string.format("Target Guild %s full/locked (%d/%d, MinPwr %d) -> trying next", wantTrim, gCnt, gCap, gMinPwr), 120)
+							end
+						end
+						task.wait(0.12)
+					end
+				end
+			end
+
+			if (not joinedId) and (not sentTargetRequest) and #browseList > 0 then
+				local openList, bestReq = {}, nil
+				for _, g in ipairs(browseList) do
+					if type(g) == "table" and g.id and (tonumber(g.count) or 0) < (tonumber(g.cap) or 51) and myPwr >= (tonumber(g.minPower) or 0) then
+						if g.mode == "open" then
+							table.insert(openList, g)
+						elseif g.mode == "request" and ((not bestReq) or (tonumber(g.level) or 1) > (tonumber(bestReq.level) or 1)) then
+							bestReq = g
+						end
+					end
+				end
+				table.sort(openList, function(a, b)
+					local la, lb = tonumber(a.level) or 1, tonumber(b.level) or 1
+					if la ~= lb then return la > lb end
+					return (tonumber(a.count) or 0) > (tonumber(b.count) or 0)
+				end)
+				for idx = 1, math.min(3, #openList) do
+					local cand = openList[idx]
+					SetTask("Auto-Joining Open Guild: " .. tostring(cand.name or cand.id), "GuildController", "Calling Guild('join')")
+					local okJ, resJ = InvokeGameAction("Guild", "join", cand.id)
+					if okJ and type(resJ) == "table" and resJ.ok == true then
+						joinedId = tostring(cand.id)
+						break
+					end
+					task.wait(0.12)
+				end
+				if (not joinedId) and bestReq and #pendingAsk == 0 then
+					InvokeGameAction("Guild", "request", bestReq.id)
+				end
+			end
+		end
+		if joinedId then
+			snap.GuildId = joinedId
+			task.wait(0.15)
+		end
+	end
+
+	local shouldStartGuildBoss = false
+	if #snap.GuildId > 0 then
 		InvokeGameAction("Guild", "checkin")
-		task.wait(0.15)
+		task.wait(0.12)
 		InvokeGameAction("Guild", "bossclaim")
-		task.wait(0.15)
+		task.wait(0.12)
 		local okV, gView = InvokeGameAction("Guild", "view")
 		if okV and type(gView) == "table" then
-			if type(gView.chest) == "table" and gView.chest.claimed ~= true and gView.chest.claim ~= false then -- [THÊM MỚI] mở Rương Guild nhận 20K Gems + 200 Crests + 1 Guild Loot Bag (Client.GuildUI:2660)
-				InvokeGameAction("Guild", "claim") -- [THÊM MỚI]
-				task.wait(0.15) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			if type(gView.quests) == "table" then
-				for _, q in ipairs(gView.quests) do
-					if type(q) == "table" and q.id and q.ready and not q.claimed then
-						InvokeGameAction("Guild", "quest", q.id)
-						task.wait(0.15)
+			if type(gView.chest) == "table" and (gView.chest.claim == true or (gView.chest.claimed ~= true and gView.chest.claim ~= false)) then
+				InvokeGameAction("Guild", "claim")
+				task.wait(0.12)
+			end
+			local qList = (type(gView.quests) == "table" and type(gView.quests.list) == "table") and gView.quests.list or (type(gView.quests) == "table" and gView.quests or nil)
+			if type(qList) == "table" then
+				for _, q in ipairs(qList) do
+					if type(q) == "table" and q.id then
+						local canClaimQ = (((tonumber(q.have) or 0) >= (tonumber(q.goal) or 1)) and (not q.got)) or (q.ready and not q.claimed)
+						if canClaimQ then
+							InvokeGameAction("Guild", "quest", q.id)
+							task.wait(0.1)
+						end
 					end
 				end
 			end
 			if type(gView.milestones) == "table" then
 				for _, m in ipairs(gView.milestones) do
-					if type(m) == "table" and m.id and m.ready and not m.claimed then
-						InvokeGameAction("Guild", "milestone", m.id)
-						task.wait(0.15)
+					if type(m) == "table" and m.id then
+						local canClaimM = (((tonumber(m.have) or 0) >= (tonumber(m.goal) or 1)) and (not m.got)) or (m.ready and not m.claimed)
+						if canClaimM then
+							InvokeGameAction("Guild", "milestone", m.id)
+							task.wait(0.1)
+						end
 					end
 				end
 			end
-			if type(gView.boss) == "table" then -- [SỬA] bỏ khóa cứng ActiveInstance == "Infinite", lưu cờ GuildBossReady để đánh ngay khi kết thúc ván Story/Raid
-				local tries = tonumber(gView.boss.tries) or 0
-				local maxTries = tonumber(gView.boss.maxTries) or 0
-				local canFightGb = (not gView.boss.dead and maxTries > 0 and tries < maxTries) -- [THÊM MỚI]
-				ScriptStorage.Stats.GuildBossReady = canFightGb -- [THÊM MỚI]
-				if canFightGb and ScriptStorage.PlayerData.ActiveInstance == "Infinite" then -- [SỬA]
-					shouldStartGuildBoss = true -- [SỬA]
+			if type(gView.boss) == "table" then
+				if gView.boss.claim == true then
+					InvokeGameAction("Guild", "bossclaim")
+					task.wait(0.12)
 				end
-			else -- [THÊM MỚI]
-				ScriptStorage.Stats.GuildBossReady = false -- [THÊM MỚI]
+				local triesLeft = tonumber(gView.boss.tries) or 0
+				local canFightGb = (not gView.boss.dead and triesLeft > 0)
+				ScriptStorage.Stats.GuildBossReady = canFightGb
+				ScriptStorage.Stats.GuildBossTriesLeft = canFightGb and triesLeft or 0
+				if canFightGb and ScriptStorage.PlayerData.ActiveInstance == "Infinite" then
+					shouldStartGuildBoss = true
+				end
+			else
+				ScriptStorage.Stats.GuildBossReady = false
+				ScriptStorage.Stats.GuildBossTriesLeft = 0
 			end
 		end
-	else -- [THÊM MỚI]
-		ScriptStorage.Stats.GuildBossReady = false -- [THÊM MỚI]
+	else
+		ScriptStorage.Stats.GuildBossReady = false
+		ScriptStorage.Stats.GuildBossTriesLeft = 0
 	end
 
-	do -- [SỬA] cố định luôn thu hoạch, bấm NEW BOARD: FREE (0 Gems) & cử đội dự bị FULL LOOT đi Tavern Quest Board
-		if #snap.TavernCollectSlots > 0 then -- [THÊM MỚI]
+	do
+		if #snap.TavernCollectSlots > 0 then
 			for _, slotIdx in ipairs(snap.TavernCollectSlots) do
-				SetTask("Collecting completed Tavern Quest Board slot " .. tostring(slotIdx), "TavernBoard", "Calling Tavern('collect')") -- [SỬA]
+				SetTask("Collecting completed Tavern Quest Board slot " .. tostring(slotIdx), "TavernBoard", "Calling Tavern('collect')")
 				InvokeGameAction("TavernAction", "collect", slotIdx)
 				task.wait(0.25)
 			end
-			ScriptStorage.Stats.LastGuildTavernCheck = now - 115 -- [THÊM MỚI] quét lại sau 5s để cử quân ngay vào ô vừa thu hoạch xong
-		end -- [THÊM MỚI]
-		if snap.TavernFreeRerollReady then -- [THÊM MỚI] đã gửi xong hết 3 nhiệm vụ tuần -> tự đổi bảng mới miễn phí (Client.TavernUI:1371)
-			SetTask("Claiming Weekly Free New Quest Board (0 Gems)...", "TavernBoard", "Calling Tavern('reroll')") -- [THÊM MỚI]
-			local okRr, resRr = InvokeGameAction("TavernAction", "reroll") -- [THÊM MỚI]
-			if okRr and type(resRr) == "table" and resRr.ok == true then -- [THÊM MỚI]
-				ScriptStorage.Stats.LastGuildTavernCheck = now - 115 -- [THÊM MỚI] gửi quân vào bảng mới ngay sau 5s
-			end -- [THÊM MỚI]
-			task.wait(0.25) -- [THÊM MỚI]
+			ScriptStorage.Stats.LastGuildTavernCheck = now - 115
+		end
+		if snap.TavernFreeRerollReady then
+			SetTask("Claiming Weekly Free New Quest Board (0 Gems)...", "TavernBoard", "Calling Tavern('reroll')")
+			local okRr, resRr = InvokeGameAction("TavernAction", "reroll")
+			if okRr and type(resRr) == "table" and resRr.ok == true then
+				ScriptStorage.Stats.LastGuildTavernCheck = now - 115
+			end
+			task.wait(0.25)
 		elseif snap.TavernSendPlan then
 			local plan = snap.TavernSendPlan
-			SetTask(string.format("Sending %d spare heroes on Tavern Quest #%d: %s (%d%% Loot)", #plan.Party, plan.Idx, tostring(plan.Name or ""), tonumber(plan.MultPct) or 100), "TavernBoard", "Calling Tavern('send')") -- [SỬA]
-			local okSd, resSd = InvokeGameAction("TavernAction", "send", plan.Idx, plan.Party) -- [SỬA]
-			if okSd and type(resSd) == "table" and resSd.ok == true and plan.MoreFreeSlots then -- [THÊM MỚI] còn ô trống thì nối gửi tiếp nhiệm vụ kế sau 5s
-				ScriptStorage.Stats.LastGuildTavernCheck = now - 115 -- [THÊM MỚI]
-			end -- [THÊM MỚI]
+			SetTask(string.format("Sending %d spare heroes on Tavern Quest #%d: %s (%d%% Loot)", #plan.Party, plan.Idx, tostring(plan.Name or ""), tonumber(plan.MultPct) or 100), "TavernBoard", "Calling Tavern('send')")
+			local okSd, resSd = InvokeGameAction("TavernAction", "send", plan.Idx, plan.Party)
+			if okSd and type(resSd) == "table" and resSd.ok == true and plan.MoreFreeSlots then
+				ScriptStorage.Stats.LastGuildTavernCheck = now - 115
+			end
 			task.wait(0.25)
 		end
 	end
 
-	-- [SỬA] Đã chuyển vòng mua TokenShop lên đầu hàm ProcessGuildAndTavern (nhịp 3s) để đổi đồ Arena/Guild Shop ngay lập tức
-
-	if shouldStartGuildBoss and ScriptStorage.PlayerData.ActiveInstance == "Infinite" then -- [THÊM MỚI] vào Guild Boss sau khi đã xử lý xong Tavern & TokenShop
-		ScriptStorage.Stats.GuildBossReady = false -- [THÊM MỚI]
-		ScriptStorage.Stats.LastGuildTavernCheck = now - 95 -- [THÊM MỚI] kiểm tra lại lượt tiếp theo sau khi trận kết thúc
-		ScriptStorage.Stats.ActiveTaskLabel = "Guild Boss • Daily Attempt" -- [THÊM MỚI]
-		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "GuildController", "Calling Remotes.Guild('bossstart')") -- [SỬA]
-		InvokeGameAction("Guild", "bossstart") -- [THÊM MỚI]
-		return -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	if shouldStartGuildBoss and ScriptStorage.PlayerData.ActiveInstance == "Infinite" then
+		ScriptStorage.Stats.GuildBossReady = false
+		ScriptStorage.Stats.LastGuildTavernCheck = now - 95
+		ScriptStorage.Stats.ActiveTaskLabel = "Guild Boss • Daily Attempt"
+		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "GuildController", "Calling Remotes.Guild('bossstart')")
+		InvokeGameAction("Guild", "bossstart")
+		return
+	end
 end
 
--- [SỬA] Phân hệ 3: Summon Tự Động theo SummonMode ("Gems" | "Banner"), BannerType ("Standard"|"Limited"|"Both"), Luck, Amount & danh sách Banner yêu thích
 local function MatchesBannerFilter(filterList, candidateNames)
 	if type(filterList) ~= "table" or #filterList == 0 then
-		return true -- Để trống {} = quay tất cả banner!
+		return true
 	end
 	if type(candidateNames) ~= "table" then
 		return false
 	end
 	for _, want in ipairs(filterList) do
-		local w = string.lower((string.gsub(tostring(want or ""), "^%s*(.-)%s*$", "%1"))) -- [SỬA] bọc ngoặc đơn quanh gsub để chỉ truyền 1 tham số vào string.lower
+		local w = string.lower((string.gsub(tostring(want or ""), "^%s*(.-)%s*$", "%1")))
 		if #w > 0 then
 			for _, cand in ipairs(candidateNames) do
 				local c = string.lower(tostring(cand or ""))
@@ -6074,27 +7041,26 @@ local function ResolveSummonPull(costTable, spendable)
 end
 
 local function ProcessSummons(snap, now)
-	local summonGap = (ScriptStorage.Stats.LastSummonPullCount == 50) and 2.1 or 1.1 -- [SỬA] khớp sát trần Defs.SummonWait (1s cho x1/x10, 2s cho x50)
-	if not snap or (now - ScriptStorage.Stats.LastSummonClock) < summonGap then -- [SỬA]
+	local summonGap = (ScriptStorage.Stats.LastSummonPullCount == 50) and 2.1 or 1.1
+	if not snap or (now - ScriptStorage.Stats.LastSummonClock) < summonGap then
 		return
 	end
 	ScriptStorage.Stats.LastSummonClock = now
-	ScriptStorage.Stats.LastSummonPullCount = 10 -- [THÊM MỚI] mặc định quét lại sau 1.1s nếu nhịp này chưa quay x50
+	ScriptStorage.Stats.LastSummonPullCount = 10
 
-	if snap.HasUnseenSecretNews and type(snap.SecretNewsKeys) == "table" then -- [SỬA] truyền chuẩn key vào SecretTold(key) khớp Client.UI:8525
-		for _, secKey in ipairs(snap.SecretNewsKeys) do -- [THÊM MỚI]
-			ScriptStorage.Stats.ToldSecrets[secKey] = true -- [THÊM MỚI]
-			InvokeGameAction("SecretTold", secKey) -- [SỬA]
-		end -- [THÊM MỚI]
+	if snap.HasUnseenSecretNews and type(snap.SecretNewsKeys) == "table" then
+		for _, secKey in ipairs(snap.SecretNewsKeys) do
+			ScriptStorage.Stats.ToldSecrets[secKey] = true
+			InvokeGameAction("SecretTold", secKey)
+		end
 	end
 
 	local stdFeatKey = (snap.StandardFeatured and #tostring(snap.StandardFeatured.Key or "") > 0 and snap.StandardFeatured.Key)
-		or tostring(ReplicatedStorage:GetAttribute("FeaturedMythic") or "") -- [THÊM MỚI] mã FeaturedMythic bắt buộc ở tham số thứ 4 của Remotes.Roll (V12)
+		or tostring(ReplicatedStorage:GetAttribute("FeaturedMythic") or "")
 
-	-- Lượt Free x10 mỗi 24h luôn miễn phí 0 Gems (khớp chuẩn 5 tham số Client.UI:6677)
 	if Config.SummonAndRoll.AutoClaimDailyFreeX10 and snap.FreePullLeft <= 0 then
-		SetTask("Claiming Free Daily x10 Standard Summon!", "SummonController", "Calling Remotes.Roll(10, nil, 'free', featuredKey)") -- [SỬA]
-		local ok, res = InvokeGameAction("SummonHero", 10, nil, "free", stdFeatKey, nil) -- [SỬA]
+		SetTask("Claiming Free Daily x10 Standard Summon!", "SummonController", "Calling Remotes.Roll(10, nil, 'free', featuredKey)")
+		local ok, res = InvokeGameAction("SummonHero", 10, nil, "free", stdFeatKey, nil)
 		if ok and (type(res) ~= "table" or res.ok ~= false) then
 			ScriptStorage.Stats.SummonsDone = ScriptStorage.Stats.SummonsDone + 10
 		end
@@ -6109,51 +7075,72 @@ local function ProcessSummons(snap, now)
 		return
 	end
 
-	-- [THÊM MỚI] Chế độ Xây Nền Móng Thông Minh (tự động ưu tiên gom 5,000 Gems quay x50 Standard Normal tới mốc 160K Power & vượt World 1 9-5)
-	if snap.InFoundationWork then -- [THÊM MỚI]
-		if snap.FoundationPausedForLeveling then -- [THÊM MỚI] đã có đủ 4 phôi tướng Meta/Mythic+ nhưng còn cấp thấp -> tạm ngưng quay để cày XP/Gear/Medal đẩy Power trước!
-			ScriptStorage.Stats.SummonStatusHint = string.format("Foundation: Leveling Squad -> %sP", FormatNumber(snap.FoundationTargetPower or 160000)) -- [THÊM MỚI]
-			return -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		if snap.InFoundationSummon then -- [THÊM MỚI]
-			local stdCosts = snap.StandardFeatured and snap.StandardFeatured.Costs and snap.StandardFeatured.Costs.normal -- [THÊM MỚI]
-			local cost50 = (type(stdCosts) == "table" and tonumber(stdCosts[50])) or 5000 -- [THÊM MỚI]
-			if snap.Gems < cost50 then -- [THÊM MỚI]
-				ScriptStorage.Stats.SummonStatusHint = string.format("Foundation x50: %s / %s Gems", FormatNumber(snap.Gems), FormatNumber(cost50)) -- [THÊM MỚI]
-				return -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			ScriptStorage.Stats.SummonStatusHint = "Foundation x50 Active" -- [THÊM MỚI]
-			SetTask(
-				string.format("Foundation Bootstrap: Summoning x50 [NORMAL | Standard: %s]", tostring(snap.StandardFeatured and snap.StandardFeatured.DisplayName or "Standard")), -- [THÊM MỚI]
-				"SummonController", -- [THÊM MỚI]
-				string.format("Building %s Power foundation • Balance: %s Gems", FormatNumber(snap.FoundationTargetPower or 160000), FormatNumber(snap.Gems)) -- [THÊM MỚI]
-			) -- [THÊM MỚI]
-			local okF, resF = InvokeGameAction("SummonHero", 50, nil, nil, stdFeatKey, "normal") -- [SỬA] chuẩn 5 tham số Client.UI:6677 (count, bannerId, mode, featuredKey, tierId)
-			if okF and (type(resF) ~= "table" or resF.ok ~= false) then -- [THÊM MỚI]
-				ScriptStorage.Stats.LastSummonPullCount = 50 -- [THÊM MỚI] đặt giãn cách 2.1s sau lượt x50
-				ScriptStorage.Stats.SummonsDone = ScriptStorage.Stats.SummonsDone + 50 -- [THÊM MỚI]
-			elseif type(resF) == "table" and resF.msg then -- [THÊM MỚI]
-				DebugLogEvery("roll.f50", "WARN", "Foundation x50 refused: " .. tostring(resF.msg), 10) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			return -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	if snap.InFoundationSummon then
+		local stdCosts = snap.StandardFeatured and snap.StandardFeatured.Costs and snap.StandardFeatured.Costs.normal
+		local cost50 = (type(stdCosts) == "table" and tonumber(stdCosts[50])) or 5000
+		if snap.Gems < cost50 then
+			ScriptStorage.Stats.SummonStatusHint = string.format("Foundation x50: %s / %s Gems", FormatNumber(snap.Gems), FormatNumber(cost50))
+			return
+		end
+		ScriptStorage.Stats.SummonStatusHint = "Foundation x50 (Need >=1 Mythic)"
+		SetTask(
+			string.format("Foundation Bootstrap: Summoning x50 [NORMAL | Standard: %s]", tostring(snap.StandardFeatured and snap.StandardFeatured.DisplayName or "Standard")),
+			"SummonController",
+			string.format("Recruiting >=1 Mythic + Legendary Meta • Balance: %s Gems", FormatNumber(snap.Gems))
+		)
+		local okF, resF = InvokeGameAction("SummonHero", 50, nil, nil, stdFeatKey, "normal")
+		if okF and (type(resF) ~= "table" or resF.ok ~= false) then
+			ScriptStorage.Stats.LastSummonPullCount = 50
+			ScriptStorage.Stats.SummonsDone = ScriptStorage.Stats.SummonsDone + 50
+		elseif type(resF) == "table" and resF.msg then
+			DebugLogEvery("roll.f50", "WARN", "Foundation x50 refused: " .. tostring(resF.msg), 10)
+		end
+		return
+	end
 
-	local rawSummonMode = Config.SummonAndRoll.Mode or Config.SummonAndRoll.SummonMode or "Summon" -- [SỬA] khi đã qua giai đoạn Nền Móng thì chạy theo Config người dùng
+	local exchangeReserve = math.max(0, tonumber(snap.ExchangeGemReserve) or 0)
+	local gemFloor = math.max(math.max(0, tonumber(Config.SummonAndRoll.MinGemsReserve) or 0), exchangeReserve)
+	local spendable = snap.Gems - gemFloor
+
+	local rawSummonMode = Config.SummonAndRoll.Mode or Config.SummonAndRoll.SummonMode or "Summon"
 	local sMode = string.lower(tostring(rawSummonMode))
-	if sMode == "gems" or sMode == "farmgems" or sMode == "farmgemsonly" or not Config.SummonAndRoll.AutoSummonHeroes then
-		ScriptStorage.Stats.SummonStatusHint = "Mode: Gems Only (Saving)"
+	local isGemsOnlyMode = (sMode == "gems" or sMode == "farmgems" or sMode == "farmgemsonly" or not Config.SummonAndRoll.AutoSummonHeroes)
+	if spendable < 100 then
+		if exchangeReserve > 0 then
+			local goalTag = (#tostring(snap.ExchangeGoalLabel or "") > 0) and tostring(snap.ExchangeGoalLabel) or "Exchange"
+			ScriptStorage.Stats.SummonStatusHint = string.format("Saving %s/%s (%s)", FormatNumber(snap.Gems), FormatNumber(gemFloor), goalTag)
+		elseif isGemsOnlyMode then
+			ScriptStorage.Stats.SummonStatusHint = "Mode: Gems Only (Saving)"
+		else
+			ScriptStorage.Stats.SummonStatusHint = ""
+		end
+		return
+	end
+
+	if isGemsOnlyMode then
+		local needFinalSquadPull = (snap.InFoundationFinalSummon == true)
+		local needSecondMythicSurplus = snap.InFoundationWork and (snap.FoundationMythicCount or 0) < 2
+		if (needFinalSquadPull or needSecondMythicSurplus) and spendable >= 5000 then
+			ScriptStorage.Stats.SummonStatusHint = needFinalSquadPull and "Foundation Stage 2: Building Full Mythic+" or "Surplus x50 (Building 2nd Mythic)"
+			SetTask(
+				string.format("%s x50 [Standard: %s]", needFinalSquadPull and "Foundation Final Squad" or "Surplus Foundation Summon", tostring(snap.StandardFeatured and snap.StandardFeatured.DisplayName or "Standard")),
+				"SummonController",
+				string.format("Spendable: %s Gems (Reserve: %s)", FormatNumber(spendable), FormatNumber(gemFloor))
+			)
+			local okS, resS = InvokeGameAction("SummonHero", 50, nil, nil, stdFeatKey, "normal")
+			if okS and (type(resS) ~= "table" or resS.ok ~= false) then
+				ScriptStorage.Stats.LastSummonPullCount = 50
+				ScriptStorage.Stats.SummonsDone = ScriptStorage.Stats.SummonsDone + 50
+			end
+			return
+		end
+		ScriptStorage.Stats.SummonStatusHint = (exchangeReserve > 0)
+			and string.format("Ready for %s (%s Gems)", tostring(snap.ExchangeGoalLabel or "Exchange"), FormatNumber(snap.Gems))
+			or (needFinalSquadPull and string.format("Final Squad x50: %s / 5,000 Gems", FormatNumber(spendable)) or "Mode: Gems Only (Saving)")
 		return
 	end
 	if Config.SummonAndRoll.StopSummonIfOwnDivine and snap.OwnsDivine then
 		ScriptStorage.Stats.SummonStatusHint = "Stopped: Owns Divine"
-		return
-	end
-
-	local gemFloor = math.max(0, tonumber(Config.SummonAndRoll.MinGemsReserve) or 0)
-	local spendable = snap.Gems - gemFloor
-	if spendable < 100 then
-		ScriptStorage.Stats.SummonStatusHint = ""
 		return
 	end
 
@@ -6216,47 +7203,46 @@ local function ProcessSummons(snap, now)
 
 	ScriptStorage.Stats.SummonStatusHint = ""
 	SetTask(
-		string.format("Summoning x%d [%s | %s]", pullCount, string.upper(tostring(tierId)), tostring(targetBannerLabel)), -- [SỬA]
+		string.format("Summoning x%d [%s | %s]", pullCount, string.upper(tostring(tierId)), tostring(targetBannerLabel)),
 		"SummonController",
 		string.format("Cost: %s Gems • Balance: %s", FormatNumber(pullCost), FormatNumber(snap.Gems))
 	)
-	local featArg = (targetBannerId == nil) and stdFeatKey or nil -- [THÊM MỚI] truyền FeaturedMythic khi quay Standard Banner
-	local ok, res = InvokeGameAction("SummonHero", pullCount, targetBannerId, nil, featArg, tierId) -- [SỬA] chuẩn 5 tham số Client.UI:6677
+	local featArg = (targetBannerId == nil) and stdFeatKey or nil
+	local ok, res = InvokeGameAction("SummonHero", pullCount, targetBannerId, nil, featArg, tierId)
 	if ok and (type(res) ~= "table" or res.ok ~= false) then
-		ScriptStorage.Stats.LastSummonPullCount = pullCount -- [THÊM MỚI] đặt giãn cách 2.1s nếu quay x50, 1.1s nếu x1/x10
+		ScriptStorage.Stats.LastSummonPullCount = pullCount
 		ScriptStorage.Stats.SummonsDone = ScriptStorage.Stats.SummonsDone + pullCount
-	elseif type(res) == "table" and res.msg then -- [THÊM MỚI]
-		DebugLogEvery("roll.std", "WARN", "Summon refused: " .. tostring(res.msg), 10) -- [THÊM MỚI]
+	elseif type(res) == "table" and res.msg then
+		DebugLogEvery("roll.std", "WARN", "Summon refused: " .. tostring(res.msg), 10)
 	end
 end
 
--- [THÊM MỚI] Phân hệ 4: Quản Lý Đội Hình, Cộng Grade Trùng, Cuộn XP, Awaken, Bond & SkillTree
 local function ProcessHeroProgression(snap, now)
-	if not snap then -- [SỬA]
+	if not snap then
 		return
 	end
 	local hasUrgentHeroWork = (Config.TeamAndHeroes.AutoEquipBestTeam and snap.NeedTeamUpdate and #snap.BestTeam4 > 0 and ScriptStorage.PlayerData.ActiveInstance ~= "ElemRush")
 		or (Config.TeamAndHeroes.AutoApplyDuplicates and #snap.PendingDupes > 0)
 		or (Config.TeamAndHeroes.UseSecretItemsFromBag and #snap.BagSecretStacks > 0)
 		or (Config.TeamAndHeroes.AutoLevelHeroes and snap.ScrollPlan and #snap.ScrollPlan > 0)
-		or (Config.TeamAndHeroes.AutoAwakenMythics and #snap.AwakenCandidates > 0) -- [THÊM MỚI]
-	local heroGap = hasUrgentHeroWork and 1.2 or 5.0 -- [SỬA] khi có tướng mới mạnh hơn / cần lên cấp / Awaken thì thực thi liên tục mỗi 1.2s
-	if (now - ScriptStorage.Stats.LastHeroManageClock) < heroGap then -- [SỬA]
+		or (Config.TeamAndHeroes.AutoAwakenMythics and #snap.AwakenCandidates > 0)
+	local heroGap = hasUrgentHeroWork and 1.2 or 5.0
+	if (now - ScriptStorage.Stats.LastHeroManageClock) < heroGap then
 		return
 	end
 	ScriptStorage.Stats.LastHeroManageClock = now
 
-	if Config.TeamAndHeroes.AutoEquipBestTeam and snap.NeedTeamUpdate and #snap.BestTeam4 > 0 and ScriptStorage.PlayerData.ActiveInstance ~= "ElemRush" then -- [SỬA] đưa SetTeam lên ĐẦU TIÊN để tướng mạnh mới vào đội ngay tức thì
+	if Config.TeamAndHeroes.AutoEquipBestTeam and snap.NeedTeamUpdate and #snap.BestTeam4 > 0 and ScriptStorage.PlayerData.ActiveInstance ~= "ElemRush" then
 		SetTask(string.format("Optimizing %d-Hero Squad Live (Front Tanks + Back DPS)", #snap.BestTeam4), "TeamBuilder", "Calling Remotes.SetTeam()")
 		InvokeGameAction("SetTeam", snap.BestTeam4)
-		task.wait(0.2) -- [SỬA]
+		task.wait(0.2)
 	end
 
 	if Config.TeamAndHeroes.AutoApplyDuplicates and #snap.PendingDupes > 0 then
-		for i = 1, math.min(8, #snap.PendingDupes) do -- [SỬA] cộng tối đa 8 lượt Grade trùng mỗi nhịp
+		for i = 1, math.min(8, #snap.PendingDupes) do
 			local hKey = snap.PendingDupes[i]
 			InvokeGameAction("LevelUpHero", "dupe", hKey)
-			task.wait(0.1) -- [SỬA]
+			task.wait(0.1)
 		end
 	end
 
@@ -6264,111 +7250,108 @@ local function ProcessHeroProgression(snap, now)
 		local st = snap.BagSecretStacks[1]
 		SetTask("Unlocking Bag Secret Hero: " .. tostring(st.Name), "HeroProgression", "Calling Level('secret')")
 		InvokeGameAction("LevelUpHero", "secret", st.StackKey)
-		task.wait(0.25) -- [SỬA]
+		task.wait(0.25)
 	end
 
-	if Config.TeamAndHeroes.AutoLevelHeroes and snap.ScrollPlan and #snap.ScrollPlan > 0 then -- [SỬA] thực thi kế hoạch chia đều XP Scrolls (kéo con thấp bằng đội rồi nâng đều cả 4 con)
-		for i = 1, math.min(12, #snap.ScrollPlan) do -- [SỬA]
+	if Config.TeamAndHeroes.AutoLevelHeroes and snap.ScrollPlan and #snap.ScrollPlan > 0 then
+		for i = 1, math.min(12, #snap.ScrollPlan) do
 			local step = snap.ScrollPlan[i]
-			InvokeGameAction("LevelUpHero", "scroll", step.Key, step.ScrollId, step.Qty) -- [SỬA] thêm tham số 'scroll' đứng đầu khớp Client.LevelUI:421
-			task.wait(0.1) -- [SỬA]
+			InvokeGameAction("LevelUpHero", "scroll", step.Key, step.ScrollId, step.Qty)
+			task.wait(0.1)
 		end
 	end
 
 	if Config.TeamAndHeroes.AutoAwakenMythics and #snap.AwakenCandidates > 0 then
-		for i = 1, math.min(2, #snap.AwakenCandidates) do -- [SỬA] cho phép thức tỉnh tối đa 2 tướng Lv.60/nhịp thay vì kẹt từng con mỗi 6s
-			local cand = snap.AwakenCandidates[i] -- [SỬA]
+		for i = 1, math.min(2, #snap.AwakenCandidates) do
+			local cand = snap.AwakenCandidates[i]
 			if cand.CanAwaken then
 				SetTask("Awakening Hero: " .. tostring(cand.Name), "Awakening", "Calling Remotes.Evolve()")
 				InvokeGameAction("AwakenHero", cand.Key)
-				task.wait(0.25) -- [SỬA]
+				task.wait(0.25)
 			elseif cand.CanCraftMedal then
-				SetTask(string.format("Crafting Awakening Medal for %s (%s Ore)", cand.Name, FormatNumber(cand.MedalOreCost)), "Awakening", "Calling Evolve(key, 'craftmedal')") -- [SỬA]
-				InvokeGameAction("AwakenHero", cand.Key, "craftmedal") -- [SỬA] đúng thứ tự (heroKey, "craftmedal") khớp Client.UI:L8709
-				task.wait(0.25) -- [SỬA]
+				SetTask(string.format("Crafting Awakening Medal for %s (%s Ore)", cand.Name, FormatNumber(cand.MedalOreCost)), "Awakening", "Calling Evolve(key, 'craftmedal')")
+				InvokeGameAction("AwakenHero", cand.Key, "craftmedal")
+				task.wait(0.25)
 			end
-		end -- [THÊM MỚI]
+		end
 	end
 
 	if Config.TeamAndHeroes.AutoBondFocus and snap.BondFocusTarget and snap.BondFocusTarget ~= snap.BondCurrentFocus then
 		InvokeGameAction("Bond", "focus", snap.BondFocusTarget)
-		task.wait(0.15) -- [SỬA]
+		task.wait(0.15)
 	end
 
 	if Config.TeamAndHeroes.AutoSkillTree and snap.SkillSpendTarget then
 		local t = snap.SkillSpendTarget
-		local okSk, resSk = InvokeGameAction("SkillAction", "spend", t.Key, t.Branch) -- [SỬA] chuẩn 3 tham số Client.SkillUI:71
-		if (not okSk or (type(resSk) == "table" and resSk.ok == false)) and t.BranchIdx and t.Branch ~= t.BranchIdx then -- [THÊM MỚI] dự phòng chỉ số nhánh
-			InvokeGameAction("SkillAction", "spend", t.Key, t.BranchIdx) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		task.wait(0.15) -- [SỬA]
+		local okSk, resSk = InvokeGameAction("SkillAction", "spend", t.Key, t.Branch)
+		if (not okSk or (type(resSk) == "table" and resSk.ok == false)) and t.BranchIdx and t.Branch ~= t.BranchIdx then
+			InvokeGameAction("SkillAction", "spend", t.Key, t.BranchIdx)
+		end
+		task.wait(0.15)
 	end
 end
 
--- [THÊM MỚI] Phân hệ 5: Tự Động Đeo Pet Mạnh Nhất, Ấp Trứng Pet/Beast, Khóa Pet Hiếm, Fuse Nâng Sao & Bán Từng Con Cũ
 local function ProcessPets(snap, now)
-	if not snap then -- [SỬA]
+	if not snap then
 		return
 	end
 	local hasUrgentPetWork = (Config.SummonAndRoll.AutoEquipBestPet and #tostring(snap.BestPetUid or "") > 0 and snap.BestPetUid ~= snap.EquippedPetUid)
-		or (snap.BestPetCharmUpgrade ~= nil) -- [THÊM MỚI]
+		or (snap.BestPetCharmUpgrade ~= nil)
 		or (#snap.PetsToLock > 0)
 		or (snap.PetsToUnlock and #snap.PetsToUnlock > 0)
 		or (Config.SummonAndRoll.AutoSellExtraPets ~= false and snap.PetsToSell and #snap.PetsToSell > 0)
-		or (snap.PetRoom > 0 and ((Config.SummonAndRoll.AutoHatchWinterEggs and (snap.WinterEggs or 0) > 0) or (Config.SummonAndRoll.AutoHatchBeastEggs and snap.BeastEggs > 0) or (Config.SummonAndRoll.AutoHatchPetEggs and snap.PetEggs > 0))) -- [SỬA] tuân thủ tuyệt đối Config cho cả 3 loại trứng (Winter/Beast/Pet)
+		or (snap.PetRoom > 0 and ((Config.SummonAndRoll.AutoHatchWinterEggs and (snap.WinterEggs or 0) > 0) or (Config.SummonAndRoll.AutoHatchBeastEggs and snap.BeastEggs > 0) or (Config.SummonAndRoll.AutoHatchPetEggs and snap.PetEggs > 0)))
 		or (Config.SummonAndRoll.AutoFusePets and snap.PetFusePairs and #snap.PetFusePairs > 0)
-		or (Config.SummonAndRoll.AutoOpenCharmCapsules ~= false and snap.AvailableCapsules and #snap.AvailableCapsules > 0) -- [SỬA] tuân thủ Config AutoOpenCharmCapsules
-	local petGap = hasUrgentPetWork and 1.5 or 6.0 -- [SỬA] chạy liên tục mỗi 1.5s khi có Pet xịn chưa đeo / trứng chưa ấp / Pet cần ghép hoặc bán
-	if (now - ScriptStorage.Stats.LastPetManageClock) < petGap then -- [SỬA]
+		or (Config.SummonAndRoll.AutoOpenCharmCapsules ~= false and snap.AvailableCapsules and #snap.AvailableCapsules > 0)
+	local petGap = hasUrgentPetWork and 1.5 or 6.0
+	if (now - ScriptStorage.Stats.LastPetManageClock) < petGap then
 		return
 	end
 	ScriptStorage.Stats.LastPetManageClock = now
 
-	-- [SỬA] ƯU TIÊN SỐ 1: Đeo ngay Pet mạnh nhất lên người trước mọi thao tác ấp/ghép/bán để tăng chỉ số tức thì!
 	if Config.SummonAndRoll.AutoEquipBestPet and #snap.BestPetUid > 0 and snap.BestPetUid ~= snap.EquippedPetUid then
 		SetTask("Equipping strongest Pet in Pet Bag...", "PetManager", "Calling Pet('equip')")
 		InvokeGameAction("PetAction", "equip", snap.BestPetUid)
-		task.wait(0.2) -- [SỬA]
+		task.wait(0.2)
 	end
 
-	-- [THÊM MỚI] Đeo ngay Pet Charm (% HP & ATK) mạnh nhất đang có trong kho lên Pet đang kích hoạt (khớp PetSkinUI:L0398)
-	if snap.BestPetCharmUpgrade then -- [THÊM MỚI]
-		local ch = snap.BestPetCharmUpgrade -- [THÊM MỚI]
-		SetTask(string.format("Equipping stronger Pet Charm (+%d%% HP/ATK)...", ch.BoostPct), "PetManager", "Calling Pet('skin', skinKey, petId)") -- [THÊM MỚI]
-		InvokeGameAction("PetAction", "skin", ch.SkinKey, ch.PetId) -- [THÊM MỚI]
-		task.wait(0.2) -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	if snap.BestPetCharmUpgrade then
+		local ch = snap.BestPetCharmUpgrade
+		SetTask(string.format("Equipping stronger Pet Charm (+%d%% HP/ATK)...", ch.BoostPct), "PetManager", "Calling Pet('skin', skinKey, petId)")
+		InvokeGameAction("PetAction", "skin", ch.SkinKey, ch.PetId)
+		task.wait(0.2)
+	end
 
-	if #snap.PetsToLock > 0 then -- luôn khóa toàn bộ Pet Mythic+/Shiny/Limited/KeepList trên Server TRƯỚC khi bán dọn kho
-		for i = 1, math.min(8, #snap.PetsToLock) do -- [SỬA]
+	if #snap.PetsToLock > 0 then
+		for i = 1, math.min(8, #snap.PetsToLock) do
 			InvokeGameAction("PetAction", "lock", snap.PetsToLock[i], true)
-			task.wait(0.1) -- [SỬA]
+			task.wait(0.05)
 		end
 	else
 		if snap.PetsToUnlock and #snap.PetsToUnlock > 0 then
-			for i = 1, math.min(6, #snap.PetsToUnlock) do -- [SỬA]
+			for i = 1, math.min(6, #snap.PetsToUnlock) do
 				InvokeGameAction("PetAction", "lock", snap.PetsToUnlock[i], false)
-				task.wait(0.1) -- [SỬA]
+				task.wait(0.05)
 			end
 		end
-		if Config.SummonAndRoll.AutoSellExtraPets ~= false and snap.PetsToSell and #snap.PetsToSell > 0 then -- [SỬA] gọi lệnh bán TỪNG CON Pet Rare..Legendary cũ đã bị thay thế (đã bỏ hẳn lệnh bán gom Pet('extras')!)
-			SetTask(string.format("Selling %d obsolete Rare..Legendary Pet(s) individually...", math.min(8, #snap.PetsToSell)), "PetManager", "Calling Pet('sell', uid)") -- [SỬA]
-			for i = 1, math.min(8, #snap.PetsToSell) do -- [SỬA]
+		if Config.SummonAndRoll.AutoSellExtraPets ~= false and snap.PetsToSell and #snap.PetsToSell > 0 then
+			SetTask(string.format("Selling %d obsolete Rare..Legendary Pet(s) individually...", math.min(8, #snap.PetsToSell)), "PetManager", "Calling Pet('sell', uid)")
+			for i = 1, math.min(8, #snap.PetsToSell) do
 				InvokeGameAction("PetAction", "sell", snap.PetsToSell[i])
-				task.wait(0.12) -- [SỬA]
+				task.wait(0.05)
 			end
 		end
 	end
 
 	if snap.PetRoom > 0 then
-		if Config.SummonAndRoll.AutoHatchWinterEggs and (snap.WinterEggs or 0) > 0 then -- [THÊM MỚI] ấp Winter Egg theo Config (khớp PetsUI:L5523)
-			local qty = math.min(10, snap.WinterEggs, snap.PetRoom) -- [THÊM MỚI]
-			SetTask(string.format("Hatching x%d Winter Egg(s) (Target: Aurora Wolf / Frost Chimera)", qty), "PetManager", "Calling PixelmasCrystal('winter_egg', have, qty)") -- [THÊM MỚI]
-			local ok = InvokeGameAction("PixelmasCrystal", "winter_egg", snap.WinterEggs, qty) -- [THÊM MỚI]
-			if ok then -- [THÊM MỚI]
-				ScriptStorage.Stats.EggsHatched = ScriptStorage.Stats.EggsHatched + qty -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			task.wait(0.25) -- [THÊM MỚI]
+		if Config.SummonAndRoll.AutoHatchWinterEggs and (snap.WinterEggs or 0) > 0 then
+			local qty = math.min(10, snap.WinterEggs, snap.PetRoom)
+			SetTask(string.format("Hatching x%d Winter Egg(s) (Target: Aurora Wolf / Frost Chimera)", qty), "PetManager", "Calling PixelmasCrystal('winter_egg', have, qty)")
+			local ok = InvokeGameAction("PixelmasCrystal", "winter_egg", snap.WinterEggs, qty)
+			if ok then
+				ScriptStorage.Stats.EggsHatched = ScriptStorage.Stats.EggsHatched + qty
+			end
+			task.wait(0.25)
 		elseif Config.SummonAndRoll.AutoHatchBeastEggs and snap.BeastEggs > 0 then
 			local qty = math.min(10, snap.BeastEggs, snap.PetRoom)
 			SetTask(string.format("Hatching x%d Beast Egg(s) (Target: Ten-Tails 0.5%%)", qty), "PetManager", "Calling Pet('beast', qty)")
@@ -6376,7 +7359,7 @@ local function ProcessPets(snap, now)
 			if ok then
 				ScriptStorage.Stats.EggsHatched = ScriptStorage.Stats.EggsHatched + qty
 			end
-			task.wait(0.25) -- [SỬA]
+			task.wait(0.25)
 		elseif Config.SummonAndRoll.AutoHatchPetEggs and snap.PetEggs > 0 then
 			local qty = math.min(10, snap.PetEggs, snap.PetRoom)
 			SetTask(string.format("Hatching x%d Pet Egg(s) (Target: Wish Dragon / Cursed Queen)", qty), "PetManager", "Calling Pet('hatch', qty)")
@@ -6384,140 +7367,168 @@ local function ProcessPets(snap, now)
 			if ok then
 				ScriptStorage.Stats.EggsHatched = ScriptStorage.Stats.EggsHatched + qty
 			end
-			task.wait(0.25) -- [SỬA]
+			task.wait(0.25)
 		end
 	end
 
-	if Config.SummonAndRoll.AutoFusePets and snap.PetFusePairs and #snap.PetFusePairs > 0 then -- [SỬA] tự ghép từng cặp Pet trùng lên tới 4 cặp/nhịp
-		for i = 1, math.min(4, #snap.PetFusePairs) do -- [THÊM MỚI]
-			local fp = snap.PetFusePairs[i] -- [THÊM MỚI]
+	if Config.SummonAndRoll.AutoFusePets and snap.PetFusePairs and #snap.PetFusePairs > 0 then
+		for i = 1, math.min(4, #snap.PetFusePairs) do
+			local fp = snap.PetFusePairs[i]
 			InvokeGameAction("PetAction", "fuse", fp.TargetUid, fp.FodderUid)
-			task.wait(0.15) -- [SỬA]
-		end -- [THÊM MỚI]
+			task.wait(0.15)
+		end
 	end
 
-	if Config.SummonAndRoll.AutoOpenCharmCapsules ~= false and snap.AvailableCapsules and #snap.AvailableCapsules > 0 then -- [SỬA] sửa ngược tham số theo PetSkinUI:L1042 -> Pet("capsule", cap.Id, qty) & tuân thủ Config!
-		for _, cap in ipairs(snap.AvailableCapsules) do -- [THÊM MỚI]
-			local qty = math.min(10, tonumber(cap.Count) or 1) -- [THÊM MỚI]
-			if qty > 0 then -- [THÊM MỚI]
-				SetTask(string.format("Opening x%d %s...", qty, tostring(cap.Name or "Charm Capsule")), "PetManager", "Calling Pet('capsule', capId, qty)") -- [THÊM MỚI]
-				InvokeGameAction("PetAction", "capsule", cap.Id, qty) -- [SỬA] đúng thứ tự (capId, qty) xác minh từ PetSkinUI:L1042
-				task.wait(0.2) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+	if Config.SummonAndRoll.AutoOpenCharmCapsules ~= false and snap.AvailableCapsules and #snap.AvailableCapsules > 0 then
+		for _, cap in ipairs(snap.AvailableCapsules) do
+			local qty = math.min(10, tonumber(cap.Count) or 1)
+			if qty > 0 then
+				SetTask(string.format("Opening x%d %s...", qty, tostring(cap.Name or "Charm Capsule")), "PetManager", "Calling Pet('capsule', capId, qty)")
+				InvokeGameAction("PetAction", "capsule", cap.Id, qty)
+				task.wait(0.2)
+			end
+		end
 	end
 end
 
--- [THÊM MỚI] Phân hệ 6: Tự Quay Crest, Tự Chốt Lệnh Chọn Crest Xịn Hơn & Tự Ẩn Bảng Thông Báo Crest
-local function HideCrestOverlays() -- [THÊM MỚI] tự ẩn bảng CrestRoll / CrestResult để không bao giờ đứng che màn hình
-	pcall(function() -- [THÊM MỚI]
-		local pgui = LocalPlayer:FindFirstChild("PlayerGui") -- [THÊM MỚI]
-		local rb = pgui and pgui:FindFirstChild("RollBrawl") -- [THÊM MỚI]
-		if not rb then -- [THÊM MỚI]
-			return -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		for _, ovName in ipairs({ "CrestRoll", "CrestResult", "CrestConfirm" }) do -- [THÊM MỚI]
-			local ov = rb:FindFirstChild(ovName, true) -- [THÊM MỚI]
-			if ov and ov:IsA("GuiObject") and ov.Visible then -- [THÊM MỚI]
-				ov.Visible = false -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end) -- [THÊM MỚI]
-end -- [THÊM MỚI]
+local function HideCrestOverlays()
+	pcall(function()
+		local pgui = LocalPlayer:FindFirstChild("PlayerGui")
+		local rb = pgui and pgui:FindFirstChild("RollBrawl")
+		if not rb then
+			return
+		end
+		for _, ovName in ipairs({ "CrestRoll", "CrestResult", "CrestConfirm" }) do
+			local ov = rb:FindFirstChild(ovName, true)
+			if ov and ov:IsA("GuiObject") and ov.Visible then
+				ov.Visible = false
+			end
+		end
+	end)
+end
 
 local function ProcessCrests(snap, now)
-	if not snap or not Config.SummonAndRoll.AutoRollCrests then -- [SỬA]
+	if not snap or not Config.SummonAndRoll.AutoRollCrests then
 		return
 	end
-	if not snap.CrestPending then -- [THÊM MỚI] không còn crestPending trên Server thì ẩn luôn bảng thông báo Crest nếu còn kẹt trên UI
-		HideCrestOverlays() -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	local crestGap = (snap.CrestPending ~= nil) and 0.25 or ((snap.CrestRollTarget ~= nil and snap.CrestTokens >= 1) and 0.55 or 2.0) -- [SỬA] chốt crestPending tức thì 0.25s & roll liên tục 0.55s/nhịp
-	if (now - ScriptStorage.Stats.LastCrestRollClock) < crestGap then -- [SỬA]
+	if not snap.CrestPending then
+		HideCrestOverlays()
+	end
+	local crestGap = (snap.CrestPending ~= nil) and 0.25 or ((snap.CrestRollTarget ~= nil and snap.CrestTokens >= 1) and 0.55 or 2.0)
+	if (now - ScriptStorage.Stats.LastCrestRollClock) < crestGap then
 		return
 	end
 	ScriptStorage.Stats.LastCrestRollClock = now
 
 	if snap.CrestPending then
 		local cp = snap.CrestPending
-		InvokeGameAction("RollCrest", cp.Action) -- [SỬA] script gọi thẳng Remote Crest("replace" | "keep") để tự chọn viên xịn hơn
-		HideCrestOverlays() -- [SỬA] tự ẩn bảng so sánh Crest ngay sau khi đã gọi lệnh chọn
+		InvokeGameAction("RollCrest", cp.Action)
+		HideCrestOverlays()
 		DebugLog("CREST", string.format("Resolved crestPending (%s -> %s vs %s)", cp.Action, tostring(cp.NewName), tostring(cp.OldName)))
-		task.wait(0.15) -- [SỬA]
+		task.wait(0.15)
 		return
 	end
 
-	if snap.CrestRollTarget and snap.CrestTokens >= 1 then -- [SỬA] thực thi đúng 3 giai đoạn Crest (FillEmpty -> StepUp xoay vòng -> SecretBatch 1,000 Token)
-		local tgt = snap.CrestRollTarget -- [THÊM MỚI]
-		local hKey = tgt.HeroKey -- [THÊM MỚI]
-		local phase = tostring(tgt.Phase or "StepUp") -- [THÊM MỚI]
-		local teamCnt = math.max(1, tonumber(tgt.TeamCount) or 4) -- [THÊM MỚI]
+	if snap.CrestRollTarget and snap.CrestTokens >= 1 then
+		if type(snap.DesiredCrestSkip) == "table" and (now - (ScriptStorage.Stats.LastCrestSkipSync or -9999)) >= 2.0 then
+			local syncedAny = false
+			for rIdx = 1, 3 do
+				local wantSkip = (snap.DesiredCrestSkip[rIdx] == true)
+				if (snap.CrestSkip[rIdx] == true) ~= wantSkip then
+					InvokeGameAction("SettingEvent", "crestSkip", { rIdx, wantSkip })
+					syncedAny = true
+				end
+			end
+			if syncedAny then
+				ScriptStorage.Stats.LastCrestSkipSync = now
+				task.wait(0.12)
+			end
+		end
 
-		if phase == "FillEmpty" then -- [THÊM MỚI] Giai đoạn 0: quay đúng 1 lần gắn ngay cho tướng chưa có Crest, lần lượt đủ 4 con
-			InvokeGameAction("RollCrest", "roll", hKey) -- [THÊM MỚI] khớp Client.CrestsUI:1304
-			ScriptStorage.Stats.CrestRoundRobinIdx = ((tonumber(tgt.SlotIdx) or 1) % teamCnt) + 1 -- [THÊM MỚI]
-			return -- [THÊM MỚI]
-		elseif phase == "StepUp" then -- [THÊM MỚI] Giai đoạn 1: xoay vòng 1 -> 2 -> 3 -> 4 nâng từng nấc lên Mythic đúng vai trò (tự skip con đã xong)
-			ScriptStorage.Stats.CrestRoundRobinIdx = ((tonumber(tgt.SlotIdx) or 1) % teamCnt) + 1 -- [THÊM MỚI] chuyển con trỏ sang tướng kế tiếp ngay sau lượt của tướng này
-			local curR = tonumber(tgt.CurR) or 1 -- [THÊM MỚI]
-			if curR < 3 then -- [THÊM MỚI] đang đeo Common/Epic -> quay lẻ để bắt cả viên cùng bậc hợp hệ hơn lẫn Epic/Legendary/Mythic mới
-				local tries = (curR <= 1) and 1 or math.min(2, snap.CrestTokens) -- [THÊM MỚI]
-				for _ = 1, tries do -- [THÊM MỚI]
-					local okR, resR = InvokeGameAction("RollCrest", "roll", hKey) -- [THÊM MỚI]
-					if not okR or (type(resR) == "table" and (resR.pending or (type(resR.res) == "table" and resR.res.pending))) then -- [THÊM MỚI]
-						break -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-					task.wait(0.12) -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			else -- [THÊM MỚI] đã đeo Legendary (r=3) hoặc Mythic lệch hệ (r=4) -> thử tối đa 4 lượt 'auto' săn Mythic+ rồi nhường lượt cho con kế
-				for _ = 1, math.min(4, snap.CrestTokens) do -- [THÊM MỚI]
-					local okA, resA = InvokeGameAction("RollCrest", "auto", { hKey, 4 }) -- [THÊM MỚI]
-					if not okA or type(resA) ~= "table" or not resA.ok or type(resA.res) ~= "table" or resA.res.hit or resA.res.out or resA.res.pending then -- [THÊM MỚI]
-						break -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-					task.wait(0.12) -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			return -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		local tgt = snap.CrestRollTarget
+		local hKey = tgt.HeroKey
+		local phase = tostring(tgt.Phase or "StepUp")
 
-		-- [THÊM MỚI] Pha PityCarry (sát mốc 10,000 Secret Pity): chỉ quay đúng số lượt còn thiếu bằng 'auto' từng lượt để nổ Secret là dừng ngay, không đốt dư 100 Token!
-		if phase == "PityCarry" then -- [THÊM MỚI]
-			local needRolls = math.min(tonumber(tgt.RollsToPity) or 12, snap.CrestTokens, 6) -- [THÊM MỚI]
-			for _ = 1, math.max(1, needRolls) do -- [THÊM MỚI]
-				local okA, resA = InvokeGameAction("RollCrest", "auto", { hKey, 5 }) -- [THÊM MỚI]
-				if not okA or type(resA) ~= "table" or not resA.ok or type(resA.res) ~= "table" or resA.res.hit or resA.res.out or resA.res.pending then -- [THÊM MỚI]
-					break -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				task.wait(0.12) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			return -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		if phase == "FillEmpty" then
+			InvokeGameAction("RollCrest", "roll", hKey)
+			return
+		elseif phase == "CommonStep" then
+			for _ = 1, math.min(2, snap.CrestTokens) do
+				local okR, resR = InvokeGameAction("RollCrest", "roll", hKey)
+				if not okR or (type(resR) == "table" and (resR.pending or (type(resR.res) == "table" and resR.res.pending))) then
+					break
+				end
+				task.wait(0.12)
+			end
+			return
+		elseif phase == "StepUp" then
+			local curR = tonumber(tgt.CurR) or 2
+			local targetR = tonumber(tgt.TargetR) or 4
+			local skipEpic = (tgt.SkipEpic == true)
+			local skipLeg = (tgt.SkipLeg == true)
+			local remBurst = math.max(1, 100 - (tonumber(ScriptStorage.Stats.CrestBurstSteps) or 0))
+			local tries = math.min(6, remBurst, snap.CrestTokens)
+			if curR == 2 and (not skipEpic) then
+				for _ = 1, tries do
+					local okR, resR = InvokeGameAction("RollCrest", "roll", hKey)
+					ScriptStorage.Stats.CrestBurstSteps = (ScriptStorage.Stats.CrestBurstSteps or 0) + 1
+					if not okR or (type(resR) == "table" and (resR.pending or (type(resR.res) == "table" and resR.res.pending))) then
+						break
+					end
+					task.wait(0.10)
+				end
+			else
+				local autoStopR = (curR == 2 and 3) or ((curR == 3 and not skipLeg) and 3) or math.max(3, targetR)
+				for _ = 1, tries do
+					local okA, resA = InvokeGameAction("RollCrest", "auto", { hKey, autoStopR })
+					ScriptStorage.Stats.CrestBurstSteps = (ScriptStorage.Stats.CrestBurstSteps or 0) + 1
+					if not okA or type(resA) ~= "table" or not resA.ok or type(resA.res) ~= "table" or resA.res.hit or resA.res.out or resA.res.pending then
+						if type(resA) == "table" and type(resA.res) == "table" and resA.res.out then
+							ScriptStorage.Stats.CrestBurstHero = nil
+							ScriptStorage.Stats.CrestBurstSteps = 0
+						end
+						break
+					end
+					task.wait(0.10)
+				end
+			end
+			return
+		end
 
-		-- Giai đoạn 2 (SecretBatch >= 1,000 Token): xả tốc độ tối đa săn Secret Crest (r=5)
-		local budget = math.max(1, snap.CrestTokens - 20) -- [SỬA]
-		if (snap.RawPassOwn and snap.RawPassOwn.instantcrest) or not ScriptStorage.Stats.ProbedBulkCrest then -- [THÊM MỚI]
-			ScriptStorage.Stats.ProbedBulkCrest = true -- [THÊM MỚI]
-			local okB, resB = InvokeGameAction("RollCrest", "bulk", { hKey, math.min(100, budget) }) -- [THÊM MỚI] khớp Client.CrestsUI:2059
-			if okB and type(resB) == "table" and resB.ok == true then -- [THÊM MỚI]
-				ScriptStorage.Stats.BulkCrestSupported = true -- [THÊM MỚI]
-				return -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		elseif ScriptStorage.Stats.BulkCrestSupported then -- [THÊM MỚI]
-			InvokeGameAction("RollCrest", "bulk", { hKey, math.min(100, budget) }) -- [THÊM MỚI]
-			return -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		for _ = 1, math.min(6, budget) do -- [SỬA] xả nhanh 6 lượt/nhịp qua endpoint 'auto' tìm thẳng Secret Crest (bậc 5)
-			local okA, resA = InvokeGameAction("RollCrest", "auto", { hKey, 5 }) -- [SỬA]
-			if not okA or type(resA) ~= "table" or not resA.ok or type(resA.res) ~= "table" or resA.res.hit or resA.res.out or resA.res.pending then -- [THÊM MỚI]
-				break -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			task.wait(0.12) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		if phase == "PityCarry" then
+			local needRolls = math.min(tonumber(tgt.RollsToPity) or 12, snap.CrestTokens, 6)
+			for _ = 1, math.max(1, needRolls) do
+				local okA, resA = InvokeGameAction("RollCrest", "auto", { hKey, 5 })
+				if not okA or type(resA) ~= "table" or not resA.ok or type(resA.res) ~= "table" or resA.res.hit or resA.res.out or resA.res.pending then
+					break
+				end
+				task.wait(0.12)
+			end
+			return
+		end
+
+		local budget = math.max(1, snap.CrestTokens - 20)
+		if (snap.RawPassOwn and snap.RawPassOwn.instantcrest) or not ScriptStorage.Stats.ProbedBulkCrest then
+			ScriptStorage.Stats.ProbedBulkCrest = true
+			local okB, resB = InvokeGameAction("RollCrest", "bulk", { hKey, math.min(100, budget) })
+			if okB and type(resB) == "table" and resB.ok == true then
+				ScriptStorage.Stats.BulkCrestSupported = true
+				return
+			end
+		elseif ScriptStorage.Stats.BulkCrestSupported then
+			InvokeGameAction("RollCrest", "bulk", { hKey, math.min(100, budget) })
+			return
+		end
+		for _ = 1, math.min(6, budget) do
+			local okA, resA = InvokeGameAction("RollCrest", "auto", { hKey, 5 })
+			if not okA or type(resA) ~= "table" or not resA.ok or type(resA.res) ~= "table" or resA.res.hit or resA.res.out or resA.res.pending then
+				break
+			end
+			task.wait(0.12)
+		end
 	end
 end
 
--- [THÊM MỚI] Phân hệ 7: Tự Nấu & Ăn Buff Kitchen (Ramen) Theo Ngữ Cảnh Farm / Boss Raid
 local function ProcessCooking(snap, now, isBossContext)
 	if not snap or not Config.Cooking.AutoCookAndEat or (now - ScriptStorage.Stats.LastCookClock) < 20.0 then
 		return
@@ -6525,7 +7536,7 @@ local function ProcessCooking(snap, now, isBossContext)
 	ScriptStorage.Stats.LastCookClock = now
 
 	local active = snap.ActiveMeal
-	if active and active.Left > 300 then
+	if active and active.Left > 600 then
 		return
 	end
 
@@ -6534,8 +7545,8 @@ local function ProcessCooking(snap, now, isBossContext)
 	local fallbackId = FOOD_NAME_TO_ID[string.lower(tostring(Config.Cooking.FallbackFood or ""))]
 
 	local order = isBossContext
-		and { "parfait", prefId, "dragonbun", "sushi", "firecurry", fallbackId, "meatbone", "dango" }
-		or { "parfait", prefId, "taiyaki", "dragonbun", "sushi", fallbackId, "meatbone", "dango" }
+		and { "parfait", prefId, "dragonbun", "shavedice", "sushi", "firecurry", fallbackId, "meatbone", "dango" }
+		or { "parfait", prefId, "taiyaki", "shavedice", "dragonbun", "sushi", fallbackId, "meatbone", "dango" }
 
 	local tried = {}
 	for _, mid in ipairs(order) do
@@ -6558,7 +7569,6 @@ local function ProcessCooking(snap, now, isBossContext)
 	end
 end
 
--- [THÊM MỚI] Phân hệ 8: Quản Lý Trang Bị, Auto-Salvage, Khóa Đồ Hiếm, Đeo Đồ Tốt Nhất, Upgrade & Limit Break
 local function EquipGearSafe(op)
 	local cached = ScriptStorage.Stats.GearEquipOrder
 	if cached == "id_key_slot" then
@@ -6566,22 +7576,21 @@ local function EquipGearSafe(op)
 	elseif cached == "key_slot_id" then
 		return InvokeGameAction("GearAction", "equip", op.HeroKey, op.Slot, op.GearId)
 	end
-	-- Tự phát hiện thứ tự tham số chuẩn ngay lần gắn đầu tiên và lưu cache (ưu tiên key_slot_id chuẩn Screens.Menus.Pickers:L0345)
-	local ok2, res2 = InvokeGameAction("GearAction", "equip", op.HeroKey, op.Slot, op.GearId) -- [SỬA]
-	if ok2 and type(res2) == "table" and res2.ok == true then -- [SỬA]
-		ScriptStorage.Stats.GearEquipOrder = "key_slot_id" -- [SỬA]
-		return ok2, res2 -- [SỬA]
-	end -- [SỬA]
-	local ok1, res1 = InvokeGameAction("GearAction", "equip", op.GearId, op.HeroKey, op.Slot) -- [SỬA]
-	if ok1 and type(res1) == "table" and res1.ok == true then -- [SỬA]
-		ScriptStorage.Stats.GearEquipOrder = "id_key_slot" -- [SỬA]
-		return ok1, res1 -- [SỬA]
-	end -- [SỬA]
+	local ok2, res2 = InvokeGameAction("GearAction", "equip", op.HeroKey, op.Slot, op.GearId)
+	if ok2 and type(res2) == "table" and res2.ok == true then
+		ScriptStorage.Stats.GearEquipOrder = "key_slot_id"
+		return ok2, res2
+	end
+	local ok1, res1 = InvokeGameAction("GearAction", "equip", op.GearId, op.HeroKey, op.Slot)
+	if ok1 and type(res1) == "table" and res1.ok == true then
+		ScriptStorage.Stats.GearEquipOrder = "id_key_slot"
+		return ok1, res1
+	end
 	return ok2, res2
 end
 
 local function ProcessGearAndBlacksmith(snap, now)
-	if not snap then -- [SỬA]
+	if not snap then
 		return
 	end
 	local hasUrgentGearWork = (Config.Blacksmith.AutoGearAutoSalvage and not snap.AutoKeepConfigured)
@@ -6590,103 +7599,201 @@ local function ProcessGearAndBlacksmith(snap, now)
 		or (Config.Blacksmith.AutoEquipBestGear and (snap.CraftableGearPieceKey ~= nil or #snap.GearEquipOps > 0))
 		or (Config.Blacksmith.AutoGearAutoSalvage and ((snap.BenchGearToUnequip and #snap.BenchGearToUnequip > 0) or (snap.BagGearToSalvage and #snap.BagGearToSalvage > 0)))
 		or (Config.Blacksmith.AutoUpgradeGear and snap.GearUpgradeId ~= nil)
-		or (Config.Blacksmith.AutoLimitBreakWithDupes and snap.GearLimitBreak ~= nil) -- [THÊM MỚI]
-	local gearGap = hasUrgentGearWork and 1.5 or 6.0 -- [SỬA] chạy liên tục mỗi 1.5s khi có trang bị mạnh hơn cần thay / nâng cấp / bán từng món
-	if (now - ScriptStorage.Stats.LastGearManageClock) < gearGap then -- [SỬA]
+		or (Config.Blacksmith.AutoLimitBreakWithDupes and snap.GearLimitBreak ~= nil)
+		or (Config.Blacksmith.AutoReforgeStats and ScriptStorage.Stats.ReforgeBurstGearId ~= nil and snap.Ore >= Config.Blacksmith.MinOreReserve)
+	local gearGap = hasUrgentGearWork and 1.5 or 6.0
+	if (now - ScriptStorage.Stats.LastGearManageClock) < gearGap then
 		return
 	end
 	ScriptStorage.Stats.LastGearManageClock = now
 
-	if Config.Blacksmith.AutoGearAutoSalvage and not snap.AutoKeepConfigured and (now - ScriptStorage.Stats.LastAutoKeepSync) >= 3.0 then -- [SỬA] đồng bộ bảng DesiredAutoKeep động (cách 2 bậc) ngay khi đội hình mạnh lên hoặc mới chơi!
+	if Config.Blacksmith.AutoGearAutoSalvage and not snap.AutoKeepConfigured and (now - ScriptStorage.Stats.LastAutoKeepSync) >= 3.0 then
 		ScriptStorage.Stats.LastAutoKeepSync = now
-		local akTbl = type(snap.DesiredAutoKeep) == "table" and snap.DesiredAutoKeep or { -- [SỬA] mặc định đầu game giữ 100% mọi đồ ("SABCD")
-			common = "SABCD", -- [SỬA]
-			epic = "SABCD", -- [SỬA]
-			legendary = "SABCD", -- [SỬA]
-			mythic = "SABCD", -- [SỬA]
+		local akTbl = type(snap.DesiredAutoKeep) == "table" and snap.DesiredAutoKeep or {
+			common = "SABCD",
+			epic = "SABCD",
+			legendary = "SABCD",
+			mythic = "SABCD",
 		}
-		InvokeGameAction("GearAction", "autokeep", akTbl) -- [SỬA]
-		task.wait(0.15) -- [SỬA]
+		InvokeGameAction("GearAction", "autokeep", akTbl)
+		task.wait(0.15)
 	end
 
 	if Config.Blacksmith.AutoLockBestGear and #snap.GearToLock > 0 then
-		for i = 1, math.min(6, #snap.GearToLock) do -- [SỬA]
-			InvokeGameAction("GearAction", "lock", snap.GearToLock[i], true) -- [SỬA] truyền chuẩn tham số true khớp Client.Menus:1931
-			task.wait(0.1) -- [SỬA]
+		for i = 1, math.min(6, #snap.GearToLock) do
+			InvokeGameAction("GearAction", "lock", snap.GearToLock[i], true)
+			task.wait(0.05)
 		end
 	end
 
 	if snap.GearSmithPending then
 		InvokeGameAction("GearAction", snap.GearSmithPending.Action)
-		task.wait(0.15) -- [SỬA]
+		task.wait(0.1)
 	end
 
-	if Config.Blacksmith.AutoEquipBestGear and snap.CraftableGearPieceKey then -- tự rèn phụ kiện từ Map Fragments khi 4 tướng chính chưa đeo kín 8 ô
+	if Config.Blacksmith.AutoEquipBestGear and snap.CraftableGearPieceKey then
 		InvokeGameAction("GearAction", "craft", snap.CraftableGearPieceKey)
-		task.wait(0.15) -- [SỬA]
+		task.wait(0.1)
 	end
 
 	if Config.Blacksmith.AutoEquipBestGear and #snap.GearEquipOps > 0 then
-		SetTask(string.format("Equipping %d stronger Gear piece(s) onto Main Squad...", #snap.GearEquipOps), "Blacksmith", "Calling Gear('equip')") -- [THÊM MỚI]
+		SetTask(string.format("Equipping %d stronger Gear piece(s) onto Main Squad...", #snap.GearEquipOps), "Blacksmith", "Calling Gear('equip')")
 		for _, op in ipairs(snap.GearEquipOps) do
 			EquipGearSafe(op)
-			task.wait(0.14) -- [SỬA] mặc liền mạch cả 8 ô trong 1 lượt
+			task.wait(0.08)
 		end
 	end
 
-	if Config.Blacksmith.AutoGearAutoSalvage then -- Bước 1 tháo đồ tướng dự bị về Balo -> Bước 2 gọi lệnh bán TỪNG MÓN đồ thấp đã bị thay thế (không bán gom!)
+	if Config.Blacksmith.AutoGearAutoSalvage then
 		if snap.BenchGearToUnequip and #snap.BenchGearToUnequip > 0 then
-			for i = 1, math.min(6, #snap.BenchGearToUnequip) do -- [SỬA]
+			for i = 1, math.min(6, #snap.BenchGearToUnequip) do
 				local uOp = snap.BenchGearToUnequip[i]
 				InvokeGameAction("GearAction", "unequip", uOp.HeroKey, uOp.Slot)
-				task.wait(0.12) -- [SỬA]
+				task.wait(0.05)
 			end
 		end
 		if snap.BagGearToSalvage and #snap.BagGearToSalvage > 0 then
-			for i = 1, math.min(8, #snap.BagGearToSalvage) do -- [SỬA] gọi Gear("salvage", id) bán từng món một
+			for i = 1, math.min(8, #snap.BagGearToSalvage) do
 				InvokeGameAction("GearAction", "salvage", snap.BagGearToSalvage[i])
-				task.wait(0.12) -- [SỬA]
+				task.wait(0.05)
 			end
 		end
 	end
 
 	if Config.Blacksmith.AutoUpgradeGear and snap.GearUpgradeId then
-		for _ = 1, (Config.Blacksmith.MaxSafeUpgradeLevel or 5) do -- [SỬA] nâng thẳng lên +5 trong 1 nhịp thay vì +1 mỗi 10s
-			local okUp, resUp = InvokeGameAction("GearAction", "upgrade", snap.GearUpgradeId) -- [SỬA]
-			if not okUp or (type(resUp) == "table" and resUp.ok == false) then -- [THÊM MỚI] hết Gems hoặc chạm trần +5 thì dừng ngay
-				break -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			task.wait(0.12) -- [SỬA]
-		end -- [THÊM MỚI]
+		local upSteps = math.min(math.max(1, tonumber(snap.GearUpgradeSteps) or 1), Config.Blacksmith.MaxSafeUpgradeLevel or 5)
+		for _ = 1, upSteps do
+			local okUp, resUp = InvokeGameAction("GearAction", "upgrade", snap.GearUpgradeId)
+			if not okUp or (type(resUp) == "table" and resUp.ok == false) then
+				break
+			end
+			task.wait(0.05)
+		end
 	end
 
 	if Config.Blacksmith.AutoLimitBreakWithDupes and snap.GearLimitBreak then
 		local lb = snap.GearLimitBreak
 		InvokeGameAction("GearAction", "limit", lb.Id, lb.Fodders)
-		task.wait(0.2) -- [SỬA]
+		task.wait(0.2)
 	end
 
 	if Config.Blacksmith.AutoReforgeStats and snap.Ore >= Config.Blacksmith.MinOreReserve and #ScriptStorage.OwnedGear > 0 then
-		local keepSet = {}
-		for _, t in ipairs(Config.Blacksmith.KeepReforgeTiers) do
-			keepSet[string.upper(tostring(t))] = true
-		end
-		keepSet["X"] = true
-		keepSet["S+"] = true
-		local mythicPlusNames = { Mythic = true, Limited = true, Secret = true, Divine = true } -- [THÊM MỚI] nhận diện chuẩn Mythic+ cả theo tên lẫn RarityIdx
+		local mythicPlusNames = { Mythic = true, Limited = true, Secret = true, Divine = true }
+		local equippedMythics = {}
+		local minTierScore = 99
 		for _, g in ipairs(ScriptStorage.OwnedGear) do
-			local isMythicPlus = (g.RarityIdx >= 5 or mythicPlusNames[tostring(g.Rarity or "")] == true) and (tostring(g.Rarity or "") ~= "Legendary") -- [THÊM MỚI] không tốn Ore tẩy đồ Legendary mặc tạm
-			if g.InMainTeam and isMythicPlus and not keepSet[string.upper(g.Grade or "")] then -- [SỬA] tự tẩy cả 8 món Mythic+ đang mặc trên đội chính (bao gồm cả 4 món đồ cuối trong KeepList.Gear)
-				local targetTier = Config.Blacksmith.KeepReforgeTiers[1] or "S"
-				InvokeGameAction("GearAction", "autoreforge", { g.Id, targetTier }) -- [SỬA] truyền dạng bảng {id, tier} khớp Client.BlacksmithUI:1511
+			local isMythicPlus = (g.RarityIdx >= 5 or mythicPlusNames[tostring(g.Rarity or "")] == true) and (tostring(g.Rarity or "") ~= "Legendary")
+			if g.InMainTeam and isMythicPlus then
+				local gs = GradeTierScore(g.Grade)
+				table.insert(equippedMythics, { Gear = g, GradeScore = gs })
+				if gs < minTierScore then
+					minTierScore = gs
+				end
+			end
+		end
+		if #equippedMythics == 0 or minTierScore >= 7 then
+			ScriptStorage.Stats.ReforgeBurstGearId = nil
+			ScriptStorage.Stats.ReforgeBurstTarget = nil
+			ScriptStorage.Stats.ReforgeBurstOreSpent = 0
+		elseif minTierScore < 4 then
+			ScriptStorage.Stats.ReforgeBurstGearId = nil
+			ScriptStorage.Stats.ReforgeBurstTarget = nil
+			ScriptStorage.Stats.ReforgeBurstOreSpent = 0
+			local bucket = {}
+			for _, entry in ipairs(equippedMythics) do
+				if entry.GradeScore < 4 then table.insert(bucket, entry) end
+			end
+			if #bucket > 0 then
+				table.sort(bucket, function(a, b)
+					if a.GradeScore ~= b.GradeScore then return a.GradeScore < b.GradeScore end
+					if a.Gear.RarityIdx ~= b.Gear.RarityIdx then return a.Gear.RarityIdx > b.Gear.RarityIdx end
+					return tostring(a.Gear.Id) < tostring(b.Gear.Id)
+				end)
+				local rrIdx = ((tonumber(ScriptStorage.Stats.ReforgeRoundRobinIdx) or 1) - 1) % #bucket + 1
+				ScriptStorage.Stats.ReforgeRoundRobinIdx = (rrIdx % #bucket) + 1
+				local pick = bucket[rrIdx].Gear
+				SetTask(string.format("Reforging %s (%s -> A)...", tostring(pick.Name), tostring(pick.Grade or "?")), "Blacksmith", "Single-step Ore Reforge (< A)")
+				InvokeGameAction("GearAction", "autoreforge", { pick.Id, "A" })
 				task.wait(0.25)
-				break
+			end
+		else
+			local targetTier = (minTierScore == 4) and "S" or "X"
+			local targetScore = (targetTier == "S") and 5 or 7
+			local minStartOre = (targetTier == "X") and 10000 or (Config.Blacksmith.MinOreReserve + 500)
+			local bucket = {}
+			for _, entry in ipairs(equippedMythics) do
+				if (targetTier == "S" and entry.GradeScore == 4) or (targetTier == "X" and entry.GradeScore < 7) then
+					table.insert(bucket, entry)
+				end
+			end
+			if #bucket > 0 then
+				table.sort(bucket, function(a, b)
+					if a.GradeScore ~= b.GradeScore then return a.GradeScore < b.GradeScore end
+					if a.Gear.RarityIdx ~= b.Gear.RarityIdx then return a.Gear.RarityIdx > b.Gear.RarityIdx end
+					return tostring(a.Gear.Id) < tostring(b.Gear.Id)
+				end)
+				local activePick = nil
+				if ScriptStorage.Stats.ReforgeBurstGearId then
+					for _, entry in ipairs(bucket) do
+						if entry.Gear.Id == ScriptStorage.Stats.ReforgeBurstGearId and entry.GradeScore < targetScore then
+							activePick = entry.Gear
+							break
+						end
+					end
+					local spentLive = math.max(tonumber(ScriptStorage.Stats.ReforgeBurstOreSpent) or 0, math.max(0, (tonumber(ScriptStorage.Stats.ReforgeBurstStartOre) or snap.Ore) - snap.Ore))
+					if (not activePick) or ScriptStorage.Stats.ReforgeBurstTarget ~= targetTier or spentLive >= 500 then
+						if activePick and spentLive >= 500 then
+							ScriptStorage.Stats.ReforgeRoundRobinIdx = ((tonumber(ScriptStorage.Stats.ReforgeRoundRobinIdx) or 1) % #bucket) + 1
+						end
+						ScriptStorage.Stats.ReforgeBurstGearId = nil
+						ScriptStorage.Stats.ReforgeBurstTarget = nil
+						ScriptStorage.Stats.ReforgeBurstOreSpent = 0
+						activePick = nil
+					end
+				end
+				if (not activePick) and snap.Ore >= minStartOre then
+					local rrIdx = ((tonumber(ScriptStorage.Stats.ReforgeRoundRobinIdx) or 1) - 1) % #bucket + 1
+					activePick = bucket[rrIdx].Gear
+					ScriptStorage.Stats.ReforgeBurstGearId = activePick.Id
+					ScriptStorage.Stats.ReforgeBurstTarget = targetTier
+					ScriptStorage.Stats.ReforgeBurstStartOre = snap.Ore
+					ScriptStorage.Stats.ReforgeBurstOreSpent = 0
+					ScriptStorage.Stats.ReforgeRoundRobinIdx = rrIdx
+				end
+				if activePick then
+					local tickOreSpent = 0
+					local unitCost = math.max(1, tonumber(activePick.ReforgeOreCost) or 25)
+					SetTask(string.format("Reforging %s (%s -> %s | 500-Ore Burst)", tostring(activePick.Name), tostring(activePick.Grade or "?"), targetTier), "Blacksmith", "Focused 500-Ore Streak")
+					for _ = 1, 5 do
+						if (snap.Ore - tickOreSpent) < (Config.Blacksmith.MinOreReserve + unitCost) then
+							ScriptStorage.Stats.ReforgeBurstGearId = nil
+							ScriptStorage.Stats.ReforgeBurstTarget = nil
+							ScriptStorage.Stats.ReforgeBurstOreSpent = 0
+							break
+						end
+						local okRef, resRef = InvokeGameAction("GearAction", "autoreforge", { activePick.Id, targetTier })
+						local used = (type(resRef) == "table" and type(resRef.extra) == "table" and tonumber(resRef.extra.ore)) or unitCost
+						tickOreSpent = tickOreSpent + used
+						ScriptStorage.Stats.ReforgeBurstOreSpent = (ScriptStorage.Stats.ReforgeBurstOreSpent or 0) + used
+						local isHit = (type(resRef) == "table" and type(resRef.extra) == "table" and resRef.extra.hit == true)
+						local isFailOrOut = (not okRef) or (type(resRef) == "table" and (resRef.ok == false or (type(resRef.extra) == "table" and resRef.extra.out == true)))
+						if isHit or isFailOrOut or (ScriptStorage.Stats.ReforgeBurstOreSpent >= 500) then
+							if not isHit then
+								ScriptStorage.Stats.ReforgeRoundRobinIdx = ((tonumber(ScriptStorage.Stats.ReforgeRoundRobinIdx) or 1) % #bucket) + 1
+							end
+							ScriptStorage.Stats.ReforgeBurstGearId = nil
+							ScriptStorage.Stats.ReforgeBurstTarget = nil
+							ScriptStorage.Stats.ReforgeBurstOreSpent = 0
+							break
+						end
+						task.wait(0.25)
+					end
+				end
 			end
 		end
 	end
 end
 
--- [THÊM MỚI] Phân hệ 9: Đẩy thông báo nổ đồ Divine/Secret từ Luồng 2A ra Discord trên Luồng 2B sạch
 local function ProcessPendingRareWebhooks()
 	if #ScriptStorage.PendingRareAlerts == 0 then
 		return
@@ -6697,13 +7804,12 @@ local function ProcessPendingRareWebhooks()
 	end
 	for _, rec in ipairs(batch) do
 		task.spawn(function()
-			SendItemDropWebhook(rec) -- [SỬA] gọi thẳng webhook nổ đồ độc lập
+			SendItemDropWebhook(rec)
 		end)
 	end
 end
 
--- [THÊM MỚI] Phân hệ 9B: Sự kiện Pixelmas Update 4 — Tự nhận Daily Quests + Bonus, Mua Full Shop đúng thứ tự & Quay Frost Crystal
-local function ProcessPixelmasEvent(snap, now) -- [THÊM MỚI]
+local function ProcessPixelmasEvent(snap, now)
 	local px = snap and snap.Pixelmas or nil
 	if not px or not px.Active then
 		return
@@ -6715,7 +7821,6 @@ local function ProcessPixelmasEvent(snap, now) -- [THÊM MỚI]
 	end
 	ScriptStorage.Stats.LastPixelmasClock = now
 
-	-- 1. Nhận ngay toàn bộ nhiệm vụ ngày Pixelmas (slot 1..5 & slot 6 Bonus +120 Shards) — xác minh V6C/V6D PixelmasUI:L1799, L2313
 	if #px.ClaimSlots > 0 then
 		for _, cs in ipairs(px.ClaimSlots) do
 			SetTask(string.format("Claiming Pixelmas Quest: %s (+%d Shards)", cs.Title, cs.Reward), "PixelmasEvent", "Calling PixelmasClaim(curDay, slot)")
@@ -6725,7 +7830,6 @@ local function ProcessPixelmasEvent(snap, now) -- [THÊM MỚI]
 		return
 	end
 
-	-- 2. Mua Shop Pixelmas theo đúng thứ tự: DAILY (Pet Egg -> Arena Ticket -> 1,000 Ore -> 250 Crest Tokens) + giữ quỹ 3,475 ngày mai -> LIFETIME — xác minh V6D PixelmasUI:L1500, L2345
 	if px.NextShopBuy then
 		local b = px.NextShopBuy
 		SetTask(
@@ -6738,7 +7842,6 @@ local function ProcessPixelmasEvent(snap, now) -- [THÊM MỚI]
 		return
 	end
 
-	-- 3. Khi đã mua sạch Full Shop + giữ đủ quỹ ngày mai -> xả Shards dư quay Frost Crystal (x10 / x3 / x1) — xác minh V6C PixelmasUI:L2014
 	if px.CrystalOpenBatch then
 		local cb = px.CrystalOpenBatch
 		SetTask(
@@ -6751,75 +7854,180 @@ local function ProcessPixelmasEvent(snap, now) -- [THÊM MỚI]
 	end
 end
 
-local function RunFastProgressionPass(snap, now) -- [SỬA] cách ly pcall từng phân hệ để 1 lỗi cục bộ không bao giờ làm kẹt các phân hệ khác hoặc luồng chiến đấu!
-	local function runStep(stepName, fn) -- [THÊM MỚI]
-		local okSt, errSt = pcall(fn) -- [THÊM MỚI]
-		if not okSt then -- [THÊM MỚI]
-			DebugLogEvery("tick." .. stepName, "WARN", "Progression [" .. stepName .. "] error: " .. tostring(errSt), 30) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	runStep("Settings", function() SyncOptimalServerSettings(snap, now) end) -- [SỬA]
-	runStep("Claims", function() ProcessClaimsAndCodes(snap, now) end) -- [SỬA]
-	runStep("Pixelmas", function() ProcessPixelmasEvent(snap, now) end) -- [SỬA]
-	runStep("Summons", function() ProcessSummons(snap, now) end) -- [SỬA]
-	runStep("Heroes", function() ProcessHeroProgression(snap, now) end) -- [SỬA]
-	runStep("Pets", function() ProcessPets(snap, now) end) -- [SỬA]
-	runStep("Crests", function() ProcessCrests(snap, now) end) -- [SỬA]
-	runStep("Gear", function() ProcessGearAndBlacksmith(snap, now) end) -- [SỬA]
-end -- [SỬA]
+local function ProcessExchangeAutoBuy(snap, now)
+	local ex = snap and snap.Exchange or nil
+	if not ex or snap.Level < (ex.MinLevel or 50) or not ex.Available then
+		return
+	end
+	local hasCollect = (ex.CollectOfferIds and #ex.CollectOfferIds > 0)
+	local hasStale = (ex.StaleBuyOfferIds and #ex.StaleBuyOfferIds > 0)
+	local hasReadyBuy = (ex.CanBuyNow and ex.BestBuyAction ~= nil)
+	local exGap = (hasCollect or hasStale or hasReadyBuy) and 4.0 or 20.0
+	if (now - (ScriptStorage.Stats.LastExchangeClock or -9999)) < exGap then
+		return
+	end
+	ScriptStorage.Stats.LastExchangeClock = now
+
+	if hasCollect then
+		for i = 1, math.min(5, #ex.CollectOfferIds) do
+			local oid = ex.CollectOfferIds[i]
+			SetTask("Collecting completed Exchange offer...", "Exchange", "Calling Exchange/Collect")
+			InvokeGameAction("ExchangeCollect", oid)
+			ScriptStorage.Stats.ExchangePlacedClocks[oid] = nil
+			task.wait(0.15)
+		end
+		return
+	end
+
+	if hasStale then
+		for i = 1, math.min(3, #ex.StaleBuyOfferIds) do
+			local oid = ex.StaleBuyOfferIds[i]
+			SetTask("Cancelling stale Exchange buy offer...", "Exchange", "Calling Exchange/Cancel")
+			InvokeGameAction("ExchangeCancel", oid)
+			ScriptStorage.Stats.ExchangePlacedClocks[oid] = nil
+			task.wait(0.15)
+		end
+		return
+	end
+
+	if ex.NeedRefresh and (now - (ScriptStorage.Stats.LastExchangeRefreshClock or -9999)) >= 120 then
+		ScriptStorage.Stats.LastExchangeRefreshClock = now
+		InvokeGameAction("ExchangeRefresh")
+		task.wait(0.2)
+		return
+	end
+
+	if not ex.CanBuyNow then
+		return
+	end
+
+	if ex.BestBuyAction then
+		local act = ex.BestBuyAction
+		local payload = {
+			Side = "buy",
+			ItemKey = act.ItemKey,
+			Qty = 1,
+			Price = math.floor(act.Price),
+		}
+		if act.Kind == "graded" then
+			payload.MinGrade = 0
+			payload.MinLevel = 0
+		end
+		SetTask(
+			string.format("Buying %s on Exchange (%s Gems | Avg %s)", tostring(act.Name), FormatNumber(act.Price), FormatNumber(act.GuidePrice)),
+			"Exchange",
+			"Calling Exchange/Place (Buy-Only)"
+		)
+		local okP, r1, r2 = InvokeGameAction("ExchangePlace", payload)
+		local placedOk = okP and ((r1 == true and type(r2) == "table") or (type(r1) == "table" and r1.ok ~= false))
+		local resTbl = (r1 == true and type(r2) == "table" and r2) or (type(r1) == "table" and r1) or nil
+		if placedOk then
+			DebugLog("EXCHANGE", string.format("Placed BUY %s @ %s Gems (Avg=%s, Status=%s)", tostring(act.Name), FormatNumber(act.Price), FormatNumber(act.GuidePrice), tostring(resTbl and resTbl.Status or "ok")))
+			ScriptStorage.ExchangeRawQuotes = nil
+			ScriptStorage.Stats.LastExchangeGuideClock = now
+			task.wait(0.8)
+			InvokeGameAction("ExchangeRefresh")
+		else
+			local errMsg = tostring((r1 == false and r2) or (type(r1) == "table" and (r1.msg or r1.err)) or r1 or "refused")
+			DebugLogEvery("ex.place.err", "WARN", string.format("Exchange/Place(%s) refused: %s", tostring(act.ItemKey), errMsg), 60)
+			ScriptStorage.ExchangeRawQuotes = nil
+			ScriptStorage.Stats.LastExchangeGuideClock = now
+		end
+		return
+	end
+
+	if ex.CandidateKeys and #ex.CandidateKeys > 0 and (now - (ScriptStorage.Stats.LastExchangeGuideClock or -9999)) >= 45.0 then
+		ScriptStorage.Stats.LastExchangeGuideClock = now
+		local okG, g1, g2, g3 = InvokeGameAction("ExchangeGuide", ex.CandidateKeys)
+		if okG then
+			local quotesTbl, marketsTbl = nil, nil
+			if type(g1) == "boolean" then
+				if g1 == true then
+					quotesTbl = type(g2) == "table" and g2 or nil
+					marketsTbl = type(g3) == "table" and g3 or nil
+				end
+			elseif type(g1) == "table" then
+				quotesTbl = g1
+				marketsTbl = type(g2) == "table" and g2 or nil
+			end
+			if quotesTbl or marketsTbl then
+				ScriptStorage.ExchangeRawQuotes = {
+					Quotes = quotesTbl,
+					Markets = marketsTbl,
+					FetchedAt = now,
+				}
+			end
+		end
+	end
+end
+
+local function RunFastProgressionPass(snap, now)
+	local function runStep(stepName, fn)
+		local okSt, errSt = pcall(fn)
+		if not okSt then
+			DebugLogEvery("tick." .. stepName, "WARN", "Progression [" .. stepName .. "] error: " .. tostring(errSt), 30)
+		end
+	end
+	runStep("Settings", function() SyncOptimalServerSettings(snap, now) end)
+	runStep("Claims", function() ProcessClaimsAndCodes(snap, now) end)
+	runStep("Pixelmas", function() ProcessPixelmasEvent(snap, now) end)
+	runStep("Summons", function() ProcessSummons(snap, now) end)
+	runStep("Heroes", function() ProcessHeroProgression(snap, now) end)
+	runStep("Pets", function() ProcessPets(snap, now) end)
+	runStep("Crests", function() ProcessCrests(snap, now) end)
+	runStep("Gear", function() ProcessGearAndBlacksmith(snap, now) end)
+	runStep("Exchange", function() ProcessExchangeAutoBuy(snap, now) end)
+end
 
 local function RunKaitunTick()
 	local pd = ScriptStorage.PlayerData
 	local snap = ScriptStorage.LiveSnapshot
 	local now = os.clock()
 
-	-- [THÊM MỚI] Khi acc đã qua Tutorial (tut >= 2), thực thi ngay chuỗi Nhận thưởng + Tướng + Pet + Crest + Trang bị ở mỗi nhịp (kể cả giữa chuỗi thắng 50x liên hoàn)!
-	if not snap or (tonumber(snap.Tut) or 2) >= 2 then -- [THÊM MỚI]
-		RunFastProgressionPass(snap, now) -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	if not snap or (tonumber(snap.Tut) or 2) >= 2 then
+		RunFastProgressionPass(snap, now)
+	end
 
-	-- [ƯU TIÊN 0] Vượt Tutorial acc mới (tut 0->1->2) & xử lý Popup khẩn cấp (Secret Boss / Revive / RushChoice / Result)
 	if HandleTutorialAndUrgentModals() then
 		return
 	end
 
-	-- [ƯU TIÊN 0B] Đồng bộ thiết lập tối ưu phía server (2x/3x speed, auto combat, auto Secret Boss) & Tập trung hỏa lực (Smart Focus-Fire)
 	SyncOptimalServerSettings(snap, now)
-	if Config.Combat.AutoBattleAndSpecial and snap then -- [THÊM MỚI]
-		if snap.FocusTargetId and snap.FocusTargetId ~= ScriptStorage.Stats.LastFocusedFoeId then -- [THÊM MỚI] gom sát thương cả 4 tướng dứt điểm Boss / quái thấp máu nhất (V12 5A)
-			ScriptStorage.Stats.LastFocusedFoeId = snap.FocusTargetId -- [THÊM MỚI]
-			InvokeGameAction("TargetEvent", snap.FocusTargetId) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		if snap.ReadyGearCasts and #snap.ReadyGearCasts > 0 then -- [THÊM MỚI] xả ngay kỹ năng chủ động của trang bị đang sáng sẵn
-			for _, gc in ipairs(snap.ReadyGearCasts) do -- [THÊM MỚI]
-				InvokeGameAction("GearAbilityEvent", gc.Id, gc.Item) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	if Config.Combat.AutoBattleAndSpecial and snap then
+		if snap.FocusTargetId and snap.FocusTargetId ~= ScriptStorage.Stats.LastFocusedFoeId then
+			ScriptStorage.Stats.LastFocusedFoeId = snap.FocusTargetId
+			InvokeGameAction("TargetEvent", snap.FocusTargetId)
+		end
+		if snap.ReadyGearCasts and #snap.ReadyGearCasts > 0 then
+			for _, gc in ipairs(snap.ReadyGearCasts) do
+				InvokeGameAction("GearAbilityEvent", gc.Id, gc.Item)
+			end
+		end
+	end
 
-	-- [ƯU TIÊN 1..2] Nhận Offline/Daily/Group/Quests/Index/Codes, mở Boss Bags, Guild & Tavern Quest Board
-	if snap and (tonumber(snap.Tut) or 2) < 2 then -- [SỬA] dự phòng khi vừa thoát Tutorial trong cùng nhịp
+	if snap and (tonumber(snap.Tut) or 2) < 2 then
 		ProcessClaimsAndCodes(snap, now)
-	end -- [THÊM MỚI]
+	end
 	ProcessGuildAndTavern(snap, now)
 
-	-- [ƯU TIÊN 3..8] Nấu ăn Kitchen theo ngữ cảnh Boss / Farm (bỏ sạch các khóa cứng 90s/300s/600s, dùng 100% Cổng Power thông minh!)
 	local mode = Config.Combat.Mode
-	local curSig = (snap and snap.TeamSig) or ScriptStorage.Stats.CurrentTeamSig -- [THÊM MỚI]
-	local rushGated = IsTargetPowerGated("rush:bijuu", pd.Power, curSig) -- [THÊM MỚI]
+	local curSig = (snap and snap.TeamSig) or ScriptStorage.Stats.CurrentTeamSig
+	if pd.Power >= 87500 then
+		ClearTargetPowerGate("rush:bijuu")
+	end
+	local rushGated = IsTargetPowerGated("rush:bijuu", pd.Power, curSig)
 	local canPivotRaid = (pd.Level >= Config.Combat.MinLevelForRaidPivot)
-		and (pd.Power >= Config.Combat.MinPowerForRaid) -- [SỬA] bỏ khóa cứng 5 phút LastRaidFailClock (mỗi Boss:Diff tự quản lý bằng Cổng Power độc lập!)
+		and (pd.Power >= Config.Combat.MinPowerForRaid)
 	local isBossContext = (pd.ActiveInstance == "Raid" or pd.ActiveInstance == "WorldOrGuildBoss" or pd.ActiveInstance == "BossRush" or canPivotRaid)
 
 	ProcessCooking(snap, now, isBossContext)
 
-	-- [ƯU TIÊN 10] Bộ định tuyến Chiến đấu thông minh (chỉ chuyển chế độ khi đang ở Infinite, KHÔNG cắt ngang trận đang đánh!)
 	local sessSec = math.max(1, TimeTracker:GetSessionSeconds())
-	local gemDelta = pd.Gems - (pd.StartGems or pd.Gems)
+	local gemDelta = math.max(0, tonumber(pd.SessionGemsEarned) or 0)
 	local gemRate = (sessSec > 30) and math.floor((gemDelta / sessSec) * 3600) or 0
-	local summonHint = (#tostring(ScriptStorage.Stats.SummonStatusHint or "") > 0) and (" • " .. ScriptStorage.Stats.SummonStatusHint) or "" -- [THÊM MỚI]
+	local summonHint = (#tostring(ScriptStorage.Stats.SummonStatusHint or "") > 0) and (" • " .. ScriptStorage.Stats.SummonStatusHint) or ""
 	local rateSubText = string.format(
-		"%s • Best: W%d • Gems/hr: %s%s", -- [SỬA] hiện thêm trạng thái tích Gem/chờ Banner trên Sub Task
+		"%s • Best: W%d • Gems/hr: %s%s",
 		tostring(pd.ActiveInstance),
 		tonumber(pd.BestWave) or 0,
 		FormatNumber(gemRate),
@@ -6827,25 +8035,24 @@ local function RunKaitunTick()
 	)
 
 	if pd.ActiveInstance ~= "Infinite" then
-		local activeLbl = ScriptStorage.Stats.ActiveTaskLabel -- [THÊM MỚI] giữ chuỗi TASK 1 dòng gọn chuẩn UI V14
-		if type(activeLbl) ~= "string" or #activeLbl == 0 then -- [THÊM MỚI]
+		local activeLbl = ScriptStorage.Stats.ActiveTaskLabel
+		if type(activeLbl) ~= "string" or #activeLbl == 0 then
 			activeLbl = (pd.ActiveInstance == "SecretBoss" and "Secret Boss • Golden Sky Emperor")
 				or (pd.ActiveInstance == "WorldOrGuildBoss" and "World Boss • Active")
 				or (pd.ActiveInstance == "BossRush" and "Boss Rush • Tailed Beasts")
 				or (pd.ActiveInstance == "PvP" and "Season Arena • Active")
-				or string.format("%s • %s", tostring(pd.ActiveInstance), tostring(pd.WaveBanner)) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		SetTask(activeLbl, pd.ActiveInstance .. "Combat", rateSubText) -- [SỬA]
+				or string.format("%s • %s", tostring(pd.ActiveInstance), tostring(pd.WaveBanner))
+		end
+		SetTask(activeLbl, pd.ActiveInstance .. "Combat", rateSubText)
 		return
 	end
-	ScriptStorage.Stats.ActiveTaskLabel = nil -- [THÊM MỚI]
+	ScriptStorage.Stats.ActiveTaskLabel = nil
 
-	if (now - ScriptStorage.Stats.LastCombatActionClock) < 1.2 then -- [SỬA] giảm thời gian chờ chuyển chế độ từ 5.0s xuống 1.2s để nối trận nhanh nhất có thể
+	if (now - ScriptStorage.Stats.LastCombatActionClock) < 0.35 then
 		return
 	end
 
-	-- 10.1 Global World Boss (mỗi 6 tiếng, mở 1 tiếng)
-	if Config.Combat.PrioritizeWorldBoss and snap and snap.WorldBossUp then -- [SỬA] luôn đánh World Boss kể cả khi vừa thua Raid/Rush
+	if Config.Combat.PrioritizeWorldBoss and snap and snap.WorldBossUp then
 		if ScriptStorage.Stats.WorldBossEpoch ~= snap.WorldBossEpoch then
 			ScriptStorage.Stats.WorldBossEpoch = snap.WorldBossEpoch
 			ScriptStorage.Stats.WorldBossDead = false
@@ -6859,228 +8066,222 @@ local function RunKaitunTick()
 		end
 		if not ScriptStorage.Stats.WorldBossDead then
 			ScriptStorage.Stats.LastCombatActionClock = now
-			ScriptStorage.Stats.ActiveTaskLabel = "World Boss • Abyssal Devil" -- [THÊM MỚI]
-			SetTask(ScriptStorage.Stats.ActiveTaskLabel, "WorldBoss", "Drops: Abyssal Carapace (Secret) & World Boss Bags") -- [SỬA]
+			ScriptStorage.Stats.ActiveTaskLabel = "World Boss • Abyssal Devil"
+			SetTask(ScriptStorage.Stats.ActiveTaskLabel, "WorldBoss", "Drops: Abyssal Carapace (Secret) & World Boss Bags")
 			InvokeGameAction("WorldBossAction", "fight")
 			return
 		end
 	end
 
-	-- 10.1B Daily Guild Boss (3 lượt/ngày — kích hoạt ngay khi vừa thoát Story/Raid về Infinite nhờ cờ GuildBossReady)
-	if ScriptStorage.Stats.GuildBossReady and snap and #snap.GuildId > 0 then -- [SỬA] luôn đánh Guild Boss ngày không bị chặn bởi hồi chiêu thua Raid
-		ScriptStorage.Stats.GuildBossReady = false -- [THÊM MỚI]
-		ScriptStorage.Stats.LastCombatActionClock = now -- [THÊM MỚI]
-		ScriptStorage.Stats.LastGuildTavernCheck = now - 95 -- [THÊM MỚI]
-		ScriptStorage.Stats.ActiveTaskLabel = "Guild Boss • Daily Attempt" -- [THÊM MỚI]
-		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "GuildController", "Calling Remotes.Guild('bossstart')") -- [SỬA]
-		InvokeGameAction("Guild", "bossstart") -- [THÊM MỚI]
-		return -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-
-	-- [THÊM MỚI] 10.2 Season Arena (chỉ đánh khi đang ở Infinite/giữa 2 ván — KHÔNG BAO GIỜ cắt ngang trận đang đánh; tự dừng ngay khi ArenaTokens >= tổng điểm mua sạch Arena Shop tuần này!)
-	if snap and snap.ArenaSeasonInfo and snap.ArenaSeasonInfo.CanFight and (now - (ScriptStorage.Stats.LastArenaActionClock or -9999)) >= 4.0 then -- [THÊM MỚI]
-		local ar = snap.ArenaSeasonInfo -- [THÊM MỚI]
-		ScriptStorage.Stats.LastArenaActionClock = now -- [THÊM MỚI]
-		ScriptStorage.Stats.LastCombatActionClock = now -- [THÊM MỚI]
-		if not ScriptStorage.Stats.ArenaSeasonOpened then -- [THÊM MỚI] gọi 'open' 1 lần/phiên để nhận rương hạng mùa nếu có
-			ScriptStorage.Stats.ArenaSeasonOpened = true -- [THÊM MỚI]
-			InvokeGameAction("ArenaSeason", "open") -- [THÊM MỚI]
-			task.wait(0.2) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		if ar.NeedPvpTeamSave and #snap.BestTeam4 >= 4 then -- [THÊM MỚI] tự đồng bộ Slot 5 PvP theo đội mạnh nhất trước khi đánh
-			InvokeGameAction("TeamSave", ar.PvpSlot, snap.BestTeam4) -- [THÊM MỚI]
-			task.wait(0.2) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		local maxSame = tonumber(ar.SamePlayerMax) or 5 -- [SỬA] thuần Lua không gọi module game trên luồng Automation (tuân thủ Rule 11 Thread Capability)
-		local myPwr = math.max(1, tonumber(pd.Power) or tonumber(snap.Power) or 1) -- [THÊM MỚI]
-		local myPts = tonumber(ar.MyPoints) or 0 -- [THÊM MỚI]
-		local fightsMap = type(ar.FightsTodayMap) == "table" and ar.FightsTodayMap or {} -- [THÊM MỚI]
-		local function extractOppArray(resTbl) -- [THÊM MỚI] tự nhận diện mảng đối thủ (list/opponents/opps/pool/targets/rows) trả về từ ArenaSeason('find'|'refresh')
-			if type(resTbl) ~= "table" then return nil end -- [THÊM MỚI]
-			for _, k in ipairs({ "list", "opponents", "opps", "pool", "targets", "rows", "entries" }) do -- [THÊM MỚI]
-				if type(resTbl[k]) == "table" and #resTbl[k] > 0 then return resTbl[k] end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			for _, v in pairs(resTbl) do -- [THÊM MỚI]
-				if type(v) == "table" and #v > 0 and type(v[1]) == "table" and (v[1].userId ~= nil or v[1].id ~= nil) then -- [THÊM MỚI]
-					return v -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			return nil -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		local function pickBestArenaOpp(oppList) -- [THÊM MỚI] ưu tiên đối thủ yếu hơn hẳn (<=90% Power) có WIN +PTS cao nhất (bằng điểm chọn Power thấp hơn); tránh đánh quá 5 lần/người/ngày
-			if type(oppList) ~= "table" then return nil, false end -- [THÊM MỚI]
-			local safeTier, fallbackTier = {}, {} -- [THÊM MỚI]
-			for _, opp in ipairs(oppList) do -- [THÊM MỚI]
-				if type(opp) == "table" then -- [THÊM MỚI]
-					local uid = opp.userId or opp.id -- [THÊM MỚI]
-					local fought = tonumber(opp.fought) or tonumber(opp.fights) or tonumber(opp.today) or (uid ~= nil and fightsMap[tostring(uid)]) or 0 -- [SỬA]
-					local blocked = (opp.canFight == false) or (opp.locked == true) or (tonumber(opp.left) == 0) or (fought >= maxSame) -- [THÊM MỚI]
-					if uid ~= nil and not blocked then -- [THÊM MỚI]
-						local oppPwr = tonumber(opp.power) or tonumber(opp.pwr) or 0 -- [THÊM MỚI]
-						local oppPts = tonumber(opp.points) or tonumber(opp.pts) or tonumber(opp.rating) or 0 -- [THÊM MỚI]
-						local winPts = tonumber(opp.win) or tonumber(opp.winPts) or math.clamp(math.floor((oppPts - myPts) / 20 + 30 + 0.5), 10, 50) -- [SỬA] công thức chính xác Shared.ArenaSeason:L0181
-						local rec = { UserId = uid, Name = tostring(opp.name or uid), Power = oppPwr, WinPts = winPts } -- [THÊM MỚI]
-						if oppPwr > 0 and oppPwr <= (myPwr * 0.90) then -- [THÊM MỚI] nhóm thắng chắc: yếu hơn ta ít nhất 10% Power
-							table.insert(safeTier, rec) -- [THÊM MỚI]
-						else -- [THÊM MỚI]
-							table.insert(fallbackTier, rec) -- [THÊM MỚI]
-						end -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			if #safeTier > 0 then -- [THÊM MỚI] trong nhóm dễ thắng, chọn người + nhiều điểm WIN nhất; bằng điểm thì chọn người yếu nhất
-				table.sort(safeTier, function(a, b) -- [THÊM MỚI]
-					if a.WinPts ~= b.WinPts then return a.WinPts > b.WinPts end -- [THÊM MỚI]
-					return a.Power < b.Power -- [THÊM MỚI]
-				end) -- [THÊM MỚI]
-				return safeTier[1], true -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			if #fallbackTier > 0 then -- [THÊM MỚI] không có ai <=90% -> chọn người yếu nhất (ưu tiên <=102% Power trước)
-				table.sort(fallbackTier, function(a, b) -- [THÊM MỚI]
-					if a.Power ~= b.Power then return a.Power < b.Power end -- [THÊM MỚI]
-					return a.WinPts > b.WinPts -- [THÊM MỚI]
-				end) -- [THÊM MỚI]
-				return fallbackTier[1], false -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			return nil, false -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		local okFd, fdRes = InvokeGameAction("ArenaSeason", "find") -- [THÊM MỚI]
-		if okFd and type(fdRes) == "table" and fdRes.ok ~= false then -- [THÊM MỚI]
-			local oppList = extractOppArray(fdRes) -- [THÊM MỚI]
-			local bestOpp, isEasy = pickBestArenaOpp(oppList) -- [THÊM MỚI]
-			if (not isEasy) and (ar.RefreshesLeft or 0) > 0 then -- [THÊM MỚI] toàn đối thủ mạnh (>90% Power) và còn lượt Refresh miễn phí -> đổi danh sách dễ ăn & nhiều điểm hơn
-				local okRf, rfRes = InvokeGameAction("ArenaSeason", "refresh") -- [THÊM MỚI]
-				if okRf and type(rfRes) == "table" and rfRes.ok ~= false then -- [THÊM MỚI]
-					local rfList = extractOppArray(rfRes) -- [THÊM MỚI]
-					local rfOpp = pickBestArenaOpp(rfList) -- [THÊM MỚI]
-					if rfOpp then bestOpp = rfOpp end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			if bestOpp then -- [THÊM MỚI]
-				ScriptStorage.Stats.ActiveTaskLabel = string.format("Season Arena • vs %s", tostring(bestOpp.Name)) -- [THÊM MỚI]
-				SetTask(ScriptStorage.Stats.ActiveTaskLabel, "SeasonArena", "Farming Arena Tokens for Weekly Arena Shop") -- [SỬA]
-				InvokeGameAction("ArenaSeason", "fight", bestOpp.UserId) -- [THÊM MỚI]
-				return -- [THÊM MỚI]
-			else -- [THÊM MỚI]
-				DebugLogEvery("arena.noopp", "INFO", "ArenaSeason('find') returned no eligible opponent", 60) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-
-	local raidNeedsPowerFarm = (mode == "Raid") and (not snap or snap.OptimalRaidPlan == nil) -- [THÊM MỚI] khi bật Raid nhưng chưa thắng nổi Raid nào thì tự đi farm Story nâng Power
-
-	-- [SỬA] 10.3 Story Mode 1..65 — ĐƯA LÊN TRƯỚC BOSS RUSH & KRAMPUS: acc vượt Power đẩy thông sạch các Chapter mới & bù 3 sao nhận Pet Egg trước!
-	if (mode == "Story" or mode == "All" or raidNeedsPowerFarm) and snap and snap.NextStoryTarget then -- [SỬA]
-		local st = snap.NextStoryTarget
+	if ScriptStorage.Stats.GuildBossReady and snap and #snap.GuildId > 0 then
+		ScriptStorage.Stats.GuildBossReady = false
 		ScriptStorage.Stats.LastCombatActionClock = now
-		ScriptStorage.Stats.HybridPhaseRuns = 0 -- [THÊM MỚI]
-		ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(st.Stage) .. ":" .. tostring(st.DiffId) -- [THÊM MỚI]
-		ScriptStorage.Stats.ActiveTaskLabel = string.format("Story • %s [%s]", FormatStoryStage(st.Stage), st.DiffName) -- [THÊM MỚI]
-		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "StoryController", rateSubText) -- [SỬA]
-		InvokeGameAction("StoryAction", "start", st.Stage, st.DiffId)
+		ScriptStorage.Stats.LastGuildTavernCheck = now - 95
+		ScriptStorage.Stats.ActiveTaskLabel = "Guild Boss • Daily Attempt"
+		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "GuildController", "Calling Remotes.Guild('bossstart')")
+		InvokeGameAction("Guild", "bossstart")
 		return
 	end
 
-	-- [THÊM MỚI] 10.3B Ưu tiên tối đa Krampus Raid sự kiện Pixelmas (đánh Blizzard liên tục khi đủ 158K, hoặc cày Normal/Nightmare cho tới khi đủ quỹ Daily+Ngày mai 3,475 Shards!)
-	local pxNeedsWaves = (snap and snap.Pixelmas and snap.Pixelmas.NeedsWavesQuest == true) -- [THÊM MỚI]
-	if (mode == "All" or mode == "Raid") and (not pxNeedsWaves) and snap and snap.OptimalRaidPlan and snap.OptimalRaidPlan.UrgentPixelmas then -- [THÊM MỚI]
-		local rp = snap.OptimalRaidPlan -- [THÊM MỚI]
-		ScriptStorage.Stats.LastCombatActionClock = now -- [THÊM MỚI]
-		ScriptStorage.Stats.HybridModePhase = "Raid" -- [THÊM MỚI]
-		ScriptStorage.Stats.ActiveRaidBossKey = rp.BossKey -- [THÊM MỚI]
-		ScriptStorage.Stats.ActiveRaidDiffId = rp.DiffId -- [THÊM MỚI]
-		ScriptStorage.Stats.ActiveTaskLabel = string.format("Pixelmas Raid • %s [%s]", rp.BossName, rp.DiffName) -- [THÊM MỚI]
-		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "PixelmasRaid", rateSubText) -- [SỬA]
-		local okCr, resCr = InvokeGameAction("RaidAction", "soloWinter", rp.DiffId, "krampus") -- [THÊM MỚI] xác minh V6D RaidUI:L4603
-		if okCr and type(resCr) == "table" and resCr.ok == true then -- [THÊM MỚI]
-			task.wait(0.25) -- [THÊM MỚI]
-			InvokeGameAction("RaidAction", "start") -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		return -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-
-	-- [SỬA] 10.4 Hourly Tailed Beast Rush (chỉ chạy sau khi đã đẩy xong Story màn mới, đúng hồi chiêu thật 1h từ data.rushClearAt & khóa tuyệt đối không đè lên trận đang mở!)
-	if Config.Combat.PrioritizeTailedBeastRush and (not rushGated) and pd.Power >= Config.Combat.MinPowerForBeastRush then -- [SỬA]
-		local rushUiOpen = false -- [THÊM MỚI] chốt an toàn phụ kiểm tra trực tiếp RollBrawl tránh gọi đè Rush('start') làm mất Gems
-		pcall(function() -- [THÊM MỚI]
-			local rb = LocalPlayer:FindFirstChild("PlayerGui") and LocalPlayer.PlayerGui:FindFirstChild("RollBrawl") -- [THÊM MỚI]
-			if rb then -- [THÊM MỚI]
-				for _, rName in ipairs({ "GiveUpRush", "RushChoice", "RushResult", "Revive" }) do -- [THÊM MỚI]
-					if IsGuiVisible(rb:FindFirstChild(rName, true)) then -- [THÊM MỚI]
-						rushUiOpen = true -- [THÊM MỚI]
-						break -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end) -- [THÊM MỚI]
-		local rushReady = (not rushUiOpen) and (snap and ((snap.RushRestLeft or 0) <= 0) or ((now - ScriptStorage.Stats.LastBeastRushAttempt) >= 3600)) -- [SỬA]
-		if rushReady and (now - ScriptStorage.Stats.LastBeastRushAttempt) >= 120 then
+	if Config.Combat.PrioritizeTailedBeastRush and (not rushGated) and pd.Power >= Config.Combat.MinPowerForBeastRush then
+		local rushUiOpen = false
+		pcall(function()
+			local rb = LocalPlayer:FindFirstChild("PlayerGui") and LocalPlayer.PlayerGui:FindFirstChild("RollBrawl")
+			if rb then
+				for _, rName in ipairs({ "GiveUpRush", "RushChoice", "RushResult", "Revive" }) do
+					if IsGuiVisible(rb:FindFirstChild(rName, true)) then
+						rushUiOpen = true
+						break
+					end
+				end
+			end
+		end)
+		local rushReady = (not rushUiOpen) and (snap and ((snap.RushRestLeft or 0) <= 0) or ((now - ScriptStorage.Stats.LastBeastRushAttempt) >= 3600))
+		if rushReady and (now - ScriptStorage.Stats.LastBeastRushAttempt) >= 30 then
 			ScriptStorage.Stats.LastBeastRushAttempt = now
 			ScriptStorage.Stats.LastCombatActionClock = now
-			ScriptStorage.Stats.ActiveTaskLabel = "Boss Rush • Tailed Beasts" -- [THÊM MỚI]
-			SetTask(ScriptStorage.Stats.ActiveTaskLabel, "BeastRush", "Target: Ten-Tails (0.5%) & Mythic Tailed Beasts") -- [SỬA]
+			ScriptStorage.Stats.ActiveTaskLabel = "Boss Rush • Tailed Beasts"
+			SetTask(ScriptStorage.Stats.ActiveTaskLabel, "BeastRush", "Target: Ten-Tails (0.5%) & Mythic Tailed Beasts")
 			InvokeGameAction("RushAction", "start", "bijuu")
 			return
 		end
 	end
 
-	-- 10.4B Elemental Rush (Endgame Power >= 350K — mỗi Boss tự lọc Cổng Power độc lập, thua hệ này vẫn đánh hệ khác!)
-	if Config.Combat.AutoElementalRush and snap and snap.ElemRushTarget and pd.Power >= (snap.ElemRushTarget.MinPower or 350000) then -- [SỬA]
-		local er = snap.ElemRushTarget -- [THÊM MỚI]
+	if snap and snap.ArenaSeasonInfo and snap.ArenaSeasonInfo.CanFight and (now - (ScriptStorage.Stats.LastArenaActionClock or -9999)) >= 1.5 then
+		local ar = snap.ArenaSeasonInfo
+		ScriptStorage.Stats.LastArenaActionClock = now
 		ScriptStorage.Stats.LastCombatActionClock = now
-		ScriptStorage.Stats.ActiveElemBossKey = "elem:" .. tostring(er.BossKey) -- [THÊM MỚI]
-		if er.AssignSlot and type(er.AssignTeam) == "table" and #er.AssignTeam == 4 then -- [THÊM MỚI]
+		if not ScriptStorage.Stats.ArenaSeasonOpened then
+			ScriptStorage.Stats.ArenaSeasonOpened = true
+			InvokeGameAction("ArenaSeason", "open")
+			task.wait(0.15)
+		end
+		if ar.NeedPvpTeamSave and #snap.BestTeam4 >= 4 then
+			InvokeGameAction("TeamSave", ar.PvpSlot, snap.BestTeam4)
+			task.wait(0.15)
+		end
+		local maxSame = tonumber(ar.SamePlayerMax) or 5
+		local myPwr = math.max(1, tonumber(pd.Power) or tonumber(snap.Power) or 1)
+		local myPts = tonumber(ar.MyPoints) or 0
+		local fightsMap = type(ar.FightsTodayMap) == "table" and ar.FightsTodayMap or {}
+		local function extractOppArray(resTbl)
+			if type(resTbl) ~= "table" then return nil end
+			for _, k in ipairs({ "list", "opponents", "opps", "pool", "targets", "rows", "entries" }) do
+				if type(resTbl[k]) == "table" and #resTbl[k] > 0 then return resTbl[k] end
+			end
+			for _, v in pairs(resTbl) do
+				if type(v) == "table" and #v > 0 and type(v[1]) == "table" and (v[1].userId ~= nil or v[1].id ~= nil) then
+					return v
+				end
+			end
+			return nil
+		end
+		local function pickBestArenaOpp(oppList)
+			if type(oppList) ~= "table" then return nil, false end
+			local safeTier, fallbackTier = {}, {}
+			for _, opp in ipairs(oppList) do
+				if type(opp) == "table" then
+					local uid = opp.userId or opp.id
+					local fought = tonumber(opp.fought) or tonumber(opp.fights) or tonumber(opp.today) or (uid ~= nil and fightsMap[tostring(uid)]) or 0
+					local blocked = (opp.canFight == false) or (opp.locked == true) or (tonumber(opp.left) == 0) or (fought >= maxSame)
+					if uid ~= nil and not blocked then
+						local oppPwr = tonumber(opp.power) or tonumber(opp.pwr) or 0
+						local oppPts = tonumber(opp.points) or tonumber(opp.pts) or tonumber(opp.rating) or 0
+						local winPts = tonumber(opp.win) or tonumber(opp.winPts) or math.clamp(math.floor((oppPts - myPts) / 20 + 30 + 0.5), 10, 50)
+						local rec = { UserId = uid, Name = tostring(opp.name or uid), Power = oppPwr, WinPts = winPts }
+						if oppPwr > 0 and oppPwr <= (myPwr * 0.90) then
+							table.insert(safeTier, rec)
+						else
+							table.insert(fallbackTier, rec)
+						end
+					end
+				end
+			end
+			if #safeTier > 0 then
+				table.sort(safeTier, function(a, b)
+					if a.WinPts ~= b.WinPts then return a.WinPts > b.WinPts end
+					return a.Power < b.Power
+				end)
+				return safeTier[1], true
+			end
+			if #fallbackTier > 0 then
+				table.sort(fallbackTier, function(a, b)
+					if a.Power ~= b.Power then return a.Power < b.Power end
+					return a.WinPts > b.WinPts
+				end)
+				return fallbackTier[1], false
+			end
+			return nil, false
+		end
+		local okFd, fdRes = InvokeGameAction("ArenaSeason", "find")
+		if okFd and type(fdRes) == "table" and fdRes.ok ~= false then
+			local oppList = extractOppArray(fdRes)
+			local bestOpp, isEasy = pickBestArenaOpp(oppList)
+			if (not isEasy) and (ar.RefreshesLeft or 0) > 0 then
+				local okRf, rfRes = InvokeGameAction("ArenaSeason", "refresh")
+				if okRf and type(rfRes) == "table" and rfRes.ok ~= false then
+					local rfList = extractOppArray(rfRes)
+					local rfOpp = pickBestArenaOpp(rfList)
+					if rfOpp then bestOpp = rfOpp end
+				end
+			end
+			if bestOpp then
+				ScriptStorage.Stats.ActiveTaskLabel = string.format("Season Arena • vs %s", tostring(bestOpp.Name))
+				SetTask(ScriptStorage.Stats.ActiveTaskLabel, "SeasonArena", "Farming Arena Tokens for Weekly Arena Shop")
+				InvokeGameAction("ArenaSeason", "fight", bestOpp.UserId)
+				return
+			else
+				DebugLogEvery("arena.noopp", "INFO", "ArenaSeason('find') returned no eligible opponent", 60)
+			end
+		end
+	end
+
+	if Config.Combat.AutoElementalRush and snap and snap.ElemRushTarget and pd.Power >= (snap.ElemRushTarget.MinPower or 350000) then
+		local er = snap.ElemRushTarget
+		ScriptStorage.Stats.LastCombatActionClock = now
+		ScriptStorage.Stats.ActiveElemBossKey = "elem:" .. tostring(er.BossKey)
+		if er.AssignSlot and type(er.AssignTeam) == "table" and #er.AssignTeam == 4 then
 			SetTask(
-				string.format("Assigning Mono-Element Team (Slot #%d) for %s...", er.AssignSlot, er.Name), -- [THÊM MỚI]
-				"ElementalRush", -- [THÊM MỚI]
-				"Calling TeamSave + Elem('slot') without touching main squad" -- [THÊM MỚI]
-			) -- [THÊM MỚI]
-			InvokeGameAction("TeamSave", er.AssignSlot, er.AssignTeam) -- [THÊM MỚI] khớp Client.TeamUI:502
-			task.wait(0.2) -- [THÊM MỚI]
-			InvokeGameAction("ElemRushAction", "slot", er.BossKey, er.AssignSlot) -- [THÊM MỚI] khớp Client.ElemRushUI:61
-			task.wait(0.2) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		ScriptStorage.Stats.ActiveTaskLabel = string.format("Elemental Rush • %s", tostring(er.Name)) -- [THÊM MỚI]
-		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "ElementalRush", rateSubText) -- [SỬA]
-		InvokeGameAction("ElemRushAction", "start", er.BossKey) -- [SỬA]
+				string.format("Assigning Mono-Element Team (Slot #%d) for %s...", er.AssignSlot, er.Name),
+				"ElementalRush",
+				"Calling TeamSave + Elem('slot') without touching main squad"
+			)
+			InvokeGameAction("TeamSave", er.AssignSlot, er.AssignTeam)
+			task.wait(0.15)
+			InvokeGameAction("ElemRushAction", "slot", er.BossKey, er.AssignSlot)
+			task.wait(0.15)
+		end
+		ScriptStorage.Stats.ActiveTaskLabel = string.format("Elemental Rush • %s", tostring(er.Name))
+		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "ElementalRush", rateSubText)
+		InvokeGameAction("ElemRushAction", "start", er.BossKey)
 		return
 	end
 
-	-- 10.5 Tầng 3A: Solo Raid 24/7 (tự đánh bậc cao nhất thắng được; thua tự lùi bậc hoặc đi farm nâng Power trong 0 giây!)
-	local shouldRunRaidPhase = snap and snap.OptimalRaidPlan ~= nil and (
-		mode == "Raid" -- [SỬA]
-		or (mode == "All" and canPivotRaid and (snap.OptimalRaidPlan.UrgentMedal or snap.BestReplayStoryTarget == nil or ScriptStorage.Stats.HybridModePhase == "Raid")) -- [SỬA]
-	) -- [THÊM MỚI]
-	if shouldRunRaidPhase then -- [SỬA]
-		local rp = snap.OptimalRaidPlan -- [THÊM MỚI]
+	local raidNeedsPowerFarm = (mode == "Raid") and (not snap or snap.OptimalRaidPlan == nil)
+
+	if (mode == "Story" or mode == "All" or raidNeedsPowerFarm) and snap and snap.NextStoryTarget then
+		local st = snap.NextStoryTarget
 		ScriptStorage.Stats.LastCombatActionClock = now
-		ScriptStorage.Stats.HybridModePhase = "Raid" -- [THÊM MỚI]
-		ScriptStorage.Stats.ActiveRaidBossKey = rp.BossKey -- [THÊM MỚI]
-		ScriptStorage.Stats.ActiveRaidDiffId = rp.DiffId -- [THÊM MỚI]
-		ScriptStorage.Stats.ActiveTaskLabel = string.format("%s • %s [%s]", (rp.BossKey == "krampus") and "Pixelmas Raid" or "Raid Boss", rp.BossName, rp.DiffName) -- [THÊM MỚI]
-		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "RaidController", rateSubText) -- [SỬA]
-		local raidCmd = (rp.BossKey == "krampus") and "soloWinter" or "create" -- [SỬA] Krampus dùng "soloWinter" theo V6D RaidUI:L4603; Raid thường dùng "create"
-		local okCr, resCr = InvokeGameAction("RaidAction", raidCmd, rp.DiffId, rp.BossKey) -- [SỬA]
-		if okCr and type(resCr) == "table" and resCr.ok == true then -- [SỬA]
-			task.wait(0.25) -- [SỬA]
+		ScriptStorage.Stats.HybridPhaseRuns = 0
+		ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(st.Stage) .. ":" .. tostring(st.DiffId)
+		ScriptStorage.Stats.ActiveTaskLabel = string.format("Story • %s [%s]", FormatStoryStage(st.Stage), st.DiffName)
+		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "StoryController", rateSubText)
+		InvokeGameAction("StoryAction", "start", st.Stage, st.DiffId)
+		return
+	end
+
+	local pxNeedsWaves = (snap and snap.Pixelmas and snap.Pixelmas.NeedsWavesQuest == true)
+	if (mode == "All" or mode == "Raid") and (not pxNeedsWaves) and snap and snap.OptimalRaidPlan and snap.OptimalRaidPlan.UrgentPixelmas then
+		local rp = snap.OptimalRaidPlan
+		ScriptStorage.Stats.LastCombatActionClock = now
+		ScriptStorage.Stats.HybridModePhase = "Raid"
+		ScriptStorage.Stats.ActiveRaidBossKey = rp.BossKey
+		ScriptStorage.Stats.ActiveRaidDiffId = rp.DiffId
+		ScriptStorage.Stats.ActiveTaskLabel = string.format("Pixelmas Raid • %s [%s]", rp.BossName, rp.DiffName)
+		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "PixelmasRaid", rateSubText)
+		local okCr, resCr = InvokeGameAction("RaidAction", "soloWinter", rp.DiffId, "krampus")
+		if okCr and type(resCr) == "table" and resCr.ok == true then
+			task.wait(0.15)
 			InvokeGameAction("RaidAction", "start")
 		end
 		return
 	end
 
-	-- 10.5B Tầng 3B: Farm lặp lại màn Story cao nhất đã thắng (kể cả khi Mode == "Raid" đang cần đi farm nâng sức mạnh!)
-	if (mode == "Story" or mode == "All" or raidNeedsPowerFarm) and snap and snap.BestReplayStoryTarget then -- [SỬA]
-		local rpSt = snap.BestReplayStoryTarget -- [THÊM MỚI]
-		ScriptStorage.Stats.LastCombatActionClock = now -- [THÊM MỚI]
-		ScriptStorage.Stats.HybridModePhase = "Story" -- [THÊM MỚI]
-		ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(rpSt.Stage) .. ":" .. tostring(rpSt.DiffId) -- [THÊM MỚI]
-		ScriptStorage.Stats.ActiveTaskLabel = string.format("Story • %s [%s]", FormatStoryStage(rpSt.Stage), rpSt.DiffName) -- [THÊM MỚI]
-		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "StoryController", rateSubText) -- [SỬA]
-		InvokeGameAction("StoryAction", "start", rpSt.Stage, rpSt.DiffId) -- [THÊM MỚI]
-		return -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	local preferStoryToLv50Tick = (mode == "All") and (pd.Level < 50) and (snap ~= nil and snap.BestReplayStoryTarget ~= nil) and (not (snap and snap.OptimalRaidPlan and snap.OptimalRaidPlan.UrgentMedal))
+	local replayIsW2Tick = (snap ~= nil and snap.BestReplayStoryTarget ~= nil and (tonumber(snap.BestReplayStoryTarget.Stage) or 0) >= 46)
+	local preferRaidOverW1Tick = (mode == "All") and (pd.Level >= 50) and snap ~= nil and ((snap.AllMainTeamMaxLevel == true) or (not snap.InFoundationWork)) and (not replayIsW2Tick)
+	local shouldRunRaidPhase = snap and snap.OptimalRaidPlan ~= nil and (
+		mode == "Raid"
+		or (mode == "All" and canPivotRaid and (not preferStoryToLv50Tick) and (snap.OptimalRaidPlan.UrgentMedal or preferRaidOverW1Tick or snap.BestReplayStoryTarget == nil or ScriptStorage.Stats.HybridModePhase == "Raid"))
+	)
+	if shouldRunRaidPhase then
+		local rp = snap.OptimalRaidPlan
+		ScriptStorage.Stats.LastCombatActionClock = now
+		ScriptStorage.Stats.HybridModePhase = "Raid"
+		ScriptStorage.Stats.ActiveRaidBossKey = rp.BossKey
+		ScriptStorage.Stats.ActiveRaidDiffId = rp.DiffId
+		ScriptStorage.Stats.ActiveTaskLabel = string.format("%s • %s [%s]", (rp.BossKey == "krampus") and "Pixelmas Raid" or "Raid Boss", rp.BossName, rp.DiffName)
+		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "RaidController", rateSubText)
+		local raidCmd = (rp.BossKey == "krampus") and "soloWinter" or "create"
+		local okCr, resCr = InvokeGameAction("RaidAction", raidCmd, rp.DiffId, rp.BossKey)
+		if okCr and type(resCr) == "table" and resCr.ok == true then
+			task.wait(0.25)
+			InvokeGameAction("RaidAction", "start")
+		end
+		return
+	end
 
-	-- 10.6 Infinite Mode Fallback (chỉ dùng cho acc mới tinh Power < 3,800 chưa qua màn 1-1 hoặc khi chọn InfiniteOnly)
+	if (mode == "Story" or mode == "All" or raidNeedsPowerFarm) and snap and snap.BestReplayStoryTarget then
+		local rpSt = snap.BestReplayStoryTarget
+		ScriptStorage.Stats.LastCombatActionClock = now
+		ScriptStorage.Stats.HybridModePhase = "Story"
+		ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(rpSt.Stage) .. ":" .. tostring(rpSt.DiffId)
+		ScriptStorage.Stats.ActiveTaskLabel = string.format("Story • %s [%s]", FormatStoryStage(rpSt.Stage), rpSt.DiffName)
+		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "StoryController", rateSubText)
+		InvokeGameAction("StoryAction", "start", rpSt.Stage, rpSt.DiffId)
+		return
+	end
+
 	local nextMilestone = (pd.Level < 25 and "Lv.25 Trading & Lv.30 Code 50KCCU")
 		or (pd.Level < 30 and "Lv.30 Code 50KCCU (+200K Gems)")
 		or (pd.Level < 40 and "Lv.40 Code 100KCCU (+300K Gems)")
@@ -7089,21 +8290,12 @@ local function RunKaitunTick()
 		or string.format("Building Team Power (%s / %s) for Raids", FormatNumber(pd.Power), FormatNumber(Config.Combat.MinPowerForRaid))
 
 	SetTask(
-		string.format("Infinite • Wave %d", tonumber(pd.CurrentWave) or 1), -- [SỬA] định dạng TASK 1 dòng gọn chuẩn UI V14
+		string.format("Infinite • Wave %d", tonumber(pd.CurrentWave) or 1),
 		"InfiniteWaves",
-		"Next Goal: " .. tostring(nextMilestone) -- [SỬA]
+		"Next Goal: " .. tostring(nextMilestone)
 	)
 end
 
--- ============================================================================
--- 11. GIAO DIỆN RUNTIME UI V14 CHUẨN LENNOX (Thiết kế riêng cho Anime Pixel Legends) -- [SỬA]
--- ============================================================================
--- Giữ đúng 100% nhận diện thương hiệu LENNOX từ Lennox Kaitun.lua:
---   - Bảng màu tbl7, font FredokaOne, logo LENNOX (99267143273659), chữ header LENNOX HUB (88430956731908)
---   - Thanh DynamicIsland (560x52) có viền vệt sáng xanh lá, khung logo nối liền viền, Main Task / Sub Task trượt dọc
---   - Bảng Dashboard (640x470) bung từ DynamicIsland kèm LennoxBlur, co giãn UIScale vừa cả PC lẫn Mobile
---   - Bố cục cột phải 6 ô (LEVEL | POWER, GEMS | ORE, CRESTS | PET) & lưới 6 ô dưới cùng (4 Hero Slots + Gear/Bag + Wave/Drops)
---   - ĐÃ BỎ NÚT SEND WEBHOOK theo đúng yêu cầu; chân bảng giữ "Lennox Hub • The Bros", nút bật/tắt "Low CPU" gọn nhẹ và "Press me to copy bug"
 local function GetSafeGuiParent()
 	if typeof(gethui) == "function" then
 		local ok, hui = pcall(gethui)
@@ -7120,20 +8312,19 @@ local function GetSafeGuiParent()
 	return LocalPlayer:WaitForChild("PlayerGui")
 end
 
--- [SỬA] Ghép giao diện UI V14 đã chốt từ Lennox_APL_UI_Preview_v14.lua (đã bỏ OnPreviewTaskClick)
 local function BuildRuntimeUI()
 	local guiParent = GetSafeGuiParent()
 
-	SweepDestroyAllLennoxHuds(guiParent) -- [SỬA] quét xóa toàn bộ mọi bản Lennox_HUD cũ/trùng trên gethui, CoreGui và PlayerGui
-	pcall(function() -- [SỬA] xóa sạch mọi bản LennoxBlur cũ
-		for _, ch in ipairs(Lighting:GetChildren()) do -- [THÊM MỚI]
-			if ch.Name == "LennoxBlur" then -- [THÊM MỚI]
-				ch:Destroy() -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end) -- [SỬA]
+	SweepDestroyAllLennoxHuds(guiParent)
+	pcall(function()
+		for _, ch in ipairs(Lighting:GetChildren()) do
+			if ch.Name == "LennoxBlur" then
+				ch:Destroy()
+			end
+		end
+	end)
 
-	task.spawn(function() -- [SỬA] tải nền không chặn luồng dựng UI & khởi động Kaitun
+	task.spawn(function()
 		pcall(function()
 			game:GetService("ContentProvider"):PreloadAsync({
 				"rbxassetid://99267143273659",
@@ -7141,7 +8332,7 @@ local function BuildRuntimeUI()
 				"rbxthumb://type=AvatarHeadShot&id=" .. tostring(LocalPlayer.UserId) .. "&w=150&h=150",
 			})
 		end)
-	end) -- [SỬA]
+	end)
 
 	local Icons = {
 		ChevronDown = "rbxassetid://10709790948",
@@ -7170,9 +8361,9 @@ local function BuildRuntimeUI()
 		Orange = Color3.fromRGB(251, 146, 60),
 		Red = Color3.fromRGB(248, 113, 113),
 		Pink = Color3.fromRGB(244, 114, 182),
-		FontTitle = Enum.Font.Arcade, -- [SỬA] chuyển sang font pixel đồng bộ Anime Pixel Legends
-		FontBody = Enum.Font.Arcade, -- [SỬA]
-		FontNumbers = Enum.Font.Arcade, -- [SỬA]
+		FontTitle = Enum.Font.Arcade,
+		FontBody = Enum.Font.Arcade,
+		FontNumbers = Enum.Font.Arcade,
 		SpringExpand = TweenInfo.new(0.48, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
 		SpringCollapse = TweenInfo.new(0.44, Enum.EasingStyle.Back, Enum.EasingDirection.In),
 		SpringBouncy = TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
@@ -7224,13 +8415,13 @@ local function BuildRuntimeUI()
 		return inst
 	end
 
-	local function SetFittedText(label, text, maxSize, minSize, overrideMaxW) -- [SỬA] hỗ trợ RichText (bỏ thẻ HTML khi đo bề rộng) & overrideMaxW khi UIScale < 1
+	local function SetFittedText(label, text, maxSize, minSize, overrideMaxW)
 		local str = tostring(text or "")
 		label.Text = str
-		local measureStr = label.RichText and str:gsub("<[^>]+>", "") or str -- [THÊM MỚI]
-		local maxW = math.max(24, tonumber(overrideMaxW) or (label.AbsoluteSize.X > 0 and label.AbsoluteSize.X or label.Size.X.Offset)) -- [SỬA]
+		local measureStr = label.RichText and str:gsub("<[^>]+>", "") or str
+		local maxW = math.max(24, tonumber(overrideMaxW) or (label.AbsoluteSize.X > 0 and label.AbsoluteSize.X or label.Size.X.Offset))
 		for sz = maxSize, minSize, -1 do
-			if TextService:GetTextSize(measureStr, sz, label.Font, Vector2.new(2000, 60)).X <= maxW then -- [SỬA]
+			if TextService:GetTextSize(measureStr, sz, label.Font, Vector2.new(2000, 60)).X <= maxW then
 				label.TextSize = sz
 				return
 			end
@@ -7253,13 +8444,12 @@ local function BuildRuntimeUI()
 		Size = 0,
 	})
 
-	-- [SỬA] Màn đen tách riêng sang Config.BlackScreen (BoostFps không còn bật màn đen nữa)
 	local BoostFpsBackdrop = NewUI("Frame", {
 		Name = "BoostFpsBackdrop",
 		Parent = ScreenGui,
 		Size = UDim2.fromScale(1, 1),
 		BackgroundColor3 = Color3.fromRGB(7, 9, 15),
-		Visible = (Config.BlackScreen == true), -- [SỬA] chỉ bật màn đen khi BlackScreen = true
+		Visible = (Config.BlackScreen == true),
 		ZIndex = 5,
 	})
 	NewUI("TextLabel", {
@@ -7271,11 +8461,10 @@ local function BuildRuntimeUI()
 		Font = Theme.FontBody,
 		TextSize = 13,
 		TextColor3 = Theme.TextDim,
-		Text = "LENNOX BlackScreen Active (3D & Background Rendering Disabled)", -- [SỬA]
+		Text = "LENNOX BlackScreen Active (3D & Background Rendering Disabled)",
 		ZIndex = 6,
 	})
 
-	-- [THÊM MỚI] Lớp kính mờ tối phủ xung quanh khi mở bảng Dashboard to (làm mờ dịu cả nền 2D RollBrawl + giảm chói/lag)
 	local BlurDimOverlay = NewUI("Frame", {
 		Name = "BlurDimOverlay",
 		Parent = ScreenGui,
@@ -7286,7 +8475,6 @@ local function BuildRuntimeUI()
 		ZIndex = 40,
 	})
 
-	-- [SỬA] Bỏ hoàn toàn thanh dài DynamicIsland phía trên -> khi đóng bảng to chỉ thu gọn về đúng 1 Icon Logo LENNOX (kéo di chuyển tự do)
 	local logoSize = 56
 	local logoBaseSize = UDim2.fromOffset(logoSize, logoSize)
 
@@ -7339,15 +8527,14 @@ local function BuildRuntimeUI()
 		NewUI("UICorner", { CornerRadius = UDim.new(0, 12) }),
 	})
 
-	-- ==================== BẢNG DASHBOARD CHÍNH (640x470) ====================
-	local dashboardOpenPos = UDim2.new(0.5, 0, 0.5, 0) -- [SỬA] căn giữa hoàn hảo màn hình sau khi bỏ thanh phía trên
+	local dashboardOpenPos = UDim2.new(0.5, 0, 0.5, 0)
 
 	local Dashboard = NewUI("Frame", {
 		Name = "Dashboard",
 		Parent = ScreenGui,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = dashboardOpenPos,
-		Size = UDim2.fromOffset(640, 470), -- [SỬA] khớp bố cục ảnh chỉnh sửa có khung Inventory 3 cột
+		Size = UDim2.fromOffset(640, 470),
 		BackgroundColor3 = Theme.DashboardBg,
 		BackgroundTransparency = 0,
 		Active = true,
@@ -7380,19 +8567,18 @@ local function BuildRuntimeUI()
 		}),
 	})
 
-	local uiConns = {} -- [SỬA] quản lý tập trung toàn bộ kết nối UI để Stop() dọn sạch không rò rỉ khi chạy lại script
+	local uiConns = {}
 	local function UpdateViewportScale()
 		local cam = workspace.CurrentCamera
 		local vp = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
-		DashboardScale.Scale = math.clamp(math.min(vp.X / 700, vp.Y / 540), 0.5, 1) -- [SỬA] khớp chiều cao 470px
-		LogoToggleScale.Scale = math.clamp(math.min(vp.X / 700, vp.Y / 540), 0.72, 1) -- [SỬA]
+		DashboardScale.Scale = math.clamp(math.min(vp.X / 700, vp.Y / 540), 0.5, 1)
+		LogoToggleScale.Scale = math.clamp(math.min(vp.X / 700, vp.Y / 540), 0.72, 1)
 	end
 	if workspace.CurrentCamera then
-		table.insert(uiConns, workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(UpdateViewportScale)) -- [SỬA]
+		table.insert(uiConns, workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(UpdateViewportScale))
 	end
 	UpdateViewportScale()
 
-	-- Vùng kéo bảng + ảnh chữ LENNOX HUB góc trên trái + ô trạng thái Kaitun + nút thu bảng "-"
 	local DragZone = NewUI("Frame", {
 		Parent = Dashboard,
 		Size = UDim2.new(1, -190, 0, 64),
@@ -7430,7 +8616,7 @@ local function BuildRuntimeUI()
 		NewUI("UICorner", { CornerRadius = UDim.new(1, 0) }),
 	})
 
-	local KaitunPillBtn = NewUI("Frame", { -- [SỬA] đổi thành nhãn trạng thái tĩnh, bỏ chức năng bấm vào ô Kaitun làm Pause
+	local KaitunPillBtn = NewUI("Frame", {
 		Parent = Dashboard,
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -56, 0, 16),
@@ -7450,11 +8636,10 @@ local function BuildRuntimeUI()
 		Font = Theme.FontTitle,
 		Text = "Kaitun",
 		TextColor3 = Theme.Green,
-		TextSize = 15, -- [SỬA] tăng cỡ chữ (10 -> 15), giữ nguyên ô 104x30
+		TextSize = 15,
 		ZIndex = 54,
 	})
-	SetFittedText(KaitunPillLabel, "Kaitun", 15, 9, 70) -- [THÊM MỚI]
-	-- [SỬA] Đã bỏ sự kiện bấm Pause trên ô "Kaitun" theo yêu cầu người dùng (tránh bấm nhầm dừng farm)
+	SetFittedText(KaitunPillLabel, "Kaitun", 15, 9, 70)
 
 	local MinimizeBtn = NewUI("TextButton", {
 		Parent = Dashboard,
@@ -7485,7 +8670,6 @@ local function BuildRuntimeUI()
 		TweenObj(MinimizeBtn, { BackgroundColor3 = Theme.DeckBg }, Theme.Quick)
 	end)
 
-	-- Kéo thả bảng Dashboard mượt mà
 	local isDragging, dragInput, dragStartPos, frameStartPos = false, nil, nil, nil
 	DragZone.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -7504,15 +8688,14 @@ local function BuildRuntimeUI()
 			dragInput = input
 		end
 	end)
-	table.insert(uiConns, UserInputService.InputChanged:Connect(function(input) -- [SỬA] lưu vào uiConns để ngắt sạch khi Re-execute
+	table.insert(uiConns, UserInputService.InputChanged:Connect(function(input)
 		if input == dragInput and isDragging and uiState.IsOpen then
 			local delta = input.Position - dragStartPos
 			Dashboard.Position = UDim2.new(frameStartPos.X.Scale, frameStartPos.X.Offset + delta.X, frameStartPos.Y.Scale, frameStartPos.Y.Offset + delta.Y)
 			dashboardOpenPos = Dashboard.Position
 		end
-	end)) -- [SỬA]
+	end))
 
-	-- Hàm tạo ô kính chuẩn LENNOX (fn30 bên Kaitun Blox Fruits)
 	local function CreateGlassCard(parent, pos, size, topColor, bottomRightColor)
 		local strokeSeq
 		local strokeRot = 45
@@ -7561,7 +8744,6 @@ local function BuildRuntimeUI()
 		return card
 	end
 
-	-- Dòng Tài khoản & Thời gian chạy (Session | Total)
 	local AccountRow = CreateGlassCard(Dashboard, UDim2.fromOffset(14, 68), UDim2.fromOffset(612, 36), Theme.BorderGlass)
 	NewUI("ImageLabel", {
 		Parent = AccountRow,
@@ -7574,42 +8756,40 @@ local function BuildRuntimeUI()
 		NewUI("UICorner", { CornerRadius = UDim.new(1, 0) }),
 		NewUI("UIStroke", { Color = Theme.ChampagneGold, Thickness = 1, Transparency = 0.5 }),
 	})
-	local AccountNameLbl = NewUI("TextLabel", { -- [SỬA]
+	local AccountNameLbl = NewUI("TextLabel", {
 		Parent = AccountRow,
 		Position = UDim2.fromOffset(40, 0),
-		Size = UDim2.new(0, 225, 1, 0), -- giữ nguyên chiều rộng V6
+		Size = UDim2.new(0, 225, 1, 0),
 		BackgroundTransparency = 1,
-		Font = Enum.Font.FredokaOne, -- [SỬA] đổi về font chữ thường gốc LENNOX (bỏ font pixel Arcade)
+		Font = Enum.Font.FredokaOne,
 		Text = tostring(LocalPlayer.DisplayName) .. " - @" .. tostring(LocalPlayer.Name),
 		TextColor3 = Theme.TextPure,
-		TextSize = 14, -- [SỬA] cỡ gốc FredokaOne
+		TextSize = 14,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		ZIndex = 53,
 	})
-	SetFittedText(AccountNameLbl, AccountNameLbl.Text, 14, 9, 225) -- [SỬA]
+	SetFittedText(AccountNameLbl, AccountNameLbl.Text, 14, 9, 225)
 	local LiveTimeLabel = NewUI("TextLabel", {
 		Parent = AccountRow,
 		AnchorPoint = Vector2.new(1, 0.5),
 		Position = UDim2.new(1, -12, 0.5, 0),
-		Size = UDim2.new(0, 330, 1, 0), -- [SỬA]
+		Size = UDim2.new(0, 330, 1, 0),
 		BackgroundTransparency = 1,
 		Font = Theme.FontBody,
 		Text = "Session: 00h 00m 00s | Total: 00h 00m 00s",
 		TextColor3 = Theme.Green,
-		TextSize = 14, -- [SỬA] tăng cỡ chữ (9 -> 14)
+		TextSize = 14,
 		TextXAlignment = Enum.TextXAlignment.Right,
 		ZIndex = 53,
 	})
 
-	-- ==================== BỐ CỤC V9 — LƯỚI 4 CỘT THẲNG HÀNG (640x470) ====================
-	-- [SỬA] Lưới 4 cột đều (x = 14, 169, 324, 479 | w = 147 | gap = 8): TASK chiếm cột 1+2 (w = 302) để thẳng mép với BEST WAVE & EGGS
-	local MainTaskCard = CreateGlassCard(Dashboard, UDim2.fromOffset(14, 112), UDim2.fromOffset(302, 62), Theme.Green, Theme.EmeraldMint) -- [SỬA]
-	local taskBadgeW = TextService:GetTextSize("TASK", 12, Theme.FontTitle, Vector2.new(200, 20)).X + 18 -- [SỬA]
+	local MainTaskCard = CreateGlassCard(Dashboard, UDim2.fromOffset(14, 112), UDim2.fromOffset(302, 62), Theme.Green, Theme.EmeraldMint)
+	local taskBadgeW = TextService:GetTextSize("TASK", 12, Theme.FontTitle, Vector2.new(200, 20)).X + 18
 	local MainTaskBadge = NewUI("Frame", {
 		Parent = MainTaskCard,
 		Position = UDim2.fromOffset(10, 8),
-		Size = UDim2.fromOffset(taskBadgeW, 18), -- [SỬA]
+		Size = UDim2.fromOffset(taskBadgeW, 18),
 		BackgroundColor3 = Theme.GreenDeep,
 		BackgroundTransparency = 0.3,
 		ZIndex = 53,
@@ -7623,20 +8803,20 @@ local function BuildRuntimeUI()
 		Font = Theme.FontTitle,
 		Text = "TASK",
 		TextColor3 = Theme.Green,
-		TextSize = 12, -- [SỬA] tăng cỡ chữ (9 -> 12)
+		TextSize = 12,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		ZIndex = 54,
 	})
-	local taskTextW = 282 -- [SỬA] khớp bề rộng TASK 302px (trừ lề 10px mỗi bên)
+	local taskTextW = 282
 	local MainTaskBodyLabel = NewUI("TextLabel", {
 		Parent = MainTaskCard,
-		Position = UDim2.fromOffset(10, 31), -- [SỬA] căn trong khung 62px để không cắt chữ to
-		Size = UDim2.fromOffset(taskTextW, 25), -- [SỬA]
+		Position = UDim2.fromOffset(10, 31),
+		Size = UDim2.fromOffset(taskTextW, 25),
 		BackgroundTransparency = 1,
 		Font = Theme.FontBody,
 		Text = "Initializing...",
 		TextColor3 = Theme.TextPure,
-		TextSize = 16, -- [SỬA] tăng cỡ chữ (10 -> 16)
+		TextSize = 16,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		RichText = true,
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -7650,19 +8830,15 @@ local function BuildRuntimeUI()
 		TweenObj(MainTaskCard, { BackgroundTransparency = 0.4 }, Theme.Quick)
 	end)
 
-	-- [SỬA] Hàm dựng ô chỉ số V9 đồng nhất cho cả 10 ô (147x62):
-	--   - Icon trần bên trái (KHÔNG khung nền, KHÔNG ô tròn), căn giữa dọc
-	--   - Đã bỏ hẳn nhãn +số màu xanh lá góc dưới-phải -> căn giữa dọc cụm Tên + Giá trị
-	local function CreateMetricCard(parent, pos, size, accentColor, titleText, initVal, badgeText, iconSlotName) -- [SỬA]
+	local function CreateMetricCard(parent, pos, size, accentColor, titleText, initVal, badgeText, iconSlotName)
 		local box = CreateGlassCard(parent, pos, size, accentColor)
 		local w = size.X.Offset
-		local padX = 8 -- [SỬA] đồng nhất lề & cỡ icon cho cả 10 ô
-		local icSz = 26 -- [SỬA]
-		local gap = 7 -- [SỬA]
+		local padX = 8
+		local icSz = 26
+		local gap = 7
 		local textX = padX + icSz + gap
 		local baseW = math.max(36, w - textX - padX)
 
-		-- Icon trần (không khung/ô tròn)
 		local spriteImg = NewUI("ImageLabel", {
 			Parent = box,
 			AnchorPoint = Vector2.new(0, 0.5),
@@ -7674,7 +8850,6 @@ local function BuildRuntimeUI()
 			Visible = false,
 			ZIndex = 54,
 		})
-		-- Nhãn chữ dự phòng nếu chưa tải được sprite
 		local badgeLbl = NewUI("TextLabel", {
 			Parent = box,
 			AnchorPoint = Vector2.new(0, 0.5),
@@ -7684,39 +8859,37 @@ local function BuildRuntimeUI()
 			Font = Theme.FontTitle,
 			Text = badgeText or "",
 			TextColor3 = accentColor,
-			TextSize = 12, -- [SỬA]
+			TextSize = 12,
 			ZIndex = 53,
 		})
 
-		-- Tên nằm bên phải icon, căn giữa dọc cùng giá trị số
-		local titleMax = 14 -- [SỬA]
+		local titleMax = 14
 		local titleLbl = NewUI("TextLabel", {
 			Parent = box,
-			Position = UDim2.fromOffset(textX, 11), -- [SỬA] căn giữa dọc ô 62px sau khi bỏ +delta
-			Size = UDim2.fromOffset(baseW, 15), -- [SỬA]
+			Position = UDim2.fromOffset(textX, 11),
+			Size = UDim2.fromOffset(baseW, 15),
 			BackgroundTransparency = 1,
 			Font = Theme.FontTitle,
 			Text = titleText,
 			TextColor3 = accentColor,
-			TextSize = titleMax, -- [SỬA]
+			TextSize = titleMax,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextYAlignment = Enum.TextYAlignment.Center,
 			ZIndex = 53,
 		})
-		SetFittedText(titleLbl, titleText, titleMax, 8, baseW) -- [SỬA]
+		SetFittedText(titleLbl, titleText, titleMax, 8, baseW)
 
-		-- Giá trị số nằm ngay dưới tên
-		local valMax = 21 -- [SỬA]
+		local valMax = 21
 		local valLbl = NewUI("TextLabel", {
 			Parent = box,
-			Position = UDim2.fromOffset(textX, 29), -- [SỬA]
-			Size = UDim2.fromOffset(baseW, 22), -- [SỬA]
+			Position = UDim2.fromOffset(textX, 29),
+			Size = UDim2.fromOffset(baseW, 22),
 			BackgroundTransparency = 1,
 			Font = Theme.FontNumbers,
 			Text = initVal,
 			TextColor3 = Theme.TextPure,
-			TextSize = valMax, -- [SỬA]
+			TextSize = valMax,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextYAlignment = Enum.TextYAlignment.Center,
@@ -7738,34 +8911,29 @@ local function BuildRuntimeUI()
 			Sprite = spriteImg,
 			IconSlot = iconSlotName,
 			BaseW = baseW,
-			ValMax = valMax, -- [SỬA]
-			ValMin = 9, -- [SỬA]
+			ValMax = valMax,
+			ValMin = 9,
 		}
 	end
 
-	-- [SỬA] Cả 10 ô chỉ số cùng kích thước 147x62 trên lưới 4 cột thẳng hàng (x = 14, 169, 324, 479 | gap = 8)
 	local SilverOre = Color3.fromRGB(186, 200, 220)
-	-- Hàng 1 phải (cột 3 & 4): LEVEL | TEAM POWER
-	local LevelMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(324, 112), UDim2.fromOffset(147, 62), Theme.Green, "LEVEL", "1", "LV", "level") -- [SỬA]
-	local PowerMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(479, 112), UDim2.fromOffset(147, 62), Theme.Orange, "TEAM POWER", "0", "PW", "power") -- [SỬA]
-	-- Hàng 2 (cột 1..4): GEMS | ORE | STORY | BEST WAVE -- [SỬA] đảo cặp STORY/BEST WAVE qua phải, GEMS/ORE qua trái
-	local GemsMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(14, 182), UDim2.fromOffset(147, 62), Theme.CrystalCyan, "GEMS", "0", "GM", "gems") -- [SỬA]
-	local OreMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(169, 182), UDim2.fromOffset(147, 62), SilverOre, "ORE", "0", "OR", "ore") -- [SỬA]
-	local StoryMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(324, 182), UDim2.fromOffset(147, 62), Theme.ErrorRed, "STORY", "1-1", "ST", "story") -- [SỬA]
-	local WaveMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(479, 182), UDim2.fromOffset(147, 62), Theme.VividPurple, "BEST WAVE", "0", "WV", "wave") -- [SỬA]
-	-- Hàng 3 (cột 1..4): SCROLLS | EGGS | MYTHIC TOKENS | CREST TOKENS
-	local ScrollsMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(14, 252), UDim2.fromOffset(147, 62), Theme.Orange, "SCROLLS L/M/S", "0/0/0", "SC", "scrolls") -- [SỬA]
-	local EggsMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(169, 252), UDim2.fromOffset(147, 62), Theme.ChampagneGold, "EGGS P/B/W", "0/0/0", "EG", "eggs") -- [SỬA]
-	local MythicMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(324, 252), UDim2.fromOffset(147, 62), Theme.Red, "MYTHIC TOKENS", "0", "MT", "mythic") -- [SỬA]
-	local CrestsMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(479, 252), UDim2.fromOffset(147, 62), Theme.AmberGold, "CREST TOKENS", "0", "CR", "crests") -- [SỬA]
+	local LevelMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(324, 112), UDim2.fromOffset(147, 62), Theme.Green, "LEVEL", "1", "LV", "level")
+	local PowerMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(479, 112), UDim2.fromOffset(147, 62), Theme.Orange, "TEAM POWER", "0", "PW", "power")
+	local GemsMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(14, 182), UDim2.fromOffset(147, 62), Theme.CrystalCyan, "GEMS", "0", "GM", "gems")
+	local OreMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(169, 182), UDim2.fromOffset(147, 62), SilverOre, "ORE", "0", "OR", "ore")
+	local StoryMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(324, 182), UDim2.fromOffset(147, 62), Theme.ErrorRed, "STORY", "1-1", "ST", "story")
+	local WaveMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(479, 182), UDim2.fromOffset(147, 62), Theme.VividPurple, "BEST WAVE", "0", "WV", "wave")
+	local ScrollsMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(14, 252), UDim2.fromOffset(147, 62), Theme.Orange, "SCROLLS L/M/S", "0/0/0", "SC", "scrolls")
+	local EggsMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(169, 252), UDim2.fromOffset(147, 62), Theme.ChampagneGold, "EGGS P/B/W", "0/0/0", "EG", "eggs")
+	local MythicMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(324, 252), UDim2.fromOffset(147, 62), Theme.Red, "MYTHIC TOKENS", "0", "MT", "mythic")
+	local CrestsMetric = CreateMetricCard(Dashboard, UDim2.fromOffset(479, 252), UDim2.fromOffset(147, 62), Theme.AmberGold, "CREST TOKENS", "0", "CR", "crests")
 
-	-- [SỬA] Đổi INVENTORY -> BAG và thêm icon bag gốc game phía trước (căn giữa trong khung 612x108)
 	local InventoryCard = CreateGlassCard(Dashboard, UDim2.fromOffset(14, 322), UDim2.fromOffset(612, 108), Theme.BorderGlass)
 	InventoryCard.ClipsDescendants = true
-	local bagTextW = TextService:GetTextSize("BAG", 15, Theme.FontTitle, Vector2.new(200, 24)).X -- [THÊM MỚI]
-	local bagIconSz = 18 -- [THÊM MỚI]
-	local bagHdrGap = 6 -- [THÊM MỚI]
-	local bagHdrGroup = NewUI("Frame", { -- [THÊM MỚI]
+	local bagTextW = TextService:GetTextSize("BAG", 15, Theme.FontTitle, Vector2.new(200, 24)).X
+	local bagIconSz = 18
+	local bagHdrGap = 6
+	local bagHdrGroup = NewUI("Frame", {
 		Parent = InventoryCard,
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 4),
@@ -7773,7 +8941,7 @@ local function BuildRuntimeUI()
 		BackgroundTransparency = 1,
 		ZIndex = 53,
 	})
-	local BagHeaderIcon = NewUI("ImageLabel", { -- [THÊM MỚI]
+	local BagHeaderIcon = NewUI("ImageLabel", {
 		Parent = bagHdrGroup,
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 0, 0.5, 0),
@@ -7783,23 +8951,22 @@ local function BuildRuntimeUI()
 		ScaleType = Enum.ScaleType.Fit,
 		ZIndex = 54,
 	})
-	pcall(function() -- [THÊM MỚI]
+	pcall(function()
 		BagHeaderIcon.ResampleMode = Enum.ResamplerMode.Pixelated
 	end)
 	NewUI("TextLabel", {
-		Parent = bagHdrGroup, -- [SỬA]
-		Position = UDim2.fromOffset(bagIconSz + bagHdrGap, 0), -- [SỬA]
-		Size = UDim2.fromOffset(bagTextW, 19), -- [SỬA]
+		Parent = bagHdrGroup,
+		Position = UDim2.fromOffset(bagIconSz + bagHdrGap, 0),
+		Size = UDim2.fromOffset(bagTextW, 19),
 		BackgroundTransparency = 1,
 		Font = Theme.FontTitle,
-		Text = "BAG", -- [SỬA]
+		Text = "BAG",
 		TextColor3 = Theme.TextPure,
 		TextSize = 15,
-		TextXAlignment = Enum.TextXAlignment.Left, -- [SỬA]
+		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Center,
 		ZIndex = 54,
 	})
-	-- Đường kẻ ngang mảnh dưới tiêu đề BAG
 	NewUI("Frame", {
 		Parent = InventoryCard,
 		Position = UDim2.fromOffset(12, 25),
@@ -7816,32 +8983,32 @@ local function BuildRuntimeUI()
 			Position = UDim2.fromOffset(colX, 30),
 			Size = UDim2.fromOffset(colW, 72),
 			BackgroundTransparency = 1,
-			ClipsDescendants = true, -- chặn chữ tràn sang cột bên cạnh
+			ClipsDescendants = true,
 			ZIndex = 53,
 		})
 		local hdrLbl = NewUI("TextLabel", {
 			Parent = colFrame,
 			Position = UDim2.fromOffset(0, 0),
-			Size = UDim2.fromOffset(colW, 16), -- [SỬA]
+			Size = UDim2.fromOffset(colW, 16),
 			BackgroundTransparency = 1,
 			Font = Theme.FontTitle,
 			Text = initHeader,
 			TextColor3 = headerColor,
-			TextSize = 14, -- [SỬA] tăng cỡ chữ (9 -> 14)
+			TextSize = 14,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			ZIndex = 54,
 		})
 		local bodyLbl = NewUI("TextLabel", {
 			Parent = colFrame,
-			Position = UDim2.fromOffset(0, 17), -- [SỬA]
-			Size = UDim2.fromOffset(colW, 55), -- [SỬA]
+			Position = UDim2.fromOffset(0, 17),
+			Size = UDim2.fromOffset(colW, 55),
 			BackgroundTransparency = 1,
 			Font = Theme.FontBody,
 			Text = "None",
 			TextColor3 = Theme.TextSub,
-			TextSize = 12, -- [SỬA] tăng cỡ chữ (7 -> 12)
-			LineHeight = 1.18, -- [SỬA]
+			TextSize = 12,
+			LineHeight = 1.18,
 			RichText = true,
 			TextWrapped = true,
 			TextTruncate = Enum.TextTruncate.AtEnd,
@@ -7849,15 +9016,14 @@ local function BuildRuntimeUI()
 			TextYAlignment = Enum.TextYAlignment.Top,
 			ZIndex = 54,
 		})
-		return { Header = hdrLbl, Body = bodyLbl, Width = colW } -- [SỬA]
+		return { Header = hdrLbl, Body = bodyLbl, Width = colW }
 	end
 
-	local InvHeroesCol = CreateInventoryColumn(12, 188, Theme.EmeraldMint, "HEROES (0)") -- [SỬA] căn đối xứng 3 cột (12 | 212 | 412, w=188)
-	local InvPetsCol = CreateInventoryColumn(212, 188, Theme.AmberGold, "PETS (0)") -- [SỬA]
-	local InvGearCol = CreateInventoryColumn(412, 188, Theme.VividPurple, "GEAR (0)") -- [SỬA]
+	local InvHeroesCol = CreateInventoryColumn(12, 188, Theme.EmeraldMint, "HEROES (0)")
+	local InvPetsCol = CreateInventoryColumn(212, 188, Theme.AmberGold, "PETS (0)")
+	local InvGearCol = CreateInventoryColumn(412, 188, Theme.VividPurple, "GEAR (0)")
 
-	-- Hai đường kẻ dọc mảnh ngăn cách 3 cột BAG (giữa đúng khe 200..212 và 400..412)
-	for _, divX in ipairs({ 206, 406 }) do -- [SỬA]
+	for _, divX in ipairs({ 206, 406 }) do
 		NewUI("Frame", {
 			Parent = InventoryCard,
 			Position = UDim2.fromOffset(divX, 31),
@@ -7869,65 +9035,63 @@ local function BuildRuntimeUI()
 		})
 	end
 
-	-- [SỬA] Chân bảng (Footer) theo đúng ảnh chỉnh sửa (y=438): Trái = Lennox Hub • The Bros | Giữa = Thanh đếm phiên | Phải = Press me to copy bug
-	-- [SỬA] "Lennox Hub" & "The Bros" phóng to (18) đúng vị trí ảnh mẫu + ombre 100% xanh lá liền mạch từ chữ đầu Lennox đến hết The Bros (dải chung 139px)
-	local FooterLeftBox = NewUI("Frame", { -- [THÊM MỚI]
+	local FooterLeftBox = NewUI("Frame", {
 		Parent = Dashboard,
-		Position = UDim2.fromOffset(8, 431), -- [SỬA] dịch trái (14 -> 8) & căn dọc (433 -> 431) khớp ảnh mẫu
-		Size = UDim2.fromOffset(140, 35), -- [SỬA] vừa khít vùng trái SessionStatsBar (8 + 140 = 148)
+		Position = UDim2.fromOffset(8, 431),
+		Size = UDim2.fromOffset(140, 35),
 		BackgroundTransparency = 1,
 		ZIndex = 53,
 	})
-	local FooterBrandTop = NewUI("TextLabel", { -- [THÊM MỚI]
+	local FooterBrandTop = NewUI("TextLabel", {
 		Parent = FooterLeftBox,
 		Position = UDim2.fromOffset(0, 0),
-		Size = UDim2.fromOffset(104, 18), -- [SỬA] đủ rộng cho TextSize 18 không bị co
+		Size = UDim2.fromOffset(104, 18),
 		BackgroundTransparency = 1,
 		Font = Enum.Font.FredokaOne,
 		Text = "Lennox Hub",
 		TextColor3 = Color3.new(1, 1, 1),
-		TextStrokeColor3 = Color3.fromRGB(10, 48, 24), -- [SỬA] viền bóng xanh lá đậm đồng bộ cả 2 dòng
+		TextStrokeColor3 = Color3.fromRGB(10, 48, 24),
 		TextStrokeTransparency = 0.55,
-		TextSize = 18, -- [SỬA] tăng cỡ chữ 16 -> 18 theo ảnh mẫu
+		TextSize = 18,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Center,
 		ZIndex = 53,
-		NewUI("UIGradient", { -- [SỬA] đoạn t=0.00..0.75 của dải ombre xanh lá chung (lá non sáng -> lá chuẩn LENNOX -> lá đậm vừa)
-			Rotation = 0, -- [SỬA] trục ngang để khớp màu liền mạch với dòng The Bros ở vùng giao nhau
+		NewUI("UIGradient", {
+			Rotation = 0,
 			Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, Color3.fromRGB(174, 255, 126)), -- [SỬA]
-				ColorSequenceKeypoint.new(0.5, Color3.fromRGB(121, 231, 103)), -- [SỬA]
-				ColorSequenceKeypoint.new(1, Color3.fromRGB(46, 200, 94)), -- [SỬA]
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(174, 255, 126)),
+				ColorSequenceKeypoint.new(0.5, Color3.fromRGB(121, 231, 103)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(46, 200, 94)),
 			}),
 		}),
 	})
-	local FooterBrandBottom = NewUI("TextLabel", { -- [THÊM MỚI]
+	local FooterBrandBottom = NewUI("TextLabel", {
 		Parent = FooterLeftBox,
-		Position = UDim2.fromOffset(63, 15), -- [SỬA] tọa độ thực trên Dashboard = 71 (8 + 63), khớp ảnh mẫu
-		Size = UDim2.fromOffset(76, 19), -- [SỬA] đủ rộng cho TextSize 18 (63 + 76 = 139 <= 140)
+		Position = UDim2.fromOffset(63, 15),
+		Size = UDim2.fromOffset(76, 19),
 		BackgroundTransparency = 1,
 		Font = Enum.Font.FredokaOne,
 		Text = "The Bros",
 		TextColor3 = Color3.new(1, 1, 1),
-		TextStrokeColor3 = Color3.fromRGB(10, 48, 24), -- [SỬA] bỏ viền xanh dương, dùng viền xanh lá đậm đồng bộ
-		TextStrokeTransparency = 0.55, -- [SỬA]
-		TextSize = 18, -- [SỬA] tăng cỡ chữ 16 -> 18 theo ảnh mẫu
+		TextStrokeColor3 = Color3.fromRGB(10, 48, 24),
+		TextStrokeTransparency = 0.55,
+		TextSize = 18,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Center,
 		ZIndex = 53,
-		NewUI("UIGradient", { -- [SỬA] đoạn t=0.45..1.00 nối liền từ giữa Lennox Hub sang hết The Bros (lá chuẩn -> lá đậm)
-			Rotation = 0, -- [SỬA]
+		NewUI("UIGradient", {
+			Rotation = 0,
 			Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, Color3.fromRGB(109, 226, 98)), -- [SỬA]
-				ColorSequenceKeypoint.new(0.5, Color3.fromRGB(51, 202, 94)), -- [SỬA]
-				ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 162, 74)), -- [SỬA]
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(109, 226, 98)),
+				ColorSequenceKeypoint.new(0.5, Color3.fromRGB(51, 202, 94)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(22, 162, 74)),
 			}),
 		}),
 	})
-	SetFittedText(FooterBrandTop, "Lennox Hub", 18, 10, 104) -- [SỬA]
-	SetFittedText(FooterBrandBottom, "The Bros", 18, 10, 76) -- [SỬA]
+	SetFittedText(FooterBrandTop, "Lennox Hub", 18, 10, 104)
+	SetFittedText(FooterBrandBottom, "The Bros", 18, 10, 76)
 
-	local SessionStatsBar = CreateGlassCard(Dashboard, UDim2.fromOffset(148, 438), UDim2.fromOffset(344, 24), Theme.BorderGlass) -- [SỬA] đặt chính giữa footer
+	local SessionStatsBar = CreateGlassCard(Dashboard, UDim2.fromOffset(148, 438), UDim2.fromOffset(344, 24), Theme.BorderGlass)
 	local statsCorner = SessionStatsBar:FindFirstChildOfClass("UICorner")
 	if statsCorner then
 		statsCorner.CornerRadius = UDim.new(0, 7)
@@ -7935,10 +9099,10 @@ local function BuildRuntimeUI()
 	local SessionStatsLabel = NewUI("TextLabel", {
 		Parent = SessionStatsBar,
 		Position = UDim2.fromOffset(6, 0),
-		Size = UDim2.fromOffset(332, 24), -- [SỬA]
+		Size = UDim2.fromOffset(332, 24),
 		BackgroundTransparency = 1,
 		Font = Theme.FontTitle,
-		Text = "SUMMONS 0 • WINS 0 • LOSSES 0 • DROPS 0", -- [SỬA] bỏ TEAM CHANGES
+		Text = "SUMMONS 0 • WINS 0 • LOSSES 0 • DROPS 0",
 		TextColor3 = Theme.TextDim,
 		TextSize = 8,
 		RichText = true,
@@ -7951,29 +9115,28 @@ local function BuildRuntimeUI()
 	local CopyLogBtn = NewUI("TextButton", {
 		Parent = Dashboard,
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -14, 0, 439), -- [SỬA]
-		Size = UDim2.fromOffset(128, 22), -- [SỬA]
+		Position = UDim2.new(1, -14, 0, 439),
+		Size = UDim2.fromOffset(128, 22),
 		BackgroundTransparency = 1,
 		AutoButtonColor = false,
-		Font = Enum.Font.FredokaOne, -- [SỬA] đổi về font chữ thường gốc LENNOX (bỏ font pixel Arcade)
+		Font = Enum.Font.FredokaOne,
 		Text = copyTextDefault,
 		TextColor3 = Theme.Green,
-		TextSize = 12, -- [SỬA] cỡ gốc FredokaOne
+		TextSize = 12,
 		TextXAlignment = Enum.TextXAlignment.Right,
 		ZIndex = 54,
 	})
-	SetFittedText(CopyLogBtn, copyTextDefault, 12, 8, 128) -- [SỬA]
+	SetFittedText(CopyLogBtn, copyTextDefault, 12, 8, 128)
 	CopyLogBtn.MouseButton1Click:Connect(function()
 		local ok = CopyLogsToClipboard()
-		SetFittedText(CopyLogBtn, ok and "Copied!" or "Copy failed", 12, 8, 128) -- [SỬA]
+		SetFittedText(CopyLogBtn, ok and "Copied!" or "Copy failed", 12, 8, 128)
 		task.delay(1.5, function()
 			if CopyLogBtn and CopyLogBtn.Parent then
-				SetFittedText(CopyLogBtn, copyTextDefault, 12, 8, 128) -- [SỬA]
+				SetFittedText(CopyLogBtn, copyTextDefault, 12, 8, 128)
 			end
 		end)
 	end)
 
-	-- ==================== HIỆU ỨNG CHUYỂN ĐỘNG & GIẢM LAG KHI MỞ BẢNG TO ====================
 	local function PulseStatusDot(color)
 		PulseRing.BackgroundColor3 = color or StatusDot.BackgroundColor3
 		PulseRing.Size = UDim2.fromOffset(9, 9)
@@ -7986,19 +9149,18 @@ local function BuildRuntimeUI()
 		TweenObj(LogoToggleGradient, { Offset = Vector2.new(0.6, 0) }, TweenInfo.new(0.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut))
 	end
 
-	-- [SỬA] Tách riêng: chỉ tắt dựng hình 3D khi đang mở bảng Dashboard hoặc bật BlackScreen; còn CutLayer tắt cả khi bật BoostFps
 	local function ApplyOpenVisualOptimization(dashboardOpen)
-		local shouldCut3D = dashboardOpen or (Config.BlackScreen == true) -- [SỬA] BoostFps không làm đen/đứng khung hình 3D khi đóng bảng
-		local shouldCutLayer = shouldCut3D or (Config.BoostFps == true) -- [THÊM MỚI]
+		local shouldCut3D = dashboardOpen or (Config.BlackScreen == true)
+		local shouldCutLayer = shouldCut3D or (Config.BoostFps == true)
 		pcall(function()
-			RunService:Set3dRenderingEnabled(not shouldCut3D) -- [SỬA]
+			RunService:Set3dRenderingEnabled(not shouldCut3D)
 		end)
 		pcall(function()
 			local pgui = LocalPlayer:FindFirstChild("PlayerGui")
 			local rb = pgui and pgui:FindFirstChild("RollBrawl")
 			local cutLayer = rb and rb:FindFirstChild("CutLayer")
 			if cutLayer and cutLayer:IsA("GuiObject") then
-				cutLayer.Visible = not shouldCutLayer -- [SỬA]
+				cutLayer.Visible = not shouldCutLayer
 			end
 		end)
 	end
@@ -8019,14 +9181,12 @@ local function BuildRuntimeUI()
 			DashboardCorner.CornerRadius = UDim.new(0, 14)
 
 			PulseStatusDot(Theme.Button)
-			-- Chạy song song toàn bộ pha mở bảng + làm mờ nền xung quanh + tối ưu FPS
-			TweenObj(Dashboard, { Position = dashboardOpenPos, Size = UDim2.fromOffset(640, 470) }, smoothInfo) -- [SỬA] khớp chiều cao 470px
+			TweenObj(Dashboard, { Position = dashboardOpenPos, Size = UDim2.fromOffset(640, 470) }, smoothInfo)
 			TweenObj(DashboardCorner, { CornerRadius = UDim.new(0, 24) }, smoothInfo)
 			TweenObj(BlurEffect, { Size = 22 }, smoothInfo)
 			TweenObj(BlurDimOverlay, { BackgroundTransparency = 0.34 }, smoothInfo)
 			ApplyOpenVisualOptimization(true)
 		else
-			-- Chạy song song pha thu bảng về đúng vị trí Icon Logo + tắt làm mờ + khôi phục đồ họa theo Config.BoostFps
 			local closeTw = TweenObj(Dashboard, { Position = iconPos, Size = collapsedDashSize }, smoothInfo)
 			TweenObj(DashboardCorner, { CornerRadius = UDim.new(0, 14) }, smoothInfo)
 			TweenObj(BlurEffect, { Size = 0 }, smoothInfo)
@@ -8058,7 +9218,6 @@ local function BuildRuntimeUI()
 		end
 	end
 
-	-- [THÊM MỚI] Kéo di chuyển tự do Icon Logo LENNOX (kéo >6px = đổi vị trí; bấm <6px = mở bảng Dashboard)
 	local logoDragging, logoMoved, logoDragStart, logoStartPos = false, false, nil, nil
 	LogoToggleBtn.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -8112,12 +9271,10 @@ local function BuildRuntimeUI()
 		ToggleDashboard(false)
 	end)
 
-	-- Mở bảng Dashboard ngay khi khởi tạo xong
 	task.defer(function()
 		SetDashboardOpen(true)
 	end)
 
-	-- [THÊM MỚI] Hàm gắn ảnh pixel thật (hỗ trợ cả ảnh đơn ReplicatedStorage.Images lẫn cắt khung Atlas)
 	local function ApplySpriteInfo(imgLabel, spriteInfo, fallbackKey)
 		local assetId = nil
 		local rx, ry, rw, rh = 0, 0, 0, 0
@@ -8142,7 +9299,6 @@ local function BuildRuntimeUI()
 		return false
 	end
 
-	-- [SỬA] Cập nhật 1 ô chỉ số (đã bỏ hiển thị +delta xanh lá góc dưới-phải)
 	local function UpdateMetricCard(card, textVal)
 		SetFittedText(card.Value, textVal, card.ValMax, card.ValMin, card.BaseW)
 
@@ -8156,7 +9312,6 @@ local function BuildRuntimeUI()
 		end
 	end
 
-	-- [THÊM MỚI] Định dạng 1 cột Inventory theo nhóm [DIV] / [SEC] / [LIM] kèm số lượng xN
 	local INV_RARITY_ORDER = {
 		{ Tag = "DIV", Color = "#FFD740" },
 		{ Tag = "SEC", Color = "#F472B6" },
@@ -8179,7 +9334,7 @@ local function BuildRuntimeUI()
 				end
 			end
 		end
-		SetFittedText(colUI.Header, string.format("%s (%s)", titlePrefix, FormatNumber(total)), 14, 9, colUI.Width or 190) -- [SỬA]
+		SetFittedText(colUI.Header, string.format("%s (%s)", titlePrefix, FormatNumber(total)), 14, 9, colUI.Width or 190)
 		if total == 0 then
 			colUI.Body.Text = "<font color=\"#64748B\">None</font>"
 			return
@@ -8194,7 +9349,6 @@ local function BuildRuntimeUI()
 		colUI.Body.Text = table.concat(linesOut, "\n")
 	end
 
-	-- Đồng bộ dữ liệu từ ScriptStorage lên giao diện mỗi giây
 	local function SyncRuntimeUI()
 		local pd = ScriptStorage.PlayerData
 		local st = ScriptStorage.Stats or {}
@@ -8202,14 +9356,12 @@ local function BuildRuntimeUI()
 		local sessSec = TimeTracker:GetSessionSeconds()
 		local totalSec = TimeTracker:GetTotalAccountSeconds(pd.InGamePlaytime)
 
-		SetFittedText(LiveTimeLabel, string.format("Session: %s | Total: %s", FormatClock(sessSec), FormatClock(totalSec)), 14, 8, 330) -- [SỬA]
+		SetFittedText(LiveTimeLabel, string.format("Session: %s | Total: %s", FormatClock(sessSec), FormatClock(totalSec)), 14, 8, 330)
 
-		-- TASK chỉ giữ đúng 1 dòng trạng thái chính gọn gàng
 		local rawTask = tostring(ScriptStorage.CurrentTask or "Idle")
 		local firstLine = rawTask:gsub("<[^>]+>", ""):match("^[^\n]+") or rawTask
-		SetFittedText(MainTaskBodyLabel, firstLine, 17, 9, taskTextW) -- [SỬA]
+		SetFittedText(MainTaskBodyLabel, firstLine, 17, 9, taskTextW)
 
-		-- Cập nhật toàn bộ 10 ô chỉ số
 		local gemsNow = tonumber(pd.Gems) or 0
 		local oreNow = tonumber(pd.Ore) or 0
 		local crestsNow = tonumber(pd.CrestTokens) or 0
@@ -8219,24 +9371,22 @@ local function BuildRuntimeUI()
 		local bestWaveNow = tonumber(pd.BestWave) or 0
 		local scrollsTbl = pd.Scrolls or (snap and snap.Scrolls) or {}
 
-		UpdateMetricCard(StoryMetric, tostring(pd.BestStoryText or "1-1")) -- [SỬA]
-		UpdateMetricCard(WaveMetric, FormatNumber(bestWaveNow)) -- [SỬA]
-		UpdateMetricCard(LevelMetric, FormatNumber(levelNow)) -- [SỬA]
-		UpdateMetricCard(PowerMetric, FormatNumber(powerNow)) -- [SỬA]
-		UpdateMetricCard(GemsMetric, FormatNumber(gemsNow)) -- [SỬA]
-		UpdateMetricCard(OreMetric, FormatNumber(oreNow)) -- [SỬA]
-		UpdateMetricCard(ScrollsMetric, string.format("%d/%d/%d", tonumber(scrollsTbl.l) or 0, tonumber(scrollsTbl.m) or 0, tonumber(scrollsTbl.s) or 0)) -- [SỬA]
-		UpdateMetricCard(EggsMetric, string.format("%d/%d/%d", tonumber(ScriptStorage.PetEggsCount) or 0, tonumber(ScriptStorage.BeastEggsCount) or 0, tonumber(ScriptStorage.WinterEggsCount) or 0)) -- [SỬA]
-		UpdateMetricCard(MythicMetric, FormatNumber(mythicNow)) -- [SỬA]
-		UpdateMetricCard(CrestsMetric, FormatNumber(crestsNow)) -- [SỬA]
+		UpdateMetricCard(StoryMetric, tostring(pd.BestStoryText or "1-1"))
+		UpdateMetricCard(WaveMetric, FormatNumber(bestWaveNow))
+		UpdateMetricCard(LevelMetric, FormatNumber(levelNow))
+		UpdateMetricCard(PowerMetric, FormatNumber(powerNow))
+		UpdateMetricCard(GemsMetric, FormatNumber(gemsNow))
+		UpdateMetricCard(OreMetric, FormatNumber(oreNow))
+		UpdateMetricCard(ScrollsMetric, string.format("%d/%d/%d", tonumber(scrollsTbl.l) or 0, tonumber(scrollsTbl.m) or 0, tonumber(scrollsTbl.s) or 0))
+		UpdateMetricCard(EggsMetric, string.format("%d/%d/%d", tonumber(ScriptStorage.PetEggsCount) or 0, tonumber(ScriptStorage.BeastEggsCount) or 0, tonumber(ScriptStorage.WinterEggsCount) or 0))
+		UpdateMetricCard(MythicMetric, FormatNumber(mythicNow))
+		UpdateMetricCard(CrestsMetric, FormatNumber(crestsNow))
 
-		-- Cập nhật khung Inventory 3 cột
 		local inv = ScriptStorage.InventorySummary or {}
 		UpdateInventoryColumn(InvHeroesCol, "HEROES", inv.Heroes)
 		UpdateInventoryColumn(InvPetsCol, "PETS", inv.Pets)
 		UpdateInventoryColumn(InvGearCol, "GEAR", inv.Gear)
 
-		-- Đồng bộ màu chấm trạng thái
 		local low = firstLine:lower()
 		local accent = Theme.Green
 		if low:find("fell") or low:find("error") or low:find("paused") or low:find("defeat") then
@@ -8248,15 +9398,14 @@ local function BuildRuntimeUI()
 		end
 		StatusDot.BackgroundColor3 = accent
 
-		-- Cập nhật thanh đếm phiên ở giữa footer
-		local statsRich = string.format( -- [SỬA] bỏ TEAM CHANGES
+		local statsRich = string.format(
 			"SUMMONS <font color=\"#FFFFFF\">%s</font> • WINS <font color=\"#6EE262\">%s</font> • LOSSES <font color=\"#F87171\">%s</font> • DROPS <font color=\"#FFD740\">%s</font>",
 			FormatNumber(st.SummonsDone or 0),
 			FormatNumber(st.Wins or 0),
 			FormatNumber(st.Losses or 0),
 			FormatNumber(#ScriptStorage.RareDropsSession)
 		)
-		SetFittedText(SessionStatsLabel, statsRich, 13, 6, 332) -- [SỬA] giữ nguyên khung 344x24, cho chữ tự to tối đa vừa khung
+		SetFittedText(SessionStatsLabel, statsRich, 13, 6, 332)
 	end
 
 	return {
@@ -8289,42 +9438,41 @@ local function BuildRuntimeUI()
 	}
 end
 
--- [SỬA] Bộ tối ưu CPU/GPU toàn diện: BoostFps tắt sạch hiệu ứng 2D/3D, hạt nổ, bóng đổ, chất liệu, cắt cảnh & âm thanh (KHÔNG màn đen); BlackScreen tắt dựng hình 3D + phủ màn đen
-local function ApplyBloxStyleBoostFps(connBucket) -- [SỬA]
-	if Config.BlackScreen then -- [THÊM MỚI]
-		pcall(function() -- [THÊM MỚI]
-			RunService:Set3dRenderingEnabled(false) -- [THÊM MỚI]
-		end) -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+local function ApplyBloxStyleBoostFps(connBucket)
+	if Config.BlackScreen then
+		pcall(function()
+			RunService:Set3dRenderingEnabled(false)
+		end)
+	end
 
-	local muteAllAudio = (Config.BoostFps == true) or (Config._LegacyMuteSFX == true) -- [SỬA] BoostFps tự tắt toàn bộ âm thanh gây lag ở tốc độ 50x
-	local function silenceSoundInst(inst) -- [THÊM MỚI]
-		if inst:IsA("Sound") then -- [THÊM MỚI]
-			pcall(function() -- [THÊM MỚI]
-				inst.Volume = 0 -- [THÊM MỚI]
-				inst.Playing = false -- [THÊM MỚI]
-				inst:Stop() -- [THÊM MỚI]
-			end) -- [THÊM MỚI]
-		elseif inst:IsA("SoundGroup") then -- [THÊM MỚI]
-			pcall(function() -- [THÊM MỚI]
-				inst.Volume = 0 -- [THÊM MỚI]
-			end) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	local muteAllAudio = (Config.BoostFps == true) or (Config._LegacyMuteSFX == true)
+	local function silenceSoundInst(inst)
+		if inst:IsA("Sound") then
+			pcall(function()
+				inst.Volume = 0
+				inst.Playing = false
+				inst:Stop()
+			end)
+		elseif inst:IsA("SoundGroup") then
+			pcall(function()
+				inst.Volume = 0
+			end)
+		end
+	end
 
-	if muteAllAudio then -- [SỬA]
-		for _, root in ipairs({ ReplicatedStorage, SoundService, workspace, LocalPlayer:FindFirstChild("PlayerGui") }) do -- [SỬA]
-			if root then -- [THÊM MỚI]
-				pcall(function() -- [THÊM MỚI]
-					for _, inst in ipairs(root:GetDescendants()) do -- [SỬA]
-						silenceSoundInst(inst) -- [SỬA]
-					end -- [SỬA]
-				end) -- [THÊM MỚI]
-				if type(connBucket) == "table" then -- [THÊM MỚI] chặn mọi Sound mới phát sinh trong trận
-					table.insert(connBucket, root.DescendantAdded:Connect(silenceSoundInst)) -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [SỬA]
+	if muteAllAudio then
+		for _, root in ipairs({ ReplicatedStorage, SoundService, workspace, LocalPlayer:FindFirstChild("PlayerGui") }) do
+			if root then
+				pcall(function()
+					for _, inst in ipairs(root:GetDescendants()) do
+						silenceSoundInst(inst)
+					end
+				end)
+				if type(connBucket) == "table" then
+					table.insert(connBucket, root.DescendantAdded:Connect(silenceSoundInst))
+				end
+			end
+		end
 	end
 
 	if not Config.BoostFps then
@@ -8335,16 +9483,16 @@ local function ApplyBloxStyleBoostFps(connBucket) -- [SỬA]
 		Lighting.GlobalShadows = false
 		Lighting.FogEnd = 9000000000
 		Lighting.FogStart = 9000000000
-		Lighting.Brightness = 0 -- [SỬA] tắt tính toán chiếu sáng động
+		Lighting.Brightness = 0
 		Lighting.EnvironmentDiffuseScale = 0
 		Lighting.EnvironmentSpecularScale = 0
-		if typeof(sethiddenproperty) == "function" then -- [THÊM MỚI] hạ công nghệ ánh sáng xuống mức nhẹ nhất
-			pcall(sethiddenproperty, Lighting, "Technology", Enum.Technology.Compatibility) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
+		if typeof(sethiddenproperty) == "function" then
+			pcall(sethiddenproperty, Lighting, "Technology", Enum.Technology.Compatibility)
+		end
 	end)
 	pcall(function()
 		settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
-		settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level04 -- [THÊM MỚI] giảm chi tiết lưới 3D tối đa
+		settings().Rendering.MeshPartDetailLevel = Enum.MeshPartDetailLevel.Level04
 	end)
 	pcall(function()
 		local terrain = workspace.Terrain
@@ -8365,77 +9513,85 @@ local function ApplyBloxStyleBoostFps(connBucket) -- [SỬA]
 				desc.Density = 0
 				desc.Glare = 0
 				desc.Haze = 0
-			elseif desc:IsA("Clouds") or desc:IsA("PostEffect") or desc:IsA("Sky") then -- [SỬA]
-				if desc:IsA("Sky") then -- [THÊM MỚI]
-					desc.CelestialBodiesShown = false -- [THÊM MỚI]
-					desc.StarCount = 0 -- [THÊM MỚI]
-				else -- [THÊM MỚI]
-					desc.Enabled = false -- [SỬA]
-				end -- [THÊM MỚI]
+			elseif desc:IsA("Clouds") or desc:IsA("PostEffect") or desc:IsA("Sky") then
+				if desc:IsA("Sky") then
+					desc.CelestialBodiesShown = false
+					desc.StarCount = 0
+				else
+					desc.Enabled = false
+				end
 			end
 		end)
 	end
 
-	local function strip3DLagInst(inst) -- [THÊM MỚI] tắt toàn bộ hạt nổ, tia sáng, bóng đổ, chất liệu & decal 3D gây tụt FPS
-		pcall(function() -- [THÊM MỚI]
-			if inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Beam") or inst:IsA("Sparkles") or inst:IsA("Smoke") or inst:IsA("Fire") then -- [THÊM MỚI]
-				inst.Enabled = false -- [THÊM MỚI]
-			elseif inst:IsA("Explosion") then -- [THÊM MỚI]
-				inst.BlastPressure = 1 -- [THÊM MỚI]
-				inst.BlastRadius = 1 -- [THÊM MỚI]
-				inst.Visible = false -- [THÊM MỚI]
-			elseif inst:IsA("BasePart") then -- [THÊM MỚI]
-				inst.CastShadow = false -- [THÊM MỚI]
-				inst.Reflectance = 0 -- [THÊM MỚI]
-				inst.Material = Enum.Material.SmoothPlastic -- [THÊM MỚI]
-			elseif inst:IsA("Decal") or inst:IsA("Texture") then -- [THÊM MỚI]
-				inst.Transparency = 1 -- [THÊM MỚI]
-			elseif inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight") then -- [THÊM MỚI]
-				inst.Enabled = false -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end) -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	pcall(function() -- [THÊM MỚI]
-		for _, inst in ipairs(workspace:GetDescendants()) do -- [THÊM MỚI]
-			strip3DLagInst(inst) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		if type(connBucket) == "table" then -- [THÊM MỚI] tự động chặn hiệu ứng 3D mới sinh ra trong suốt phiên treo máy
-			table.insert(connBucket, workspace.DescendantAdded:Connect(strip3DLagInst)) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end) -- [THÊM MỚI]
+	local function strip3DLagInst(inst)
+		pcall(function()
+			if inst:IsA("ParticleEmitter") or inst:IsA("Trail") or inst:IsA("Beam") or inst:IsA("Sparkles") or inst:IsA("Smoke") or inst:IsA("Fire") then
+				inst.Enabled = false
+			elseif inst:IsA("Explosion") then
+				inst.BlastPressure = 1
+				inst.BlastRadius = 1
+				inst.Visible = false
+			elseif inst:IsA("BasePart") then
+				inst.CastShadow = false
+				inst.Reflectance = 0
+				inst.Material = Enum.Material.SmoothPlastic
+			elseif inst:IsA("Decal") or inst:IsA("Texture") then
+				inst.Transparency = 1
+			elseif inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight") then
+				inst.Enabled = false
+			end
+		end)
+	end
+	pcall(function()
+		for _, inst in ipairs(workspace:GetDescendants()) do
+			strip3DLagInst(inst)
+		end
+		if type(connBucket) == "table" then
+			table.insert(connBucket, workspace.DescendantAdded:Connect(strip3DLagInst))
+		end
+	end)
 
-	pcall(function() -- [SỬA] khóa cứng CutLayer.Visible = false (chặn game tự bật lại băng ngang Cut-In mỗi lần tướng tung chiêu!)
-		local pgui = LocalPlayer:FindFirstChild("PlayerGui") -- [THÊM MỚI]
-		local rb = pgui and pgui:FindFirstChild("RollBrawl") -- [THÊM MỚI]
-		local cutLayer = rb and rb:FindFirstChild("CutLayer") -- [THÊM MỚI]
-		if cutLayer and cutLayer:IsA("GuiObject") then -- [THÊM MỚI]
-			cutLayer.Visible = false -- [THÊM MỚI]
-			if type(connBucket) == "table" then -- [THÊM MỚI]
-				table.insert(connBucket, cutLayer:GetPropertyChangedSignal("Visible"):Connect(function() -- [THÊM MỚI]
-					if Config.BoostFps and cutLayer.Visible then -- [THÊM MỚI]
-						cutLayer.Visible = false -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end)) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end) -- [THÊM MỚI]
+	pcall(function()
+		local pgui = LocalPlayer:FindFirstChild("PlayerGui")
+		local rb = pgui and pgui:FindFirstChild("RollBrawl")
+		local function lockHiddenGui(obj)
+			if obj and obj:IsA("GuiObject") then
+				obj.Visible = false
+				if type(connBucket) == "table" then
+					table.insert(connBucket, obj:GetPropertyChangedSignal("Visible"):Connect(function()
+						if Config.BoostFps and obj.Visible then
+							obj.Visible = false
+						end
+					end))
+				end
+			end
+		end
+		if rb then
+			lockHiddenGui(rb:FindFirstChild("CutLayer"))
+			local stage = rb:FindFirstChild("Stage")
+			local shaker = stage and stage:FindFirstChild("Shaker")
+			if shaker then
+				lockHiddenGui(shaker:FindFirstChild("Front"))
+				lockHiddenGui(shaker:FindFirstChild("Dim"))
+				lockHiddenGui(shaker:FindFirstChild("Top"))
+			end
+		end
+	end)
 
-	DebugLog("FPS", "BoostFps enabled (All Effects, Particles, Shadows, Cutscenes & Audio Disabled - Normal Screen)") -- [SỬA]
+	DebugLog("FPS", "BoostFps enabled (All Effects, Particles, Shadows, Cutscenes & Audio Disabled - Normal Screen)")
 end
 
--- ============================================================================
--- 12. KHỞI CHẠY HỆ THỐNG ĐA LUỒNG & DỌN DẸP TÀI NGUYÊN
--- ============================================================================
 local Connections = {}
 local RuntimeUI = nil
 
-local function IsInstanceAlive() -- [THÊM MỚI] đảm bảo mọi luồng nền tự dừng ngay nếu có phiên mới hơn vừa khởi chạy
-	return ScriptStorage.Running and (Env.__LENNOX_APL_BOOT_ID == MyBootToken) -- [THÊM MỚI]
-end -- [THÊM MỚI]
+local function IsInstanceAlive()
+	return ScriptStorage.Running and (Env.__LENNOX_APL_BOOT_ID == MyBootToken)
+end
 
 local InstanceController = {}
 function InstanceController:Stop()
-	ScriptStorage.Running = false -- [SỬA] luôn cưỡng bức hạ cờ & dọn UI kể cả khi Stop được gọi lúc đang khởi tạo dở
+	ScriptStorage.Running = false
 	DebugLog("INFO", "Stopping LENNOX Kaitun instance...")
 	TimeTracker:PersistIfDue(true, ScriptStorage.PlayerData.InGamePlaytime)
 	for _, conn in ipairs(Connections) do
@@ -8445,12 +9601,12 @@ function InstanceController:Stop()
 	end
 	table.clear(Connections)
 	if RuntimeUI then
-		pcall(RuntimeUI.RestoreRendering) -- [SỬA]
+		pcall(RuntimeUI.RestoreRendering)
 		if RuntimeUI.ScreenGui and RuntimeUI.ScreenGui.Parent then
-			pcall(function() RuntimeUI.ScreenGui:Destroy() end) -- [SỬA]
+			pcall(function() RuntimeUI.ScreenGui:Destroy() end)
 		end
 	end
-	SweepDestroyAllLennoxHuds(nil) -- [THÊM MỚI] bảo đảm không sót bất kỳ khung UI mồ côi nào
+	SweepDestroyAllLennoxHuds(nil)
 end
 
 Env.__LENNOX_APL_INSTANCE = InstanceController
@@ -8459,11 +9615,11 @@ if game.PlaceId ~= TARGET_PLACE_ID then
 	DebugLog("WARN", string.format("PlaceId (%d) differs from root PlaceId (%d)", game.PlaceId, TARGET_PLACE_ID))
 end
 
-if typeof(setfpscap) == "function" and Config.FpsCap then -- [SỬA] dùng Config.FpsCap cấp ngoài
+if typeof(setfpscap) == "function" and Config.FpsCap then
 	pcall(setfpscap, Config.FpsCap)
 end
 
-ApplyBloxStyleBoostFps(Connections) -- [SỬA] áp dụng BoostFps / BlackScreen và gắn bộ lọc chặn hiệu ứng & âm thanh mới phát sinh
+ApplyBloxStyleBoostFps(Connections)
 
 TimeTracker:Init()
 if not VerifyLicenseKey() then
@@ -8471,16 +9627,15 @@ if not VerifyLicenseKey() then
 	return
 end
 
-if not IsInstanceAlive() then -- [THÊM MỚI] nếu trong lúc VerifyLicenseKey đã có bản mới hơn khởi chạy thì tự dừng ngay, không vẽ UI chồng!
-	return -- [THÊM MỚI]
-end -- [THÊM MỚI]
+if not IsInstanceAlive() then
+	return
+end
 RuntimeUI = BuildRuntimeUI()
-if not IsInstanceAlive() then -- [THÊM MỚI]
-	InstanceController:Stop() -- [THÊM MỚI]
-	return -- [THÊM MỚI]
-end -- [THÊM MỚI]
+if not IsInstanceAlive() then
+	InstanceController:Stop()
+	return
+end
 
--- Phím tắt đóng/mở bảng Dashboard giống hệt Kaitun Blox Fruits (RightControl / Insert)
 table.insert(
 	Connections,
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
@@ -8492,7 +9647,6 @@ table.insert(
 	end)
 )
 
--- Chống AFK (Anti-AFK)
 if Config.General.AntiAfk then
 	table.insert(
 		Connections,
@@ -8506,39 +9660,38 @@ if Config.General.AntiAfk then
 	)
 end
 
--- Tự động Rejoin bền bỉ khi mất kết nối / văng game (Error 256 / 277 / 1030 trên giả lập đám mây)
 if Config.General.AutoRejoinOnKick then
-	local lastReconnectAttempt = -9999 -- [THÊM MỚI]
-	local function TryReconnectIfDisconnected(reasonText) -- [THÊM MỚI] tự thử kết nối lại lặp mỗi 12s nếu lần Teleport đầu gặp nghẽn mạng / server bảo trì
-		if not IsInstanceAlive() then -- [THÊM MỚI]
-			return -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		local nowClk = os.clock() -- [THÊM MỚI]
-		if (nowClk - lastReconnectAttempt) < 10.0 then -- [THÊM MỚI]
-			return -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		lastReconnectAttempt = nowClk -- [THÊM MỚI]
-		DebugLog("WARN", "Disconnect detected (" .. tostring(reasonText or "ErrorPrompt") .. ") -> Reconnecting...") -- [THÊM MỚI]
-		TimeTracker:PersistIfDue(true, ScriptStorage.PlayerData.InGamePlaytime) -- [THÊM MỚI]
-		pcall(function() -- [THÊM MỚI]
-			GuiService:ClearError() -- [THÊM MỚI]
-		end) -- [THÊM MỚI]
-		pcall(function() -- [THÊM MỚI]
-			TeleportService:Teleport(TARGET_PLACE_ID, LocalPlayer) -- [THÊM MỚI]
-		end) -- [THÊM MỚI]
-	end -- [THÊM MỚI]
+	local lastReconnectAttempt = -9999
+	local function TryReconnectIfDisconnected(reasonText)
+		if not IsInstanceAlive() then
+			return
+		end
+		local nowClk = os.clock()
+		if (nowClk - lastReconnectAttempt) < 10.0 then
+			return
+		end
+		lastReconnectAttempt = nowClk
+		DebugLog("WARN", "Disconnect detected (" .. tostring(reasonText or "ErrorPrompt") .. ") -> Reconnecting...")
+		TimeTracker:PersistIfDue(true, ScriptStorage.PlayerData.InGamePlaytime)
+		pcall(function()
+			GuiService:ClearError()
+		end)
+		pcall(function()
+			TeleportService:Teleport(TARGET_PLACE_ID, LocalPlayer)
+		end)
+	end
 
 	table.insert(
 		Connections,
 		GuiService.ErrorMessageChanged:Connect(function(msg)
-			if IsInstanceAlive() and type(msg) == "string" and #msg > 0 then -- [SỬA]
-				task.delay(4, function() -- [SỬA]
-					TryReconnectIfDisconnected(msg) -- [SỬA]
+			if IsInstanceAlive() and type(msg) == "string" and #msg > 0 then
+				task.delay(4, function()
+					TryReconnectIfDisconnected(msg)
 				end)
 			end
 		end)
 	)
-	table.insert( -- [THÊM MỚI] bắt thêm trường hợp Teleport bị lỗi nối tiếp
+	table.insert(
 		Connections,
 		TeleportService.TeleportInitFailed:Connect(function(_, teleportResult, errorMessage)
 			if IsInstanceAlive() then
@@ -8548,149 +9701,143 @@ if Config.General.AutoRejoinOnKick then
 			end
 		end)
 	)
-	task.spawn(function() -- [THÊM MỚI] vòng canh gác mỗi 12s: nếu bảng Disconnected (256/277/1030) vẫn còn treo trên màn hình thì tự bấm Reconnect lại tới khi vào được!
-		while IsInstanceAlive() do -- [THÊM MỚI]
-			task.wait(12.0) -- [THÊM MỚI]
-			if not IsInstanceAlive() then -- [THÊM MỚI]
-				break -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			local hasErr = false -- [THÊM MỚI]
-			local errLabel = "" -- [THÊM MỚI]
-			pcall(function() -- [THÊM MỚI]
-				local gm = GuiService:GetErrorMessage() -- [THÊM MỚI]
-				if type(gm) == "string" and #gm > 0 then -- [THÊM MỚI]
-					hasErr = true -- [THÊM MỚI]
-					errLabel = gm -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-				if not hasErr then -- [THÊM MỚI]
-					local pGui = CoreGui:FindFirstChild("RobloxPromptGui") -- [THÊM MỚI]
-					local pOv = pGui and pGui:FindFirstChild("promptOverlay") -- [THÊM MỚI]
-					local ePr = pOv and pOv:FindFirstChild("ErrorPrompt") -- [THÊM MỚI]
-					if ePr and ePr:IsA("GuiObject") and ePr.Visible then -- [THÊM MỚI]
-						hasErr = true -- [THÊM MỚI]
-						errLabel = "CoreGui.ErrorPrompt" -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end) -- [THÊM MỚI]
-			if hasErr then -- [THÊM MỚI]
-				TryReconnectIfDisconnected(errLabel) -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end) -- [THÊM MỚI]
+	task.spawn(function()
+		while IsInstanceAlive() do
+			task.wait(12.0)
+			if not IsInstanceAlive() then
+				break
+			end
+			local hasErr = false
+			local errLabel = ""
+			pcall(function()
+				local gm = GuiService:GetErrorMessage()
+				if type(gm) == "string" and #gm > 0 then
+					hasErr = true
+					errLabel = gm
+				end
+				if not hasErr then
+					local pGui = CoreGui:FindFirstChild("RobloxPromptGui")
+					local pOv = pGui and pGui:FindFirstChild("promptOverlay")
+					local ePr = pOv and pOv:FindFirstChild("ErrorPrompt")
+					if ePr and ePr:IsA("GuiObject") and ePr.Visible then
+						hasErr = true
+						errLabel = "CoreGui.ErrorPrompt"
+					end
+				end
+			end)
+			if hasErr then
+				TryReconnectIfDisconnected(errLabel)
+			end
+		end
+	end)
 end
 
--- Luồng 1: Đồng bộ giao diện LENNOX 1 giây/lần (luồng sạch, không bao giờ require Module game)
 task.spawn(function()
-	while IsInstanceAlive() do -- [SỬA]
+	while IsInstanceAlive() do
 		pcall(RuntimeUI.SyncRuntimeUI)
 		task.wait(1.0)
 	end
 end)
 
--- [THÊM MỚI] Luồng 2A (DataBridgeThread): Luồng riêng biệt đọc ReplicatorClient + ReplicatedStorage.Shared.*
--- Tuyệt đối cách ly quyền luồng (không chạm Lennox_HUD, writefile hay HttpRequest), chỉ xuất ảnh chụp bảng Lua thuần vào ScriptStorage!
 task.spawn(function()
-	while IsInstanceAlive() do -- [SỬA]
+	while IsInstanceAlive() do
 		local okSnap, errSnap = pcall(RunDataBridgeSnapshot)
 		if not okSnap then
 			DebugLogEvery("bridge.err", "WARN", "DataBridge snapshot error: " .. tostring(errSnap), 30)
 		end
-		task.wait(0.6) -- [SỬA] tăng tốc đồng bộ ảnh chụp dữ liệu lên 0.6s/lần để các phân hệ phản ứng tức thì
+		task.wait(0.4)
 	end
 end)
 
--- [SỬA] Luồng 2B (KaitunWorkerThread): Luồng Executor sạch gọi Remotes, lưu TimeTracker, chạy 10 phân hệ Kaitun & gửi Discord Webhook
 task.spawn(function()
 	BuildRemoteIndex()
-	-- [THÊM MỚI] Bắt trực tiếp gói tin Remotes.Battle để kích hoạt Ultimate (en>=100) & Kỹ năng Trang bị (gearready) ở độ trễ 0ms (có chống dội gói tin 0.45s giảm tải cho 4 clone Cloud Phone)!
-	local battleRemote = ResolvedRemotes.BattleEvent -- [THÊM MỚI]
-	if battleRemote and battleRemote:IsA("RemoteEvent") then -- [THÊM MỚI]
-		local lastSpecialCastByUnit = {} -- [THÊM MỚI] chống bắn lặp gói Special khi chiêu nhiều hit ở tốc độ 50x
-		local lastGearCastByKey = {} -- [THÊM MỚI] chống bắn lặp gói GearAbility
-		table.insert(Connections, battleRemote.OnClientEvent:Connect(function(kind, payload) -- [THÊM MỚI]
-			if not IsInstanceAlive() or not Config.General.AutoFarm or not Config.Combat.AutoBattleAndSpecial then -- [SỬA]
-				return -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			if type(payload) ~= "table" then -- [THÊM MỚI]
-				return -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-			local nowEv = os.clock() -- [THÊM MỚI]
-			if kind == "hit" and (tonumber(payload.en) or 0) >= 100 and payload.src then -- [THÊM MỚI]
-				local srcKey = tostring(payload.src) -- [THÊM MỚI]
-				if (nowEv - (lastSpecialCastByUnit[srcKey] or 0)) >= 0.45 then -- [THÊM MỚI]
-					local snapNow = ScriptStorage.LiveSnapshot -- [THÊM MỚI]
-					if snapNow and snapNow.TeamEntityIds and snapNow.TeamEntityIds[payload.src] then -- [THÊM MỚI]
-						lastSpecialCastByUnit[srcKey] = nowEv -- [THÊM MỚI]
-						InvokeGameAction("CastSpecial", payload.src) -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			elseif kind == "gearready" and payload.on == true and payload.id and payload.item then -- [THÊM MỚI]
-				local gCastKey = tostring(payload.id) .. ":" .. tostring(payload.item) -- [THÊM MỚI]
-				if (nowEv - (lastGearCastByKey[gCastKey] or 0)) >= 0.45 then -- [THÊM MỚI]
-					lastGearCastByKey[gCastKey] = nowEv -- [THÊM MỚI]
-					InvokeGameAction("GearAbilityEvent", payload.id, payload.item) -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end)) -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	-- [THÊM MỚI] Bắt tức thì 0ms ngay khi Secret Boss Golden Sky Emperor xuất hiện (qua Remote hoặc tín hiệu mở HUD.SecretOffer)
-	local lastInstantSbClock = 0 -- [THÊM MỚI]
-	local function engageSecretBossNow() -- [THÊM MỚI]
-		if not ScriptStorage.Running or not Config.General.AutoFarm then -- [THÊM MỚI]
-			return -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		local nowClk = os.clock() -- [THÊM MỚI]
-		if (nowClk - lastInstantSbClock) < 0.8 then -- [THÊM MỚI]
-			return -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		lastInstantSbClock = nowClk -- [THÊM MỚI]
-		ScriptStorage.PlayerData.SecretBossModalOpen = true -- [THÊM MỚI]
-		ScriptStorage.Stats.SecretBossActive = true -- [THÊM MỚI] đánh dấu phiên đánh Secret Boss ngay từ 0ms
-		ScriptStorage.Stats.LastSecretBossEngageClock = nowClk -- [THÊM MỚI]
-		ScriptStorage.Stats.LastSecretBossHpRatio = 1.0 -- [THÊM MỚI]
-		ScriptStorage.Stats.SecretBossFights = ScriptStorage.Stats.SecretBossFights + 1 -- [THÊM MỚI]
-		SetTask("Secret Boss Golden Sky Emperor appeared -> Instant FIGHT (0ms)!", "SecretBoss", "Drops: Golden Dragon Cannon (Divine) & Mantle") -- [THÊM MỚI]
-		task.spawn(function() -- [THÊM MỚI]
-			InvokeGameAction("SecretBossAction", "fight") -- [THÊM MỚI]
-		end) -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	local secretRemote = ResolvedRemotes.SecretBossAction -- [THÊM MỚI]
-	if secretRemote and secretRemote:IsA("RemoteEvent") then -- [THÊM MỚI]
-		table.insert(Connections, secretRemote.OnClientEvent:Connect(function() -- [THÊM MỚI]
-			engageSecretBossNow() -- [THÊM MỚI]
-		end)) -- [THÊM MỚI]
-	end -- [THÊM MỚI]
-	pcall(function() -- [THÊM MỚI]
-		local pgui = LocalPlayer:FindFirstChild("PlayerGui") -- [THÊM MỚI]
-		local rb = pgui and pgui:FindFirstChild("RollBrawl") -- [THÊM MỚI]
-		local hud = rb and rb:FindFirstChild("HUD") -- [THÊM MỚI]
-		local function bindSecretOfferFrame(inst) -- [THÊM MỚI]
-			if inst and inst.Name == "SecretOffer" and inst:IsA("GuiObject") then -- [THÊM MỚI]
-				table.insert(Connections, inst:GetPropertyChangedSignal("Visible"):Connect(function() -- [THÊM MỚI]
-					if IsGuiVisible(inst) then -- [THÊM MỚI]
-						engageSecretBossNow() -- [THÊM MỚI]
-					end -- [THÊM MỚI]
-				end)) -- [THÊM MỚI]
-				if IsGuiVisible(inst) then -- [THÊM MỚI]
-					engageSecretBossNow() -- [THÊM MỚI]
-				end -- [THÊM MỚI]
-			end -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-		if hud then -- [THÊM MỚI]
-			bindSecretOfferFrame(hud:FindFirstChild("SecretOffer")) -- [THÊM MỚI]
-			table.insert(Connections, hud.ChildAdded:Connect(bindSecretOfferFrame)) -- [THÊM MỚI]
-		end -- [THÊM MỚI]
-	end) -- [THÊM MỚI]
+	local battleRemote = ResolvedRemotes.BattleEvent
+	if battleRemote and battleRemote:IsA("RemoteEvent") then
+		local lastSpecialCastByUnit = {}
+		local lastGearCastByKey = {}
+		table.insert(Connections, battleRemote.OnClientEvent:Connect(function(kind, payload)
+			if not IsInstanceAlive() or not Config.General.AutoFarm or not Config.Combat.AutoBattleAndSpecial then
+				return
+			end
+			if type(payload) ~= "table" then
+				return
+			end
+			local nowEv = os.clock()
+			if kind == "hit" and (tonumber(payload.en) or 0) >= 100 and payload.src then
+				local srcKey = tostring(payload.src)
+				if (nowEv - (lastSpecialCastByUnit[srcKey] or 0)) >= 0.45 then
+					local snapNow = ScriptStorage.LiveSnapshot
+					if snapNow and snapNow.TeamEntityIds and snapNow.TeamEntityIds[payload.src] then
+						lastSpecialCastByUnit[srcKey] = nowEv
+						InvokeGameAction("CastSpecial", payload.src)
+					end
+				end
+			elseif kind == "gearready" and payload.on == true and payload.id and payload.item then
+				local gCastKey = tostring(payload.id) .. ":" .. tostring(payload.item)
+				if (nowEv - (lastGearCastByKey[gCastKey] or 0)) >= 0.45 then
+					lastGearCastByKey[gCastKey] = nowEv
+					InvokeGameAction("GearAbilityEvent", payload.id, payload.item)
+				end
+			end
+		end))
+	end
+	local lastInstantSbClock = 0
+	local function engageSecretBossNow()
+		if not ScriptStorage.Running or not Config.General.AutoFarm then
+			return
+		end
+		local nowClk = os.clock()
+		if (nowClk - lastInstantSbClock) < 0.8 then
+			return
+		end
+		lastInstantSbClock = nowClk
+		ScriptStorage.PlayerData.SecretBossModalOpen = true
+		ScriptStorage.Stats.SecretBossActive = true
+		ScriptStorage.Stats.LastSecretBossEngageClock = nowClk
+		ScriptStorage.Stats.LastSecretBossHpRatio = 1.0
+		ScriptStorage.Stats.SecretBossFights = ScriptStorage.Stats.SecretBossFights + 1
+		SetTask("Secret Boss Golden Sky Emperor appeared -> Instant FIGHT (0ms)!", "SecretBoss", "Drops: Golden Dragon Cannon (Divine) & Mantle")
+		task.spawn(function()
+			InvokeGameAction("SecretBossAction", "fight")
+		end)
+	end
+	local secretRemote = ResolvedRemotes.SecretBossAction
+	if secretRemote and secretRemote:IsA("RemoteEvent") then
+		table.insert(Connections, secretRemote.OnClientEvent:Connect(function()
+			engageSecretBossNow()
+		end))
+	end
+	pcall(function()
+		local pgui = LocalPlayer:FindFirstChild("PlayerGui")
+		local rb = pgui and pgui:FindFirstChild("RollBrawl")
+		local hud = rb and rb:FindFirstChild("HUD")
+		local function bindSecretOfferFrame(inst)
+			if inst and inst.Name == "SecretOffer" and inst:IsA("GuiObject") then
+				table.insert(Connections, inst:GetPropertyChangedSignal("Visible"):Connect(function()
+					if IsGuiVisible(inst) then
+						engageSecretBossNow()
+					end
+				end))
+				if IsGuiVisible(inst) then
+					engageSecretBossNow()
+				end
+			end
+		end
+		if hud then
+			bindSecretOfferFrame(hud:FindFirstChild("SecretOffer"))
+			table.insert(Connections, hud.ChildAdded:Connect(bindSecretOfferFrame))
+		end
+	end)
 	LastWebhookSentClock = os.clock()
 
-	while IsInstanceAlive() do -- [SỬA]
+	while IsInstanceAlive() do
 		if not KeyState.Valid then
 			SetTask("License session expired or revoked: " .. tostring(KeyState.Message), "KeyGuard", "Paused until valid key")
 			task.wait(5)
 		else
 			pcall(RefreshLiveGameState)
 			TimeTracker:PersistIfDue(false, ScriptStorage.PlayerData.InGamePlaytime)
-			pcall(ProcessPendingRareWebhooks) -- [THÊM MỚI] gửi cảnh báo nổ Divine/Secret tức thì trên luồng sạch
+			pcall(ProcessPendingRareWebhooks)
 
 			if Config.General.AutoFarm then
 				local okTick, errTick = pcall(RunKaitunTick)
@@ -8701,10 +9848,10 @@ task.spawn(function()
 				SetTask("Auto-Farm paused by user (Click 'Paused' pill on Dashboard to resume)", "Paused", "Idle")
 			end
 
-			if Config.Webhook.Enabled and Config.Webhook.Interval > 0 and #tostring(Config.Webhook.URL or "") > 0 and (os.clock() - LastWebhookSentClock) >= Config.Webhook.Interval then -- [SỬA] chỉ gửi định kỳ khi Interval > 0
+			if Config.Webhook.Enabled and Config.Webhook.Interval > 0 and #tostring(Config.Webhook.URL or "") > 0 and (os.clock() - LastWebhookSentClock) >= Config.Webhook.Interval then
 				LastWebhookSentClock = os.clock()
 				task.spawn(function()
-					SendStatusWebhook() -- [SỬA] gọi thẳng webhook báo cáo định kỳ
+					SendStatusWebhook()
 				end)
 			end
 
@@ -8713,12 +9860,11 @@ task.spawn(function()
 	end
 end)
 
--- Luồng 3: Heartbeat kiểm tra giới hạn Tab / chống samehwid khi bật hệ thống Key
 if KEY_CONFIG.Enabled then
 	task.spawn(function()
-		while IsInstanceAlive() do -- [SỬA]
+		while IsInstanceAlive() do
 			task.wait(KEY_CONFIG.HeartbeatSeconds)
-			if IsInstanceAlive() then -- [SỬA]
+			if IsInstanceAlive() then
 				pcall(SendKeyHeartbeat)
 			end
 		end
