@@ -249,6 +249,7 @@ local DEFAULT_CONFIG = {
 			"Glacier Leash",
 			"Gun Devil's Maw",
 		},
+		Items = {},
 		Crests = {
 			"Void Monarch",
 			"Celestial Sovereign",
@@ -256,6 +257,14 @@ local DEFAULT_CONFIG = {
 			"Twin Dragon Sovereign",
 			"Drums of Liberation",
 		},
+	},
+
+	AutoTrade = {
+		Enabled = false,
+		Role = "Sender",
+		Holders = {},
+		Items = {},
+		MinStackTrigger = 20,
 	},
 
 	General = {
@@ -456,6 +465,61 @@ if type(RawUserConfig) == "table" then
 	end
 	if type(RawUserConfig.Lock) == "table" then
 		Config.KeepList = MergeTables(Config.KeepList, RawUserConfig.Lock)
+		if #RawUserConfig.Lock > 0 then
+			Config.KeepList.Heroes = type(Config.KeepList.Heroes) == "table" and Config.KeepList.Heroes or {}
+			Config.KeepList.Pets = type(Config.KeepList.Pets) == "table" and Config.KeepList.Pets or {}
+			Config.KeepList.Gear = type(Config.KeepList.Gear) == "table" and Config.KeepList.Gear or {}
+			Config.KeepList.Items = type(Config.KeepList.Items) == "table" and Config.KeepList.Items or {}
+			for i = 1, #RawUserConfig.Lock do
+				local entry = RawUserConfig.Lock[i]
+				if type(entry) == "string" and #entry > 0 then
+					table.insert(Config.KeepList.Heroes, entry)
+					table.insert(Config.KeepList.Pets, entry)
+					table.insert(Config.KeepList.Gear, entry)
+					table.insert(Config.KeepList.Items, entry)
+				end
+			end
+		end
+	end
+	if type(RawUserConfig.AutoTrade) == "table" then
+		local rawAt = RawUserConfig.AutoTrade
+		if type(rawAt.Enabled) == "boolean" then
+			Config.AutoTrade.Enabled = rawAt.Enabled
+		end
+		if type(rawAt.Role) == "string" and #rawAt.Role > 0 then
+			local rl = string.lower(rawAt.Role)
+			if rl == "holder" or rl == "receiver" then
+				Config.AutoTrade.Role = "Holder"
+			elseif rl == "off" or rl == "none" then
+				Config.AutoTrade.Role = "Off"
+				Config.AutoTrade.Enabled = false
+			else
+				Config.AutoTrade.Role = "Sender"
+			end
+		end
+		if type(rawAt.Holders) == "table" then
+			local hCopy = {}
+			for i = 1, #rawAt.Holders do
+				local hv = rawAt.Holders[i]
+				if (type(hv) == "string" and #hv > 0) or type(hv) == "number" then
+					table.insert(hCopy, hv)
+				end
+			end
+			Config.AutoTrade.Holders = hCopy
+		end
+		if type(rawAt.Items) == "table" then
+			local itCopy = {}
+			for i = 1, #rawAt.Items do
+				local iv = rawAt.Items[i]
+				if type(iv) == "string" and #iv > 0 then
+					table.insert(itCopy, iv)
+				end
+			end
+			Config.AutoTrade.Items = itCopy
+		end
+		if tonumber(rawAt.MinStackTrigger) then
+			Config.AutoTrade.MinStackTrigger = math.max(1, math.floor(tonumber(rawAt.MinStackTrigger)))
+		end
 	end
 	local rawSummonTbl = (type(RawUserConfig.Summon) == "table" and RawUserConfig.Summon)
 		or (type(RawUserConfig.SummonAndRoll) == "table" and RawUserConfig.SummonAndRoll)
@@ -616,6 +680,91 @@ local KEY_CONFIG = {
 		PAID_HWID = { Label = "HWID UNLIMITED", MaxTabs = -1, RequiresHwid = true },
 		LIFETIME = { Label = "LIFETIME VIP", MaxTabs = -1, RequiresHwid = true },
 	},
+}
+
+local TRADE_COORDINATOR = {
+	BaseUrl = "",
+	SecretKey = "LENNOX_CHANGE_THIS_TRADE_SECRET",
+	HolderHeartbeatSeconds = 45,
+	HolderPollSeconds = 8,
+	SenderPollSeconds = 12,
+	MaxServerPlayersForJoin = 21,
+	PostTradeHopMinPlayers = 20,
+	LeaseSeconds = 180,
+	TradeTimeoutSeconds = 45,
+	BatchCooldownSeconds = 2.5,
+}
+
+local AUTO_TRADE_HIGH_VALUE = {
+	HeroStacks = {
+		sc_soulking = true,
+		sc_contractqueen = true,
+		sc_despair = true,
+		sc_herox = true,
+		sc_moonfang = true,
+		sc_lioness = true,
+	},
+	Pets = {
+		frost_chimera = true,
+		pet_dragon = true,
+		aurora_wolf = true,
+		pet_bj_ten = true,
+		pet_queen = true,
+	},
+	Gear = {
+		eq_sb_cannon = true,
+		eq_sb_mantle = true,
+		eq_n2_scythe = true,
+		eq_sb_throne = true,
+		eq_ed_flail = true,
+		eq_wb_carapace = true,
+		eq_wb_breaker = true,
+		eq_en_fan = true,
+		eq_ew_scythe = true,
+		eq_el_lance = true,
+		eq_ef_fang = true,
+		eq_v2_katana = true,
+		eq_c2_staff = true,
+		eq_s2_bat = true,
+		eq_gb_hand = true,
+		glacier_leash = true,
+		eq_sk_bulwark = true,
+		eq_vd_eclipse = true,
+		eq_tw_scythe = true,
+		eq_gl_staff = true,
+		eq_rd_maw = true,
+		eq_vd_cape = true,
+		eq_sk_cloak = true,
+		eq_vd_hand = true,
+		eq_sk_rose = true,
+		eq_vd_crown = true,
+		eq_sk_sword = true,
+		eq_vd_behelit = true,
+		eq_sk_crown = true,
+		eq_vd_staff = true,
+		eq_sk_gauntlet = true,
+		eq_tw_bow = true,
+		eq_tw_pendant = true,
+		eq_tw_mantle = true,
+		eq_tw_claws = true,
+		eq_sb_robe = true,
+		eq_el_plate = true,
+		eq_s2_hat = true,
+		eq_gb_cloak = true,
+		eq_v2_knuckle = true,
+		eq_sb_halo = true,
+		eq_en_gauntlet = true,
+		eq_bl_lanza = true,
+		eq_ed_crown = true,
+		eq_sl_crown = true,
+		eq_wb_revolver = true,
+		eq_ew_mane = true,
+		eq_sb_gauntlet = true,
+		eq_c2_blade = true,
+	},
+	MinPetRarityAuto = 5,
+	MinGearRarityAuto = 6,
+	MinCharmRarityAuto = 3,
 }
 
 local KeyState = {
@@ -1098,6 +1247,8 @@ local REMOTE_MAP = {
 	ExchangeCancel = { ExactPath = "Remotes.Exchange/Cancel" },
 	ExchangeRefresh = { ExactPath = "Remotes.Exchange/Refresh" },
 	GiftAction = { ExactPath = "Remotes.Gift" },
+	TradeAction = { ExactPath = "Remotes.Trade" },
+	TradeEvent = { ExactPath = "Remotes.TradeEv" },
 	PixelmasClaim = { ExactPath = "Remotes.PixelmasClaim" },
 	PixelmasBuy = { ExactPath = "Remotes.PixelmasBuy" },
 	PixelmasCrystal = { ExactPath = "Remotes.PixelmasCrystal" },
@@ -1158,7 +1309,7 @@ local function InvokeGameAction(actionKey, ...)
 	local args = { ... }
 	local argCount = select("#", ...)
 	if remote:IsA("RemoteFunction") then
-		local ok, res, res2, res3 = pcall(function()
+		local ok, res, res2, res3, res4 = pcall(function()
 			return remote:InvokeServer(table.unpack(args, 1, argCount))
 		end)
 		if ok and type(res) == "table" and res.ok == false and res.msg ~= nil then
@@ -1168,7 +1319,7 @@ local function InvokeGameAction(actionKey, ...)
 				DebugLogEvery("rem." .. tostring(actionKey) .. "." .. subCmd, "WARN", string.format("Remote %s(%s) refused: %s", tostring(actionKey), subCmd, tostring(res.msg)), 30)
 			end
 		end
-		return ok, res, res2, res3
+		return ok, res, res2, res3, res4
 	elseif remote:IsA("RemoteEvent") then
 		local ok, err = pcall(function()
 			remote:FireServer(table.unpack(args, 1, argCount))
@@ -1315,6 +1466,7 @@ local function InitDataBridgeModules()
 	ensureMod("ExchangeFlags", shared, "ExchangeFlags")
 	ensureMod("ExchangeGuidePrices", shared, "ExchangeGuidePrices")
 	ensureMod("ExchangeUI", client, "ExchangeUI")
+	ensureMod("TradeItems", shared, "TradeItems")
 	return mods
 end
 
@@ -1464,16 +1616,16 @@ local function RecordTargetPowerGate(gateKey, powerAtFail, bossHpRatio, teamSig)
 		return
 	end
 	local basePwr = math.max(1, math.floor(tonumber(powerAtFail) or (ScriptStorage.PlayerData and ScriptStorage.PlayerData.Power) or 1))
-	local mult = 1.12
+	local mult = 1.09
 	if type(bossHpRatio) == "number" and bossHpRatio > 0 and bossHpRatio <= 1 then
 		if bossHpRatio <= 0.15 then
-			mult = 1.05
+			mult = 1.04
 		elseif bossHpRatio <= 0.35 then
-			mult = 1.12
+			mult = 1.09
 		elseif bossHpRatio <= 0.60 then
-			mult = 1.22
+			mult = 1.15
 		else
-			mult = 1.35
+			mult = 1.22
 		end
 	end
 	local reqPwr = math.max(basePwr + 500, math.floor(basePwr * mult + 0.5))
@@ -1743,6 +1895,23 @@ local function RunDataBridgeSnapshot()
 		DesiredCrestSkip = nil,
 		FoundationMythicCount = 0,
 		GearUpgradeSteps = 0,
+		TradeOk = (data.tradeOk ~= false),
+		PaidOk = (data.paidOk == true),
+		TradeVerifyBlocked = (type(data.verify) == "table" and data.verify.Trade == true),
+		GearBagCount = 0,
+		GearBagCap = 360,
+		GearBagFree = 360,
+		PetBagCount = 0,
+		PetBagCap = 200,
+		PetBagFree = 200,
+		KeepWbBag = false,
+		KeepLootBag = false,
+		KeepPetEgg = false,
+		KeepBeastEgg = false,
+		KeepWinterEgg = false,
+		KeepCharmCapsule = false,
+		KeepMythicToken = false,
+		TradePlan = nil,
 	}
 
 	snap.RawPassOwn = {}
@@ -2859,7 +3028,7 @@ local function RunDataBridgeSnapshot()
 				local shiny = (Pets and type(Pets.IsShiny) == "function" and SafeFnResult(Pets.IsShiny, p) == true) or (p.sh == true)
 				local stars = math.floor(tonumber(p.st) or 0)
 				local locked = (p.lk == true)
-				local quality = (Pets and type(Pets.Quality) == "function" and tonumber(SafeFnResult(Pets.Quality, p))) or 1
+				local quality = (Pets and type(Pets.Quality) == "function" and tonumber(SafeFnResult(Pets.Quality, pKey, p.s))) or 0.5
 				local isEq = (uidStr == snap.EquippedPetUid)
 				local passiveStatCount = 0
 				if type(pDef) == "table" and type(pDef.passive) == "table" and type(pDef.passive.stats) == "table" then
@@ -2868,13 +3037,31 @@ local function RunDataBridgeSnapshot()
 					end
 				end
 
-				local pPrioIdx = petPrio[string.lower(pName)]
-				local score = (rIdx * 1000000)
-					+ (passiveStatCount * 80000)
-					+ (pPrioIdx and ((50 - pPrioIdx) * 15000) or 0)
-					+ (shiny and 450000 or 0)
-					+ (stars * 60000)
-					+ math.floor(quality * 2000)
+				local PET_SKILL_MULT = {
+					pet_dragon = 1.12,
+					frost_chimera = 1.12,
+					pet_bj_ten = 1.08,
+					aurora_wolf = 1.08,
+					pet_queen = 1.08,
+					sleigh_deer = 1.05,
+					drift_hare = 1.05,
+					pet_bj_slug = 1.03,
+					pet_wheel = 1.03,
+					frost_mammoth = 1.03,
+					pet_bj_horse = 1.03,
+				}
+				local realTeamPwr = 0
+				if Meta and type(Meta.TeamPower) == "function" then
+					local proxyData = setmetatable({ petId = uidStr, petSkinOn = {} }, { __index = data })
+					local okTp, tpVal = SafeFnCall(Meta.TeamPower, proxyData)
+					if okTp and tonumber(tpVal) and tonumber(tpVal) > 0 then
+						realTeamPwr = tonumber(tpVal)
+					end
+				end
+				local skillMult = PET_SKILL_MULT[pKey] or (rIdx >= 6 and 1.12 or (rIdx >= 5 and 1.08 or 1.00))
+				local score = (realTeamPwr > 0)
+					and math.floor((realTeamPwr * skillMult * 100) + (rIdx * 50000) + (shiny and 25000 or 0) + (stars * 10000) + (quality * 1000))
+					or ((rIdx * 1000000) + (passiveStatCount * 140000) + (shiny and 350000 or 0) + (stars * 80000) + math.floor(quality * 250000))
 
 				local pRec = {
 					Uid = uidStr,
@@ -2905,7 +3092,7 @@ local function RunDataBridgeSnapshot()
 				local isLimitedPet = (rIdx < 5) and ((type(pDef) == "table" and pDef.limited == true) or string.lower(tostring(rName)) == "limited")
 				pRec.IsLimited = isLimitedPet
 				pRec.KeepByUser = keepByUser
-				if (rIdx >= 4 or isLimitedPet or keepByUser) and not locked then
+				if (rIdx >= 5 or isLimitedPet or (rIdx >= 4 and shiny)) and not keepByUser and not locked then
 					table.insert(snap.PetsToLock, uidStr)
 				end
 				RegisterRareFingerprint("pet:" .. uidStr, "Pet", pName, isLimitedPet and "Limited" or rName)
@@ -2937,7 +3124,7 @@ local function RunDataBridgeSnapshot()
 			return a.Score > b.Score
 		end)
 		local topPet = group[1]
-		if topPet and not topPet.Locked and not lockUidSet[topPet.Uid] and (topPet.RarityIdx >= 4 or META_DB.Pets[topPet.Name] ~= nil) then
+		if topPet and not topPet.Locked and not topPet.KeepByUser and not lockUidSet[topPet.Uid] and (topPet.RarityIdx >= 4 or META_DB.Pets[topPet.Name] ~= nil) then
 			lockUidSet[topPet.Uid] = true
 			table.insert(snap.PetsToLock, topPet.Uid)
 		end
@@ -2945,18 +3132,29 @@ local function RunDataBridgeSnapshot()
 
 	snap.PetFusePairs = {}
 	local fuseReservedUids = {}
+	local senderTradePetMap = {}
+	if type(Config.AutoTrade) == "table" and Config.AutoTrade.Enabled == true and Config.AutoTrade.Role == "Sender" and type(Config.AutoTrade.Items) == "table" then
+		for _, itName in ipairs(Config.AutoTrade.Items) do
+			if type(itName) == "string" and #itName > 0 then
+				senderTradePetMap[string.lower(itName)] = true
+			end
+		end
+	end
 	for _, group in pairs(petsBySpecies) do
 		if #group >= 2 then
 			local host = group[1]
-			if host.RarityIdx < 4 and not host.IsLimited and not host.KeepByUser and host.Stars < maxPetStars then
+			if host.RarityIdx <= 4 and not host.IsLimited and not host.KeepByUser and host.Stars < maxPetStars then
 				local hostRemainingRoom = maxPetStars - host.Stars
 				for i = #group, 2, -1 do
 					local fodder = group[i]
-					if hostRemainingRoom > 0 and not fodder.Locked and not lockUidSet[fodder.Uid] and not fuseReservedUids[fodder.Uid] and fodder.RarityIdx < 4 and not fodder.IsLimited and fodder.Stars == 0 and not fodder.Equipped and not fodder.KeepByUser then
+					local fodderReservedForTrade = senderTradePetMap[string.lower(fodder.Name)] or senderTradePetMap[string.lower(fodder.Key)] or senderTradePetMap["mythicpet"]
+					local canUnlockMythicFodder = (fodder.RarityIdx == 4) and (not fodder.Shiny) and (not fodder.IsLimited) and (not fodder.KeepByUser) and (not fodderReservedForTrade)
+					local lockOk = (not fodder.Locked and not lockUidSet[fodder.Uid]) or canUnlockMythicFodder
+					if hostRemainingRoom > 0 and lockOk and not fuseReservedUids[fodder.Uid] and fodder.RarityIdx <= 4 and not fodder.Shiny and not fodder.IsLimited and fodder.Stars == 0 and not fodder.Equipped and fodder.Uid ~= snap.BestPetUid and not fodder.KeepByUser and not fodderReservedForTrade then
 						fuseReservedUids[host.Uid] = true
 						fuseReservedUids[fodder.Uid] = true
 						hostRemainingRoom = hostRemainingRoom - 1
-						local pairObj = { TargetUid = host.Uid, FodderUid = fodder.Uid, Name = host.Name }
+						local pairObj = { TargetUid = host.Uid, FodderUid = fodder.Uid, FodderLocked = fodder.Locked, Name = host.Name }
 						table.insert(snap.PetFusePairs, pairObj)
 						if not snap.PetFusePair then
 							snap.PetFusePair = pairObj
@@ -2978,7 +3176,7 @@ local function RunDataBridgeSnapshot()
 			for _, exEntry in ipairs(exList) do
 				local exUid = tostring(type(exEntry) == "table" and (exEntry.uid or exEntry.id or "") or exEntry)
 				local pr = petByUid[exUid]
-				if pr and (pr.RarityIdx >= 4 or pr.IsLimited or pr.KeepByUser or META_DB.Pets[pr.Name] ~= nil) then
+				if pr and not pr.KeepByUser and not fuseReservedUids[pr.Uid] and (pr.RarityIdx >= 5 or pr.IsLimited or (pr.RarityIdx >= 4 and pr.Shiny)) then
 					if not pr.Locked and not lockUidSet[pr.Uid] then
 						lockUidSet[pr.Uid] = true
 						table.insert(snap.PetsToLock, pr.Uid)
@@ -3038,6 +3236,7 @@ local function RunDataBridgeSnapshot()
 	end
 
 	local activeCharmKey = ""
+	snap.BenchCharmUnequipUids = {}
 	if Pets and type(Pets.SkinKeys) == "table" and type(Pets.Eggs) == "function" then
 		local curSkin = (#snap.EquippedPetUid > 0 and type(Pets.SkinOn) == "function" and SafeFnResult(Pets.SkinOn, data, snap.EquippedPetUid)) or ""
 		activeCharmKey = tostring(curSkin or "")
@@ -3054,6 +3253,18 @@ local function RunDataBridgeSnapshot()
 		local curBoost, curRar = getCharmScore(activeCharmKey)
 		local bestKey, bestBoost, bestRar = nil, curBoost, curRar
 		bestOwnedCharmRarity = curRar
+		if type(data.petSkinOn) == "table" and type(data.petBag) == "table" then
+			for pUid, wornSk in pairs(data.petSkinOn) do
+				local pUidStr = tostring(pUid)
+				if pUidStr ~= snap.EquippedPetUid and type(wornSk) == "string" and #wornSk > 0 and data.petBag[pUid] ~= nil then
+					table.insert(snap.BenchCharmUnequipUids, pUidStr)
+					local _, wRar = getCharmScore(wornSk)
+					if wRar > bestOwnedCharmRarity then
+						bestOwnedCharmRarity = wRar
+					end
+				end
+			end
+		end
 		for _, sk in ipairs(Pets.SkinKeys) do
 			if type(sk) == "string" then
 				local okOwn, ownCnt = SafeFnCall(Pets.Eggs, data, "psk_" .. sk)
@@ -3612,7 +3823,7 @@ local function RunDataBridgeSnapshot()
 				gearByType[gType] = gearByType[gType] or {}
 				table.insert(gearByType[gType], gRec)
 
-				local isSpecial = keepGearByUser or (rIdx >= 6) or (gradeId == "X") or (type(gDef) == "table" and (gDef.limited or gDef.secret or gDef.divine))
+				local isSpecial = (not keepGearByUser) and ((rIdx >= 6) or (gradeId == "X") or (type(gDef) == "table" and (gDef.limited or gDef.secret or gDef.divine)))
 				if isSpecial and not locked then
 					table.insert(snap.GearToLock, gIdStr)
 				end
@@ -3792,12 +4003,14 @@ local function RunDataBridgeSnapshot()
 	local minMainTeamRarity = math.huge
 	local minMainTeamGradeAtFloor = math.huge
 	local minMainTeamGradeAll = math.huge
+	local mainTeamGearLvSum = 0
 	for _, tk in ipairs(snap.CurrentTeam4) do
 		local slots = heroSlots[tk] or {}
 		for sIdx = 1, 2 do
 			local g = slots[sIdx] and gearById[slots[sIdx]] or nil
 			if g then
 				filledTeamGearSlots = filledTeamGearSlots + 1
+				mainTeamGearLvSum = mainTeamGearLvSum + (tonumber(g.UpgradeLevel) or 0)
 				if g.Score < minMainTeamGearScore then
 					minMainTeamGearScore = g.Score
 				end
@@ -3827,6 +4040,10 @@ local function RunDataBridgeSnapshot()
 	mainTeamFilledSlots = filledTeamGearSlots
 	mainTeamMinGearRarity = minMainTeamRarity
 	mainTeamMinGearScore = (minMainTeamGearScore == math.huge) and 0 or minMainTeamGearScore
+	if type(snap.TeamSig) == "string" and #snap.TeamSig > 0 then
+		snap.TeamSig = snap.TeamSig .. "|G=" .. tostring(mainTeamMythicCount) .. ":" .. tostring(mainTeamGearLvSum)
+		ScriptStorage.Stats.CurrentTeamSig = snap.TeamSig
+	end
 
 	local function keepTiersWithTwoStepGap(floorGradeScore)
 		local cutoff = (tonumber(floorGradeScore) or 0) - 2
@@ -4064,6 +4281,7 @@ local function RunDataBridgeSnapshot()
 		local bestReplay = nil
 		local bestClearedScore = -1
 		local bestClearedStage = 0
+		snap.StoryStarsMap = {}
 		for diffId = 1, 4 do
 			local diffOk = (diffId == 1)
 			if diffId > 1 and type(Story.DiffUnlocked) == "function" then
@@ -4088,6 +4306,7 @@ local function RunDataBridgeSnapshot()
 							stars = tonumber(sf)
 						end
 					end
+					snap.StoryStarsMap[tostring(st) .. ":" .. tostring(diffId)] = stars
 					if stars > 0 then
 						local clrScore = (diffId * 1000) + st
 						if clrScore > bestClearedScore then
@@ -4112,8 +4331,12 @@ local function RunDataBridgeSnapshot()
 								bestPush = { Stage = st, DiffId = diffId, DiffName = diffName, RecPower = recPwr, IsEggFarm = false, IsReplay = false }
 							end
 						elseif stars > 0 then
-							if stars < 3 and diffId == 1 and not bestEggFarm and snap.Power >= (recPwr * 1.15) and not stGated then
-								bestEggFarm = { Stage = st, DiffId = diffId, DiffName = diffName, RecPower = recPwr, IsEggFarm = true, IsReplay = false }
+							local starGateKey = "story3s:" .. tostring(st) .. ":" .. tostring(diffId)
+							local starGated = IsTargetPowerGated(starGateKey, snap.Power, snap.TeamSig)
+							if stars < 3 and snap.Power >= (recPwr * 1.25) and (not stGated) and (not starGated) then
+								if (not bestEggFarm) or (recPwr < bestEggFarm.RecPower) then
+									bestEggFarm = { Stage = st, DiffId = diffId, DiffName = diffName, RecPower = recPwr, IsEggFarm = true, IsReplay = false, CurStars = stars }
+								end
 							end
 							if snap.Power >= (recPwr * 0.90) and not stGated then
 								local replayScore = (recPwr * 1000) + (st * 10) + diffId
@@ -4906,53 +5129,47 @@ local function RunDataBridgeSnapshot()
 			if not hasFreshQuotes then return bestAsk, forSale, guideP end
 			local qObj = (type(rawQ.Quotes) == "table") and rawQ.Quotes[itemKey] or nil
 			local mObj = (type(rawQ.Markets) == "table") and rawQ.Markets[itemKey] or nil
-			local objs = {}
-			if type(mObj) == "table" then table.insert(objs, mObj) end
-			if type(qObj) == "table" then table.insert(objs, qObj) end
-			if type(qObj) == "number" and qObj > 0 then guideP = qObj end
-			for _, obj in ipairs(objs) do
-				if type(ExchangeContract) == "table" then
-					if bestAsk <= 0 and type(ExchangeContract.BestAsk) == "function" then
-						local okA, vA = SafeFnCall(ExchangeContract.BestAsk, obj)
-						if okA and tonumber(vA) and tonumber(vA) > 0 then bestAsk = math.floor(tonumber(vA)) end
-					end
-					if forSale <= 0 and type(ExchangeContract.ForSale) == "function" then
-						local okF, vF = SafeFnCall(ExchangeContract.ForSale, obj)
-						if okF and tonumber(vF) and tonumber(vF) > 0 then forSale = math.floor(tonumber(vF)) end
-					end
-					if (bestAsk <= 0 or forSale <= 0) and type(ExchangeContract.ReadMarket) == "function" then
-						local okM, parsedM = SafeFnCall(ExchangeContract.ReadMarket, obj)
-						if okM and type(parsedM) == "table" then
-							if bestAsk <= 0 then
-								local pa = tonumber(parsedM.BestAsk or parsedM.bestAsk or parsedM.ask or parsedM.Ask)
-								if not pa and type(ExchangeContract.BestAsk) == "function" then pa = tonumber(SafeFnResult(ExchangeContract.BestAsk, parsedM)) end
-								if pa and pa > 0 then bestAsk = math.floor(pa) end
-							end
-							if forSale <= 0 then
-								local pf = tonumber(parsedM.ForSale or parsedM.forSale or parsedM.supply or parsedM.count)
-								if not pf and type(ExchangeContract.ForSale) == "function" then pf = tonumber(SafeFnResult(ExchangeContract.ForSale, parsedM)) end
-								if pf and pf > 0 then forSale = math.floor(pf) end
-							end
-						end
-					end
-					if type(ExchangeContract.ReadQuote) == "function" then
-						local okRq, rq = SafeFnCall(ExchangeContract.ReadQuote, obj)
-						if okRq and type(rq) == "table" then
-							local gp = tonumber(rq.Price or rq.price or rq.Guide or rq.guide or rq.Avg or rq.avg or rq.Recent or rq.recent)
-							if gp and gp > 0 then guideP = math.floor(gp) end
-						end
-					end
+			local bpObj = (type(rawQ.BestPrices) == "table") and rawQ.BestPrices[itemKey] or nil
+			if not bpObj and type(mObj) == "table" and type(mObj.BestPrices) == "table" then
+				bpObj = mObj.BestPrices
+			end
+
+			local liveGuide = (type(qObj) == "number" and qObj > 0) and math.floor(qObj) or 0
+			local mktItem = (type(mObj) == "table" and type(mObj.Market) == "table" and type(mObj.Market.Item) == "table") and mObj.Market.Item or nil
+			local itemPrice = (mktItem and tonumber(mktItem.Price) and tonumber(mktItem.Price) > 0) and math.floor(tonumber(mktItem.Price)) or liveGuide
+			local itemTrades = (mktItem and tonumber(mktItem.Trades)) and math.floor(tonumber(mktItem.Trades)) or 0
+			local gByGrade = (type(mObj) == "table" and type(mObj.GuideByGrade) == "table") and mObj.GuideByGrade or nil
+			local g0Raw = gByGrade and (gByGrade[0] or gByGrade["0"] or gByGrade[1] or gByGrade["1"]) or nil
+			local g0Price = (tonumber(g0Raw) and tonumber(g0Raw) > 0) and math.floor(tonumber(g0Raw)) or 0
+
+			local baseLive = 0
+			if g0Price > 0 and itemPrice > 0 then
+				baseLive = math.min(g0Price, itemPrice)
+			elseif g0Price > 0 then
+				baseLive = g0Price
+			elseif itemPrice > 0 then
+				baseLive = itemPrice
+			end
+			if baseLive > 0 then
+				guideP = baseLive
+			elseif liveGuide > 0 then
+				guideP = liveGuide
+			end
+
+			if type(bpObj) == "table" and type(bpObj.Asks) == "table" and type(ExchangeContract) == "table" then
+				if type(ExchangeContract.BestAsk) == "function" then
+					local okA, vA = SafeFnCall(ExchangeContract.BestAsk, bpObj, 0, 0)
+					if okA and tonumber(vA) and tonumber(vA) > 0 then bestAsk = math.floor(tonumber(vA)) end
 				end
-				if bestAsk <= 0 then
-					local da = tonumber(obj.BestAsk or obj.bestAsk or obj.bestPrice or obj.BestPrice or obj.ask or obj.Ask or (type(obj.Market) == "table" and (obj.Market.BestAsk or obj.Market.bestAsk or obj.Market.ask)))
-					if da and da > 0 then bestAsk = math.floor(da) end
+				if type(ExchangeContract.ForSale) == "function" then
+					local okF, vF = SafeFnCall(ExchangeContract.ForSale, bpObj, 0, 0)
+					if okF and tonumber(vF) and tonumber(vF) > 0 then forSale = math.floor(tonumber(vF)) end
 				end
-				if forSale <= 0 then
-					local df = tonumber(obj.ForSale or obj.forSale or obj.supply or obj.Supply or (type(obj.Market) == "table" and (obj.Market.ForSale or obj.Market.forSale)))
-					if df and df > 0 then forSale = math.floor(df) end
-				end
-				local dg = tonumber(obj.GuidePrice or obj.guidePrice or obj.Guide or obj.guide or obj.RecentAvg or obj.recentAvg or obj.Price or obj.price or obj.avg)
-				if dg and dg > 0 then guideP = math.floor(dg) end
+			end
+
+			if bestAsk <= 0 and baseLive > 0 and (itemTrades > 0 or liveGuide > 0) then
+				bestAsk = math.max(1, math.floor(baseLive * 1.04))
+				forSale = math.max(1, itemTrades)
 			end
 			return bestAsk, forSale, guideP
 		end
@@ -5105,12 +5322,12 @@ local function RunDataBridgeSnapshot()
 					local itemKey = tostring(o.ItemKey or o.itemKey or "")
 					local hasReturns = (o.HasReturns == true)
 						or (filled > 0)
-						or (status == "filled" or status == "complete" or status == "completed" or status == "cancelled" or status == "canceled" or status == "expired")
+						or (status == "closed" or status == "filled" or status == "complete" or status == "completed" or status == "cancelled" or status == "canceled" or status == "expired")
 						or ((tonumber(o.Uncollected) or tonumber(o.Claimable) or tonumber(o.Refund) or tonumber(o.ReturnGems) or tonumber(o.ReturnQty) or 0) > 0)
 					if hasReturns and #oid > 0 then
 						table.insert(collectIds, oid)
 					end
-					local isClosed = (status == "filled" or status == "complete" or status == "completed" or status == "cancelled" or status == "canceled" or status == "expired")
+					local isClosed = (status == "closed" or status == "filled" or status == "complete" or status == "completed" or status == "cancelled" or status == "canceled" or status == "expired")
 					if not isClosed then
 						activeOfferCount = activeOfferCount + 1
 						if side == "buy" then
@@ -5154,7 +5371,7 @@ local function RunDataBridgeSnapshot()
 			end
 			local groupLimits = type(exData.GroupLimits) == "table" and exData.GroupLimits or {}
 			local curLimits = type(exData.Limits) == "table" and exData.Limits or {}
-			local paidOk = (snap.PaidGems or 0) > 0
+			local paidOk = (snap.PaidOk == true) or ((snap.PaidGems or 0) > 0)
 			local function isItemTradeEligible(info)
 				if type(info) ~= "table" or type(info.Key) ~= "string" or activeBuyKeys[info.Key] or addedKeySet[info.Key] then
 					return false
@@ -5170,7 +5387,7 @@ local function RunDataBridgeSnapshot()
 					if type(rawLim) == "number" then
 						grpUsed = rawLim
 					elseif type(rawLim) == "table" then
-						grpUsed = tonumber(rawLim.used or rawLim.count or rawLim.n or rawLim[1]) or 0
+						grpUsed = tonumber(rawLim.Used or rawLim.used or rawLim.count or rawLim.n or rawLim[1]) or 0
 					end
 					if grpUsed >= grpLim then return false end
 				end
@@ -5487,6 +5704,320 @@ local function RunDataBridgeSnapshot()
 			Heroes = finalizeGroup(heroMap),
 			Pets = finalizeGroup(petMap),
 			Gear = finalizeGroup(gearMap),
+		}
+	end)
+
+	RunBridgeSection("AutoTradePlan", function()
+		local TradeItems = M.TradeItems
+		local gCap = 360
+		if Meta and type(Meta.BagCap) == "function" then
+			local okGc, resGc = SafeFnCall(Meta.BagCap, data)
+			if okGc and tonumber(resGc) and tonumber(resGc) > 0 then
+				gCap = math.floor(tonumber(resGc))
+			end
+		end
+		local gCnt = #ownedGearList
+		snap.GearBagCount = gCnt
+		snap.GearBagCap = gCap
+		snap.GearBagFree = math.max(0, gCap - gCnt)
+
+		local pCap = 200
+		if Pets and type(Pets.Cap) == "function" then
+			local okPc, resPc = SafeFnCall(Pets.Cap, data)
+			if okPc and tonumber(resPc) and tonumber(resPc) > 0 then
+				pCap = math.floor(tonumber(resPc))
+			end
+		end
+		local pCnt = #ownedPets
+		local pRoom = math.max(0, pCap - pCnt)
+		if Pets and type(Pets.Room) == "function" then
+			local okPr, resPr = SafeFnCall(Pets.Room, data)
+			if okPr and tonumber(resPr) and tonumber(resPr) >= 0 then
+				pRoom = math.floor(tonumber(resPr))
+			end
+		end
+		snap.PetBagCount = pCnt
+		snap.PetBagCap = pCap
+		snap.PetBagFree = pRoom
+
+		local lockTerms = {}
+		local function addTermsFromList(lst, dst)
+			if type(lst) ~= "table" then return end
+			for _, v in ipairs(lst) do
+				if type(v) == "string" and #v > 0 then
+					dst[string.lower(v)] = true
+				end
+			end
+		end
+		if type(Config.KeepList) == "table" then
+			addTermsFromList(Config.KeepList.Items, lockTerms)
+			addTermsFromList(Config.KeepList.Heroes, lockTerms)
+			addTermsFromList(Config.KeepList.Pets, lockTerms)
+			addTermsFromList(Config.KeepList.Gear, lockTerms)
+		end
+
+		local atCfg = type(Config.AutoTrade) == "table" and Config.AutoTrade or nil
+		local isSender = (atCfg and atCfg.Enabled == true and atCfg.Role == "Sender")
+		local extraTradeTerms = {}
+		if isSender and type(atCfg.Items) == "table" then
+			addTermsFromList(atCfg.Items, extraTradeTerms)
+		end
+
+		local function hasAlias(tbl, aliases)
+			for _, a in ipairs(aliases) do
+				if tbl[a] then return true end
+			end
+			return false
+		end
+		local wbAliases = { "wbbag", "world boss loot bag", "world boss bag" }
+		local lbAliases = { "lootbag", "guild loot bag", "guild bag" }
+		local peAliases = { "egg", "pet egg", "pet eggs" }
+		local beAliases = { "beast", "beast egg", "beast eggs" }
+		local weAliases = { "winter_egg", "winter egg", "winter eggs" }
+		local capAliases = { "captoken", "charm capsule", "charm capsules" }
+		local ekAliases = { "ekey", "elemental key", "elemental keys" }
+		local mtAliases = { "mtoken", "mythic token", "mythic tokens" }
+
+		snap.KeepWbBag = hasAlias(lockTerms, wbAliases) or hasAlias(extraTradeTerms, wbAliases)
+		snap.KeepLootBag = hasAlias(lockTerms, lbAliases) or hasAlias(extraTradeTerms, lbAliases)
+		snap.KeepPetEgg = hasAlias(lockTerms, peAliases) or hasAlias(extraTradeTerms, peAliases)
+		snap.KeepBeastEgg = hasAlias(lockTerms, beAliases) or hasAlias(extraTradeTerms, beAliases)
+		snap.KeepWinterEgg = hasAlias(lockTerms, weAliases) or hasAlias(extraTradeTerms, weAliases)
+		snap.KeepCharmCapsule = hasAlias(lockTerms, capAliases) or hasAlias(extraTradeTerms, capAliases)
+		snap.KeepMythicToken = hasAlias(lockTerms, mtAliases) or isSender
+
+		if not isSender then
+			snap.TradePlan = nil
+			return
+		end
+
+		local tradeStacks = {}
+		local tradeChars = {}
+		local tradePets = {}
+		local tradeGear = {}
+		local hasInstantValuable = false
+		local totalStackQty = 0
+		local smithPendingId = (type(data.smithPending) == "table" and data.smithPending.id ~= nil) and tostring(data.smithPending.id) or nil
+		local isEquipReady = (#snap.GearEquipOps == 0)
+			and (snap.BestPetUid == snap.EquippedPetUid or #tostring(snap.BestPetUid or "") == 0)
+			and (snap.BestPetCharmUpgrade == nil)
+
+		if Pets and type(Pets.Stacks) == "table" and type(Pets.Eggs) == "function" then
+			for _, st in ipairs(Pets.Stacks) do
+				if type(st) == "table" and type(st.key) == "string" and not st.bound then
+					local sKey = st.key
+					local sName = tostring(st.name or sKey)
+					local sKeyLow = string.lower(sKey)
+					local sNameLow = string.lower(sName)
+					local blocked = (TradeItems and type(TradeItems.IsStackBlocked) == "function" and SafeFnResult(TradeItems.IsStackBlocked, sKey) == true) or false
+					if not blocked and (sKey ~= "winter_egg" or snap.PaidOk) then
+						local okCnt, rawCnt = SafeFnCall(Pets.Eggs, data, sKey)
+						local qty = okCnt and math.floor(tonumber(rawCnt) or 0) or 0
+						if qty > 0 then
+							local explicitWanted = extraTradeTerms[sKeyLow] or extraTradeTerms[sNameLow]
+							local want = false
+							local prio = 50
+							local instant = false
+							local isVoucher = (st.voucher == true)
+
+							if AUTO_TRADE_HIGH_VALUE.HeroStacks[sKey] or st.char ~= nil then
+								want = true
+								prio = 1
+								instant = true
+							elseif st.fskin ~= nil or extraTradeTerms["fighterskins"] then
+								if st.fskin ~= nil then
+									want = true
+									prio = 2
+									instant = true
+								end
+							elseif isVoucher then
+								want = true
+								prio = 3
+								instant = true
+							elseif st.pskin ~= nil then
+								local skinDef = (type(Pets.Skins) == "table") and Pets.Skins[st.pskin] or nil
+								local skinR = (type(skinDef) == "table" and tonumber(skinDef.r)) or 0
+								if isEquipReady and (skinR >= AUTO_TRADE_HIGH_VALUE.MinCharmRarityAuto or explicitWanted or extraTradeTerms["charms"]) then
+									want = true
+									prio = 10 - math.min(5, skinR)
+									if skinR >= 4 then instant = true end
+								end
+							elseif sKey == "egg" then
+								if (Config.SummonAndRoll.AutoHatchPetEggs == false) or hasAlias(extraTradeTerms, peAliases) then
+									want = true
+									prio = 20
+								end
+							elseif sKey == "beast" then
+								if (Config.SummonAndRoll.AutoHatchBeastEggs == false) or hasAlias(extraTradeTerms, beAliases) then
+									want = true
+									prio = 18
+								end
+							elseif sKey == "winter_egg" then
+								if (Config.SummonAndRoll.AutoHatchWinterEggs == false) or hasAlias(extraTradeTerms, weAliases) then
+									want = true
+									prio = 17
+								end
+							elseif sKey == "captoken" then
+								if (Config.SummonAndRoll.AutoOpenCharmCapsules == false) or hasAlias(extraTradeTerms, capAliases) then
+									want = true
+									prio = 19
+								end
+							elseif sKey == "wbbag" and hasAlias(extraTradeTerms, wbAliases) then
+								want = true
+								prio = 15
+							elseif sKey == "lootbag" and hasAlias(extraTradeTerms, lbAliases) then
+								want = true
+								prio = 16
+							elseif sKey == "ekey" and hasAlias(extraTradeTerms, ekAliases) then
+								want = true
+								prio = 14
+							elseif sKey == "mtoken" then
+								want = true
+								prio = 12
+								instant = true
+							elseif explicitWanted then
+								want = true
+								prio = 25
+							end
+
+							if want then
+								table.insert(tradeStacks, {
+									Key = sKey,
+									Name = sName,
+									Qty = qty,
+									Prio = prio,
+									Instant = instant,
+									IsVoucher = isVoucher,
+								})
+								totalStackQty = totalStackQty + qty
+								if instant then
+									hasInstantValuable = true
+								end
+							end
+						end
+					end
+				end
+			end
+			table.sort(tradeStacks, function(a, b)
+				if a.Prio ~= b.Prio then return a.Prio < b.Prio end
+				return a.Qty > b.Qty
+			end)
+		end
+
+		if Defs and type(Defs.Chars) == "table" and type(Defs.CharTradeable) == "function" and type(data.owned) == "table" then
+			for charKey, rawCnt in pairs(data.owned) do
+				local dupes = tonumber(rawCnt) or 0
+				if dupes >= 1 then
+					local cdef = Defs.Chars[charKey]
+					if type(cdef) == "table" and SafeFnResult(Defs.CharTradeable, charKey) == true then
+						local cName = tostring(cdef.name or charKey)
+						local isLim = (cdef.limited == true) or (tonumber(cdef.rarity) or 0) >= 4
+						if isLim or extraTradeTerms[string.lower(charKey)] or extraTradeTerms[string.lower(cName)] then
+							table.insert(tradeChars, {
+								Key = charKey,
+								Name = cName,
+								Rarity = tonumber(cdef.rarity) or 0,
+							})
+							hasInstantValuable = true
+						end
+					end
+				end
+			end
+			table.sort(tradeChars, function(a, b) return a.Rarity > b.Rarity end)
+		end
+
+		if isEquipReady and type(data.petBag) == "table" then
+			for _, pr in ipairs(ownedPets) do
+				local rawP = data.petBag[pr.Uid]
+				if rawP and (not pr.Equipped) and (pr.Uid ~= snap.EquippedPetUid) and (pr.Uid ~= snap.BestPetUid) then
+					local pBlocked = (TradeItems and type(TradeItems.IsPetBlocked) == "function" and SafeFnResult(TradeItems.IsPetBlocked, rawP) == true) or false
+					if not pBlocked then
+						local pKeyLow = string.lower(tostring(pr.Key or ""))
+						local pNameLow = string.lower(tostring(pr.Name or ""))
+						local isHighVal = AUTO_TRADE_HIGH_VALUE.Pets[pr.Key]
+							or (pr.RarityIdx >= AUTO_TRADE_HIGH_VALUE.MinPetRarityAuto)
+							or (pr.RarityIdx >= 4 and pr.Shiny)
+							or extraTradeTerms[pKeyLow]
+							or extraTradeTerms[pNameLow]
+							or (extraTradeTerms["mythicpet"] and pr.RarityIdx >= 4)
+							or (extraTradeTerms["shinypet"] and pr.Shiny)
+						if isHighVal then
+							table.insert(tradePets, {
+								Id = pr.Uid,
+								Key = pr.Key,
+								Name = pr.Name,
+								RarityIdx = pr.RarityIdx,
+								Shiny = pr.Shiny,
+								Locked = pr.Locked,
+								Score = pr.Score,
+							})
+							hasInstantValuable = true
+						end
+					end
+				end
+			end
+			table.sort(tradePets, function(a, b)
+				if a.RarityIdx ~= b.RarityIdx then return a.RarityIdx > b.RarityIdx end
+				if a.Shiny ~= b.Shiny then return a.Shiny end
+				return a.Score > b.Score
+			end)
+		end
+
+		if isEquipReady and type(data.gear) == "table" and Meta and type(Meta.GearTradeable) == "function" then
+			for _, g in ipairs(ownedGearList) do
+				local rawG = data.gear[g.Id]
+				if rawG and (g.Wearer == nil) and (g.Id ~= smithPendingId) then
+					local canTr = (SafeFnResult(Meta.GearTradeable, rawG) == true)
+					local gBlocked = (TradeItems and type(TradeItems.IsGearBlocked) == "function" and SafeFnResult(TradeItems.IsGearBlocked, rawG) == true) or false
+					if canTr and not gBlocked then
+						local gKeyLow = string.lower(tostring(g.TypeKey or ""))
+						local gNameLow = string.lower(tostring(g.Name or ""))
+						local isHighVal = AUTO_TRADE_HIGH_VALUE.Gear[g.TypeKey]
+							or (g.RarityIdx >= AUTO_TRADE_HIGH_VALUE.MinGearRarityAuto)
+							or (g.RarityIdx >= 5 and g.Grade == "X")
+							or extraTradeTerms[gKeyLow]
+							or extraTradeTerms[gNameLow]
+							or (extraTradeTerms["mythicgear"] and g.RarityIdx >= 5)
+							or (extraTradeTerms["limitedgear"] and g.RarityIdx >= 6)
+							or (extraTradeTerms["secretgear"] and g.RarityIdx >= 7)
+						local keepForOwnTeam = (g.RarityIdx == 5 and mainTeamMythicCount < 8 and not extraTradeTerms[gKeyLow] and not extraTradeTerms[gNameLow])
+						if isHighVal and not keepForOwnTeam then
+							table.insert(tradeGear, {
+								Id = g.Id,
+								TypeKey = g.TypeKey,
+								Name = g.Name,
+								RarityIdx = g.RarityIdx,
+								Grade = g.Grade,
+								Locked = g.Locked,
+								Score = g.Score,
+							})
+							hasInstantValuable = true
+						end
+					end
+				end
+			end
+			table.sort(tradeGear, function(a, b)
+				if a.RarityIdx ~= b.RarityIdx then return a.RarityIdx > b.RarityIdx end
+				return a.Score > b.Score
+			end)
+		end
+
+		local totalItems = #tradeStacks + #tradeChars + #tradePets + #tradeGear
+		local minStackTrig = tonumber(atCfg.MinStackTrigger) or 20
+		local bagPressure = (snap.GearBagFree <= 25 and #tradeGear > 0) or (snap.PetBagFree <= 15 and #tradePets > 0)
+		local eligible = (snap.Level >= 25) and snap.TradeOk and (not snap.TradeVerifyBlocked)
+		local shouldTrade = eligible and totalItems > 0 and (hasInstantValuable or totalStackQty >= minStackTrig or bagPressure)
+
+		snap.TradePlan = {
+			Eligible = eligible,
+			ShouldTrade = shouldTrade,
+			HasInstantValuable = hasInstantValuable,
+			TotalStackQty = totalStackQty,
+			TotalEntries = totalItems,
+			Stacks = tradeStacks,
+			Chars = tradeChars,
+			Pets = tradePets,
+			Gear = tradeGear,
 		}
 	end)
 
@@ -5988,10 +6519,13 @@ local function HandleTutorialAndUrgentModals()
 
 		if winName == "StoryResult" and modeNow ~= "Infinite" and not hasUrgentEvent and not needBetweenMatchTeamSwap and snap then
 			if isDefeat then
+				ScriptStorage.Stats.ActiveStoryIsStarHunt = false
 				RecordTargetPowerGate(ScriptStorage.Stats.ActiveStoryKey, pd.Power, bossHpLeft, curSig)
 				local fb = snap.BestReplayStoryTarget
 				if fb and (modeNow ~= "Raid" or not raidEligible) and (not urgentKrampusNow) then
 					ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(fb.Stage) .. ":" .. tostring(fb.DiffId)
+					ScriptStorage.Stats.ActiveStoryIsStarHunt = false
+					ScriptStorage.Stats.ActiveStoryStarKey = tostring(fb.Stage) .. ":" .. tostring(fb.DiffId)
 					ScriptStorage.Stats.ActiveTaskLabel = string.format("Story • %s [%s]", FormatStoryStage(fb.Stage), fb.DiffName)
 					SetTask(ScriptStorage.Stats.ActiveTaskLabel, "StoryController", "PowerGate set on failed stage")
 					local okFb, resFb = InvokeGameAction("StoryAction", "start", fb.Stage, fb.DiffId)
@@ -6002,7 +6536,26 @@ local function HandleTutorialAndUrgentModals()
 					end
 				end
 			else
+				local gatedJustNowKey = nil
+				if ScriptStorage.Stats.ActiveStoryIsStarHunt and type(ScriptStorage.Stats.ActiveStoryStarKey) == "string" then
+					local prevStarKey = ScriptStorage.Stats.ActiveStoryStarKey
+					ScriptStorage.Stats.ActiveStoryIsStarHunt = false
+					task.wait(0.45)
+					local freshSnap = ScriptStorage.LiveSnapshot or snap
+					local newStars = (freshSnap and type(freshSnap.StoryStarsMap) == "table" and tonumber(freshSnap.StoryStarsMap[prevStarKey])) or 0
+					if newStars < 3 then
+						RecordTargetPowerGate("story3s:" .. prevStarKey, pd.Power, 0.25, curSig)
+						gatedJustNowKey = prevStarKey
+						DebugLog("STORY", string.format("Star-hunt %s finished with %d/3 stars -> PowerGate set (+12%% Pow)", prevStarKey, newStars))
+					end
+					snap = freshSnap
+				else
+					ScriptStorage.Stats.ActiveStoryIsStarHunt = false
+				end
 				local pushTarget = snap.NextStoryTarget
+				if pushTarget and gatedJustNowKey and pushTarget.IsEggFarm and (tostring(pushTarget.Stage) .. ":" .. tostring(pushTarget.DiffId)) == gatedJustNowKey then
+					pushTarget = nil
+				end
 				if (urgentKrampusNow and not pushTarget) or (raidEligible and (not preferStoryToLv50) and (modeNow == "Raid" or ((not pushTarget) and (snap.OptimalRaidPlan.UrgentMedal or preferRaidOverW1 or ScriptStorage.Stats.HybridPhaseRuns >= 2)))) then
 					ScriptStorage.Stats.HybridModePhase = "Raid"
 					ScriptStorage.Stats.HybridPhaseRuns = 0
@@ -6016,6 +6569,8 @@ local function HandleTutorialAndUrgentModals()
 							ScriptStorage.Stats.HybridPhaseRuns = 0
 						end
 						ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(stNext.Stage) .. ":" .. tostring(stNext.DiffId)
+						ScriptStorage.Stats.ActiveStoryIsStarHunt = (stNext.IsEggFarm == true)
+						ScriptStorage.Stats.ActiveStoryStarKey = tostring(stNext.Stage) .. ":" .. tostring(stNext.DiffId)
 						ScriptStorage.Stats.ActiveTaskLabel = string.format("Story • %s [%s]", FormatStoryStage(stNext.Stage), stNext.DiffName)
 						SetTask(ScriptStorage.Stats.ActiveTaskLabel, "StoryController", "0s Story transition")
 						local okSt, resSt = InvokeGameAction("StoryAction", "start", stNext.Stage, stNext.DiffId)
@@ -6678,12 +7233,12 @@ local function ProcessClaimsAndCodes(snap, now)
 		end)
 	end
 
-	if snap.WbBags > 0 then
+	if snap.WbBags > 0 and not snap.KeepWbBag then
 		SetTask(string.format("Opening %d World Boss Loot Bag(s)...", snap.WbBags), "LootOpener", "Calling WorldBoss('openbag')")
 		InvokeGameAction("WorldBossAction", "openbag")
 		task.wait(0.25)
 	end
-	if snap.LootBags > 0 then
+	if snap.LootBags > 0 and not snap.KeepLootBag then
 		SetTask(string.format("Opening %d Guild Loot Bag(s)...", snap.LootBags), "LootOpener", "Calling Guild('openbag')")
 		InvokeGameAction("Guild", "openbag")
 		task.wait(0.25)
@@ -7061,7 +7616,7 @@ local function ProcessSummons(snap, now)
 		return
 	end
 
-	if snap.CraftableMythicKey then
+	if snap.CraftableMythicKey and not snap.KeepMythicToken then
 		SetTask("Crafting unowned Mythic Hero (" .. tostring(snap.CraftableMythicKey) .. ") with Mythic Tokens!", "SummonController", "Calling Gear('mythic')")
 		InvokeGameAction("GearAction", "mythic", snap.CraftableMythicKey)
 		task.wait(0.4)
@@ -7289,13 +7844,14 @@ local function ProcessPets(snap, now)
 		return
 	end
 	local hasUrgentPetWork = (Config.SummonAndRoll.AutoEquipBestPet and #tostring(snap.BestPetUid or "") > 0 and snap.BestPetUid ~= snap.EquippedPetUid)
+		or (snap.BenchCharmUnequipUids and #snap.BenchCharmUnequipUids > 0)
 		or (snap.BestPetCharmUpgrade ~= nil)
 		or (#snap.PetsToLock > 0)
 		or (snap.PetsToUnlock and #snap.PetsToUnlock > 0)
 		or (Config.SummonAndRoll.AutoSellExtraPets ~= false and snap.PetsToSell and #snap.PetsToSell > 0)
-		or (snap.PetRoom > 0 and ((Config.SummonAndRoll.AutoHatchWinterEggs and (snap.WinterEggs or 0) > 0) or (Config.SummonAndRoll.AutoHatchBeastEggs and snap.BeastEggs > 0) or (Config.SummonAndRoll.AutoHatchPetEggs and snap.PetEggs > 0)))
+		or (snap.PetRoom > 0 and ((Config.SummonAndRoll.AutoHatchWinterEggs and not snap.KeepWinterEgg and (snap.WinterEggs or 0) > 0) or (Config.SummonAndRoll.AutoHatchBeastEggs and not snap.KeepBeastEgg and snap.BeastEggs > 0) or (Config.SummonAndRoll.AutoHatchPetEggs and not snap.KeepPetEgg and snap.PetEggs > 0)))
 		or (Config.SummonAndRoll.AutoFusePets and snap.PetFusePairs and #snap.PetFusePairs > 0)
-		or (Config.SummonAndRoll.AutoOpenCharmCapsules ~= false and snap.AvailableCapsules and #snap.AvailableCapsules > 0)
+		or (Config.SummonAndRoll.AutoOpenCharmCapsules ~= false and not snap.KeepCharmCapsule and snap.AvailableCapsules and #snap.AvailableCapsules > 0)
 	local petGap = hasUrgentPetWork and 1.5 or 6.0
 	if (now - ScriptStorage.Stats.LastPetManageClock) < petGap then
 		return
@@ -7306,6 +7862,14 @@ local function ProcessPets(snap, now)
 		SetTask("Equipping strongest Pet in Pet Bag...", "PetManager", "Calling Pet('equip')")
 		InvokeGameAction("PetAction", "equip", snap.BestPetUid)
 		task.wait(0.2)
+	end
+
+	if snap.BenchCharmUnequipUids and #snap.BenchCharmUnequipUids > 0 then
+		for i = 1, math.min(4, #snap.BenchCharmUnequipUids) do
+			SetTask("Reclaiming Pet Charm from benched Pet...", "PetManager", "Calling Pet('skinoff', uid)")
+			InvokeGameAction("PetAction", "skinoff", snap.BenchCharmUnequipUids[i])
+			task.wait(0.15)
+		end
 	end
 
 	if snap.BestPetCharmUpgrade then
@@ -7337,7 +7901,7 @@ local function ProcessPets(snap, now)
 	end
 
 	if snap.PetRoom > 0 then
-		if Config.SummonAndRoll.AutoHatchWinterEggs and (snap.WinterEggs or 0) > 0 then
+		if Config.SummonAndRoll.AutoHatchWinterEggs and not snap.KeepWinterEgg and (snap.WinterEggs or 0) > 0 then
 			local qty = math.min(10, snap.WinterEggs, snap.PetRoom)
 			SetTask(string.format("Hatching x%d Winter Egg(s) (Target: Aurora Wolf / Frost Chimera)", qty), "PetManager", "Calling PixelmasCrystal('winter_egg', have, qty)")
 			local ok = InvokeGameAction("PixelmasCrystal", "winter_egg", snap.WinterEggs, qty)
@@ -7345,7 +7909,7 @@ local function ProcessPets(snap, now)
 				ScriptStorage.Stats.EggsHatched = ScriptStorage.Stats.EggsHatched + qty
 			end
 			task.wait(0.25)
-		elseif Config.SummonAndRoll.AutoHatchBeastEggs and snap.BeastEggs > 0 then
+		elseif Config.SummonAndRoll.AutoHatchBeastEggs and not snap.KeepBeastEgg and snap.BeastEggs > 0 then
 			local qty = math.min(10, snap.BeastEggs, snap.PetRoom)
 			SetTask(string.format("Hatching x%d Beast Egg(s) (Target: Ten-Tails 0.5%%)", qty), "PetManager", "Calling Pet('beast', qty)")
 			local ok = InvokeGameAction("PetAction", "beast", qty)
@@ -7353,7 +7917,7 @@ local function ProcessPets(snap, now)
 				ScriptStorage.Stats.EggsHatched = ScriptStorage.Stats.EggsHatched + qty
 			end
 			task.wait(0.25)
-		elseif Config.SummonAndRoll.AutoHatchPetEggs and snap.PetEggs > 0 then
+		elseif Config.SummonAndRoll.AutoHatchPetEggs and not snap.KeepPetEgg and snap.PetEggs > 0 then
 			local qty = math.min(10, snap.PetEggs, snap.PetRoom)
 			SetTask(string.format("Hatching x%d Pet Egg(s) (Target: Wish Dragon / Cursed Queen)", qty), "PetManager", "Calling Pet('hatch', qty)")
 			local ok = InvokeGameAction("PetAction", "hatch", qty)
@@ -7367,12 +7931,16 @@ local function ProcessPets(snap, now)
 	if Config.SummonAndRoll.AutoFusePets and snap.PetFusePairs and #snap.PetFusePairs > 0 then
 		for i = 1, math.min(4, #snap.PetFusePairs) do
 			local fp = snap.PetFusePairs[i]
+			if fp.FodderLocked then
+				InvokeGameAction("PetAction", "lock", fp.FodderUid, false)
+				task.wait(0.1)
+			end
 			InvokeGameAction("PetAction", "fuse", fp.TargetUid, fp.FodderUid)
 			task.wait(0.15)
 		end
 	end
 
-	if Config.SummonAndRoll.AutoOpenCharmCapsules ~= false and snap.AvailableCapsules and #snap.AvailableCapsules > 0 then
+	if Config.SummonAndRoll.AutoOpenCharmCapsules ~= false and not snap.KeepCharmCapsule and snap.AvailableCapsules and #snap.AvailableCapsules > 0 then
 		for _, cap in ipairs(snap.AvailableCapsules) do
 			local qty = math.min(10, tonumber(cap.Count) or 1)
 			if qty > 0 then
@@ -7917,7 +8485,7 @@ local function ProcessExchangeAutoBuy(snap, now)
 		if placedOk then
 			DebugLog("EXCHANGE", string.format("Placed BUY %s @ %s Gems (Avg=%s, Status=%s)", tostring(act.Name), FormatNumber(act.Price), FormatNumber(act.GuidePrice), tostring(resTbl and resTbl.Status or "ok")))
 			ScriptStorage.ExchangeRawQuotes = nil
-			ScriptStorage.Stats.LastExchangeGuideClock = now
+			ScriptStorage.Stats.LastExchangeGuideClock = now - 38
 			task.wait(0.8)
 			InvokeGameAction("ExchangeRefresh")
 		else
@@ -7931,22 +8499,25 @@ local function ProcessExchangeAutoBuy(snap, now)
 
 	if ex.CandidateKeys and #ex.CandidateKeys > 0 and (now - (ScriptStorage.Stats.LastExchangeGuideClock or -9999)) >= 45.0 then
 		ScriptStorage.Stats.LastExchangeGuideClock = now
-		local okG, g1, g2, g3 = InvokeGameAction("ExchangeGuide", ex.CandidateKeys)
+		local okG, g1, g2, g3, g4 = InvokeGameAction("ExchangeGuide", ex.CandidateKeys)
 		if okG then
-			local quotesTbl, marketsTbl = nil, nil
+			local quotesTbl, marketsTbl, bestPricesTbl = nil, nil, nil
 			if type(g1) == "boolean" then
 				if g1 == true then
 					quotesTbl = type(g2) == "table" and g2 or nil
 					marketsTbl = type(g3) == "table" and g3 or nil
+					bestPricesTbl = type(g4) == "table" and g4 or nil
 				end
 			elseif type(g1) == "table" then
 				quotesTbl = g1
 				marketsTbl = type(g2) == "table" and g2 or nil
+				bestPricesTbl = type(g3) == "table" and g3 or nil
 			end
-			if quotesTbl or marketsTbl then
+			if quotesTbl or marketsTbl or bestPricesTbl then
 				ScriptStorage.ExchangeRawQuotes = {
 					Quotes = quotesTbl,
 					Markets = marketsTbl,
+					BestPrices = bestPricesTbl,
 					FetchedAt = now,
 				}
 			end
@@ -8217,6 +8788,8 @@ local function RunKaitunTick()
 		ScriptStorage.Stats.LastCombatActionClock = now
 		ScriptStorage.Stats.HybridPhaseRuns = 0
 		ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(st.Stage) .. ":" .. tostring(st.DiffId)
+		ScriptStorage.Stats.ActiveStoryIsStarHunt = (st.IsEggFarm == true)
+		ScriptStorage.Stats.ActiveStoryStarKey = tostring(st.Stage) .. ":" .. tostring(st.DiffId)
 		ScriptStorage.Stats.ActiveTaskLabel = string.format("Story • %s [%s]", FormatStoryStage(st.Stage), st.DiffName)
 		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "StoryController", rateSubText)
 		InvokeGameAction("StoryAction", "start", st.Stage, st.DiffId)
@@ -8269,6 +8842,8 @@ local function RunKaitunTick()
 		ScriptStorage.Stats.LastCombatActionClock = now
 		ScriptStorage.Stats.HybridModePhase = "Story"
 		ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(rpSt.Stage) .. ":" .. tostring(rpSt.DiffId)
+		ScriptStorage.Stats.ActiveStoryIsStarHunt = false
+		ScriptStorage.Stats.ActiveStoryStarKey = tostring(rpSt.Stage) .. ":" .. tostring(rpSt.DiffId)
 		ScriptStorage.Stats.ActiveTaskLabel = string.format("Story • %s [%s]", FormatStoryStage(rpSt.Stage), rpSt.DiffName)
 		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "StoryController", rateSubText)
 		InvokeGameAction("StoryAction", "start", rpSt.Stage, rpSt.DiffId)
@@ -9852,6 +10427,665 @@ task.spawn(function()
 		end
 	end
 end)
+
+local AutoTradeState = {
+	Active = false,
+	View = nil,
+	PartnerId = nil,
+	PartnerName = "",
+	StartedAt = 0,
+	LastUpdateAt = 0,
+	IncomingRequests = {},
+	LastEventKind = "",
+	LastEventMsg = "",
+	LastEventAt = 0,
+	ExpectedSenderId = nil,
+	ExpectedSenderName = "",
+	ActiveLeaseId = nil,
+	LastHeartbeatAt = 0,
+	LastHeartbeatJobId = "",
+	LastHolderPollAt = 0,
+	LastSenderActionAt = 0,
+	LastFullWarnAt = 0,
+	Teleporting = false,
+	InSession = false,
+	ListenerBound = false,
+}
+
+local function NormalizeHolderEntry(entry)
+	if type(entry) == "number" then
+		return tostring(math.floor(entry)), math.floor(entry)
+	elseif type(entry) == "string" then
+		local trimmed = entry:match("^%s*(.-)%s*$") or ""
+		local num = tonumber(trimmed)
+		return string.lower(trimmed), num and math.floor(num) or nil
+	end
+	return "", nil
+end
+
+local function PlayerMatchesHolderEntry(plr, entry)
+	if not plr then return false end
+	local low, numId = NormalizeHolderEntry(entry)
+	if numId and plr.UserId == numId then
+		return true
+	end
+	if #low > 0 and string.lower(plr.Name) == low then
+		return true
+	end
+	return false
+end
+
+local function FindHolderInCurrentServer()
+	local holders = type(Config.AutoTrade) == "table" and Config.AutoTrade.Holders or nil
+	if type(holders) ~= "table" or #holders == 0 then return nil end
+	for _, entry in ipairs(holders) do
+		for _, plr in ipairs(Players:GetPlayers()) do
+			if plr ~= LocalPlayer and PlayerMatchesHolderEntry(plr, entry) then
+				return plr
+			end
+		end
+	end
+	return nil
+end
+
+local function IsSafeToTeleportForTrade(snap)
+	local instNow = tostring((ScriptStorage.PlayerData and ScriptStorage.PlayerData.CurrentInstance) or "")
+	if instNow == "Raid" or instNow == "WorldOrGuildBoss" or instNow == "BossRush" or instNow == "ElemRush" or instNow == "SecretBoss" or instNow == "Arena" then
+		return false
+	end
+	if ScriptStorage.Stats.SecretBossActive or (snap and snap.FieldHasSecretBoss) then
+		return false
+	end
+	if snap and (snap.WorldBossModalOpen or snap.SecretBossModalOpen) then
+		return false
+	end
+	return true
+end
+
+local function HideTradeDonePopup()
+	pcall(function()
+		local pgui = LocalPlayer:FindFirstChild("PlayerGui")
+		local rb = pgui and pgui:FindFirstChild("RollBrawl")
+		local hud = rb and rb:FindFirstChild("HUD")
+		if not hud then return end
+		local td = hud:FindFirstChild("TradeDone", true)
+		if td and td:IsA("GuiObject") and td.Visible then
+			td.Visible = false
+		end
+	end)
+end
+
+local function TradeCoordinatorRequest(method, path, bodyTbl)
+	local base = tostring(TRADE_COORDINATOR.BaseUrl or ""):gsub("/+$", "")
+	if #base == 0 then
+		return false, nil, "no_coordinator"
+	end
+	local headers = {
+		["Content-Type"] = "application/json",
+		["X-Lennox-Secret"] = tostring(TRADE_COORDINATOR.SecretKey or ""),
+	}
+	local reqOpts = {
+		Url = base .. path,
+		Method = method,
+		Headers = headers,
+	}
+	if bodyTbl ~= nil then
+		local okEnc, encoded = pcall(function()
+			return HttpService:JSONEncode(bodyTbl)
+		end)
+		if not okEnc then
+			return false, nil, "json_encode_failed"
+		end
+		reqOpts.Body = encoded
+	end
+	local res, err = HttpRequest(reqOpts)
+	if not res then
+		return false, nil, tostring(err or "http_failed")
+	end
+	local code = tonumber(res.StatusCode) or 0
+	if code < 200 or code >= 300 then
+		return false, nil, "http_" .. tostring(code)
+	end
+	local rawBody = tostring(res.Body or "")
+	if #rawBody == 0 then
+		return true, {}, nil
+	end
+	local okDec, decoded = pcall(function()
+		return HttpService:JSONDecode(rawBody)
+	end)
+	if not okDec or type(decoded) ~= "table" then
+		return false, nil, "json_decode_failed"
+	end
+	return true, decoded, nil
+end
+
+local function FindPublicServerJobId(excludeJobId, maxPlayersWanted)
+	local maxWanted = tonumber(maxPlayersWanted) or 14
+	local okC, resC = TradeCoordinatorRequest("GET", string.format("/trade/quiet-server?placeId=%d&maxPlayers=%d&exclude=%s", game.PlaceId, maxWanted, tostring(excludeJobId or "")), nil)
+	if okC and type(resC) == "table" and type(resC.jobId) == "string" and #resC.jobId > 0 and resC.jobId ~= game.JobId and resC.jobId ~= excludeJobId then
+		return resC.jobId
+	end
+	local apiUrl = string.format("https://games.roblox.com/v1/games/%d/servers/Public?sortOrder=Asc&limit=100", game.PlaceId)
+	local res = HttpRequest({ Url = apiUrl, Method = "GET" })
+	if res and tonumber(res.StatusCode) == 200 and type(res.Body) == "string" then
+		local okJ, parsed = pcall(function() return HttpService:JSONDecode(res.Body) end)
+		if okJ and type(parsed) == "table" and type(parsed.data) == "table" then
+			local bestId, bestCnt = nil, 999
+			for _, sv in ipairs(parsed.data) do
+				if type(sv) == "table" and type(sv.id) == "string" and sv.id ~= game.JobId and sv.id ~= excludeJobId then
+					local playing = tonumber(sv.playing) or 99
+					local maxP = tonumber(sv.maxPlayers) or 24
+					if playing >= 1 and playing <= math.min(maxWanted, maxP - 3) and playing < bestCnt then
+						bestId = sv.id
+						bestCnt = playing
+					end
+				end
+			end
+			if bestId then
+				return bestId
+			end
+		end
+	end
+	return nil
+end
+
+local function SendTradeSummaryWebhook(title, description, colorHex)
+	if not Config.Webhook.Enabled or #tostring(Config.Webhook.URL or "") == 0 then
+		return
+	end
+	task.spawn(function()
+		local payload = {
+			username = "LENNOX AutoTrade",
+			embeds = {
+				{
+					title = title,
+					description = description,
+					color = colorHex or 3066993,
+					footer = { text = string.format("LENNOX APL | Server %d/%d", #Players:GetPlayers(), Players.MaxPlayers) },
+					timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ"),
+				},
+			},
+		}
+		local okEnc, body = pcall(function() return HttpService:JSONEncode(payload) end)
+		if okEnc then
+			HttpRequest({
+				Url = Config.Webhook.URL,
+				Method = "POST",
+				Headers = { ["Content-Type"] = "application/json" },
+				Body = body,
+			})
+		end
+	end)
+end
+
+local function SafeTeleportToJob(targetJobId, reason)
+	if AutoTradeState.Teleporting or type(targetJobId) ~= "string" or #targetJobId == 0 or targetJobId == game.JobId then
+		return false
+	end
+	AutoTradeState.Teleporting = true
+	DebugLog("TRADE", string.format("Teleporting to JobId %s (%s)", targetJobId:sub(1, 8), tostring(reason or "trade")))
+	local okTp, errTp = pcall(function()
+		TeleportService:TeleportToPlaceInstance(game.PlaceId, targetJobId, LocalPlayer)
+	end)
+	if not okTp then
+		AutoTradeState.Teleporting = false
+		DebugLog("WARN", "AutoTrade teleport failed: " .. tostring(errTp))
+		return false
+	end
+	task.delay(18, function()
+		AutoTradeState.Teleporting = false
+	end)
+	return true
+end
+
+local function IsSenderAllowedForHolder(fromId)
+	local numId = tonumber(fromId)
+	if not numId then return false end
+	local hasCoord = (#tostring(TRADE_COORDINATOR.BaseUrl or "") > 0)
+	if hasCoord then
+		return AutoTradeState.ExpectedSenderId ~= nil and tonumber(AutoTradeState.ExpectedSenderId) == numId
+	end
+	return true
+end
+
+local function BindTradeEventListener()
+	if AutoTradeState.ListenerBound then return end
+	local tradeEv = ResolvedRemotes.TradeEvent
+	if not (tradeEv and tradeEv:IsA("RemoteEvent")) then return end
+	AutoTradeState.ListenerBound = true
+	table.insert(Connections, tradeEv.OnClientEvent:Connect(function(evKind, payload)
+		if not IsInstanceAlive() then return end
+		local nowEv = os.clock()
+		AutoTradeState.LastEventKind = tostring(evKind or "")
+		AutoTradeState.LastEventAt = nowEv
+		AutoTradeState.LastEventMsg = (type(payload) == "table" and tostring(payload.msg or payload.by or "")) or ""
+
+		if evKind == "request" and type(payload) == "table" then
+			local fromId = tonumber(payload.fromId)
+			local fromName = tostring(payload.from or "?")
+			local ttl = tonumber(payload.time) or 30
+			if fromId then
+				AutoTradeState.IncomingRequests[fromId] = { Name = fromName, Expires = nowEv + ttl }
+				if Config.AutoTrade.Enabled and Config.AutoTrade.Role == "Holder" then
+					task.spawn(function()
+						if not AutoTradeState.Active and IsSenderAllowedForHolder(fromId) then
+							DebugLog("TRADE", string.format("Holder accepting trade from %s (%d)", fromName, fromId))
+							InvokeGameAction("TradeAction", "yes", fromId)
+						elseif #tostring(TRADE_COORDINATOR.BaseUrl or "") > 0 then
+							DebugLog("TRADE", string.format("Holder declined unauthorized trade from %s (%d)", fromName, fromId))
+							InvokeGameAction("TradeAction", "no", fromId)
+						end
+					end)
+				end
+			end
+		elseif evKind == "open" or evKind == "update" then
+			AutoTradeState.Active = true
+			AutoTradeState.View = type(payload) == "table" and payload or AutoTradeState.View
+			AutoTradeState.LastUpdateAt = nowEv
+			if evKind == "open" then
+				AutoTradeState.StartedAt = nowEv
+			end
+			if Config.AutoTrade.Enabled and Config.AutoTrade.Role == "Holder" and type(payload) == "table" then
+				if payload.themReady == true and payload.youReady ~= true then
+					task.spawn(function()
+						task.wait(0.25)
+						if AutoTradeState.Active and AutoTradeState.View and AutoTradeState.View.themReady == true and AutoTradeState.View.youReady ~= true then
+							InvokeGameAction("TradeAction", "ready", true)
+						end
+					end)
+				end
+			end
+		elseif evKind == "done" or evKind == "closed" or evKind == "failed" or evKind == "declined" then
+			if evKind ~= "declined" then
+				AutoTradeState.Active = false
+				AutoTradeState.View = nil
+			end
+			if evKind == "done" then
+				task.delay(0.35, HideTradeDonePopup)
+				AutoTradeState.LastHeartbeatAt = 0
+			end
+		end
+	end))
+end
+
+local function ExecuteSenderTradeSession(holderPlayer, leaseId)
+	if AutoTradeState.InSession or not holderPlayer then return false end
+	AutoTradeState.InSession = true
+	local transferredLines = {}
+	local totalBatches = 0
+	local totalTransferredCount = 0
+	local startClock = os.clock()
+	local sessionOk = false
+
+	local okRun, errRun = pcall(function()
+		for batchIdx = 1, 12 do
+			if not IsInstanceAlive() or not holderPlayer.Parent then break end
+			local snap = ScriptStorage.LiveSnapshot
+			local plan = snap and snap.TradePlan or nil
+			if not plan or plan.TotalEntries <= 0 then
+				sessionOk = (totalTransferredCount > 0)
+				break
+			end
+
+			local targetReady = false
+			for probeTry = 1, 6 do
+				local okP, resP = InvokeGameAction("TradeAction", "players")
+				if okP and type(resP) == "table" and type(resP.list) == "table" then
+					local foundLocked = false
+					local foundBusy = false
+					for _, row in ipairs(resP.list) do
+						if tonumber(row.id) == holderPlayer.UserId then
+							foundLocked = (row.locked == true)
+							foundBusy = (row.busy == true)
+							break
+						end
+					end
+					if not foundLocked and not foundBusy then
+						targetReady = true
+						break
+					end
+				else
+					targetReady = true
+					break
+				end
+				task.wait(3.0)
+			end
+			if not targetReady then
+				DebugLog("TRADE", string.format("Holder %s busy/locked in server -> aborting batch %d", holderPlayer.Name, batchIdx))
+				break
+			end
+
+			local opened = false
+			for askTry = 1, 3 do
+				if AutoTradeState.Active then
+					opened = true
+					break
+				end
+				AutoTradeState.LastEventKind = ""
+				local okAsk, resAsk = InvokeGameAction("TradeAction", "ask", holderPlayer.UserId)
+				if okAsk and type(resAsk) == "table" and resAsk.ok == true then
+					local waitStart = os.clock()
+					while IsInstanceAlive() and (os.clock() - waitStart) < 18 do
+						if AutoTradeState.Active then
+							opened = true
+							break
+						end
+						if AutoTradeState.LastEventKind == "declined" then
+							break
+						end
+						task.wait(0.25)
+					end
+					if opened then break end
+				else
+					DebugLog("TRADE", "Trade ask refused: " .. tostring(type(resAsk) == "table" and resAsk.msg or "unknown"))
+				end
+				task.wait(2.0)
+			end
+			if not opened then
+				break
+			end
+
+			local viewNow = AutoTradeState.View
+			local canVouchers = (type(viewNow) == "table" and viewNow.canTradeVouchers == true)
+			local addedThisBatch = {}
+			local offerFull = false
+
+			local function tryAddOffer(kind, arg1, arg2, label)
+				if not AutoTradeState.Active then return false end
+				local okAdd, resAdd
+				if kind == "egg" then
+					okAdd, resAdd = InvokeGameAction("TradeAction", "add", "egg", arg1, arg2)
+				else
+					okAdd, resAdd = InvokeGameAction("TradeAction", "add", kind, arg1)
+				end
+				task.wait(0.18)
+				if okAdd and type(resAdd) == "table" and resAdd.ok == true then
+					table.insert(addedThisBatch, label)
+					return true
+				end
+				local msgLow = string.lower(tostring(type(resAdd) == "table" and resAdd.msg or ""))
+				if msgLow:find("full", 1, true) or msgLow:find("limit", 1, true) or msgLow:find("max", 1, true) or msgLow:find("slot", 1, true) then
+					offerFull = true
+				end
+				return false
+			end
+
+			for _, st in ipairs(plan.Stacks) do
+				if offerFull or not AutoTradeState.Active then break end
+				if (not st.IsVoucher) or canVouchers then
+					tryAddOffer("egg", st.Key, st.Qty, string.format("%s x%d", st.Name, st.Qty))
+				end
+			end
+			for _, ch in ipairs(plan.Chars) do
+				if offerFull or not AutoTradeState.Active then break end
+				tryAddOffer("char", ch.Key, nil, string.format("[Unit] %s", ch.Name))
+			end
+			for _, pt in ipairs(plan.Pets) do
+				if offerFull or not AutoTradeState.Active then break end
+				if pt.Locked then
+					InvokeGameAction("PetAction", "lock", pt.Id, false)
+					task.wait(0.1)
+				end
+				tryAddOffer("pet", pt.Id, nil, string.format("[Pet] %s%s", pt.Name, pt.Shiny and " (Shiny)" or ""))
+			end
+			for _, gr in ipairs(plan.Gear) do
+				if offerFull or not AutoTradeState.Active then break end
+				if gr.Locked then
+					InvokeGameAction("GearAction", "lock", gr.Id, false)
+					task.wait(0.1)
+				end
+				tryAddOffer("gear", gr.Id, nil, string.format("[Gear] %s [%s]", gr.Name, tostring(gr.Grade or "")))
+			end
+
+			if #addedThisBatch == 0 then
+				if AutoTradeState.Active then
+					InvokeGameAction("TradeAction", "cancel")
+				end
+				break
+			end
+
+			AutoTradeState.LastEventKind = ""
+			InvokeGameAction("TradeAction", "ready", true)
+
+			local doneWaitStart = os.clock()
+			local batchDone = false
+			while IsInstanceAlive() and (os.clock() - doneWaitStart) < TRADE_COORDINATOR.TradeTimeoutSeconds do
+				if AutoTradeState.LastEventKind == "done" then
+					batchDone = true
+					break
+				elseif AutoTradeState.LastEventKind == "closed" or AutoTradeState.LastEventKind == "failed" or (not AutoTradeState.Active and (os.clock() - doneWaitStart) > 2.0) then
+					break
+				end
+				task.wait(0.25)
+			end
+
+			if not batchDone then
+				if AutoTradeState.Active then
+					InvokeGameAction("TradeAction", "cancel")
+				end
+				break
+			end
+
+			totalBatches = totalBatches + 1
+			totalTransferredCount = totalTransferredCount + #addedThisBatch
+			for _, lbl in ipairs(addedThisBatch) do
+				table.insert(transferredLines, lbl)
+			end
+			sessionOk = true
+			HideTradeDonePopup()
+			task.wait(TRADE_COORDINATOR.BatchCooldownSeconds)
+		end
+	end)
+
+	if not okRun then
+		DebugLog("WARN", "AutoTrade sender session error: " .. tostring(errRun))
+	end
+
+	if leaseId then
+		TradeCoordinatorRequest("POST", "/trade/release", {
+			leaseId = leaseId,
+			senderUserId = LocalPlayer.UserId,
+			status = sessionOk and "done" or "aborted",
+		})
+	end
+
+	if totalTransferredCount > 0 then
+		local preview = {}
+		for i = 1, math.min(20, #transferredLines) do
+			table.insert(preview, "• " .. transferredLines[i])
+		end
+		if #transferredLines > 20 then
+			table.insert(preview, string.format("... +%d more items", #transferredLines - 20))
+		end
+		local elapsed = math.floor(os.clock() - startClock)
+		DebugLog("TRADE", string.format("Transferred %d entry(s) in %d batch(es) -> %s (%ds)", totalTransferredCount, totalBatches, holderPlayer.Name, elapsed))
+		SendTradeSummaryWebhook(
+			string.format("AutoTrade Completed: %s -> %s", LocalPlayer.Name, holderPlayer.Name),
+			string.format("**Batches:** %d | **Time:** %ds\n%s", totalBatches, elapsed, table.concat(preview, "\n")),
+			3066993
+		)
+
+		local curPlayers = #Players:GetPlayers()
+		local snapAfter = ScriptStorage.LiveSnapshot
+		if curPlayers >= TRADE_COORDINATOR.PostTradeHopMinPlayers and IsSafeToTeleportForTrade(snapAfter) then
+			local newJob = FindPublicServerJobId(game.JobId, 16)
+			if newJob then
+				SafeTeleportToJob(newJob, string.format("post-trade free slot (%d/%d players)", curPlayers, Players.MaxPlayers))
+			end
+		end
+	end
+
+	AutoTradeState.InSession = false
+	return sessionOk
+end
+
+local function RunAutoTradeHolderStep()
+	local snap = ScriptStorage.LiveSnapshot
+	if not snap or AutoTradeState.Teleporting then return end
+	local now = os.clock()
+	local hasCoord = (#tostring(TRADE_COORDINATOR.BaseUrl or "") > 0)
+	if not hasCoord then
+		return
+	end
+
+	if (now - AutoTradeState.LastHeartbeatAt) >= TRADE_COORDINATOR.HolderHeartbeatSeconds or AutoTradeState.LastHeartbeatJobId ~= game.JobId then
+		AutoTradeState.LastHeartbeatAt = now
+		AutoTradeState.LastHeartbeatJobId = game.JobId
+		TradeCoordinatorRequest("POST", "/trade/holder/heartbeat", {
+			userId = LocalPlayer.UserId,
+			username = LocalPlayer.Name,
+			placeId = game.PlaceId,
+			jobId = game.JobId,
+			players = #Players:GetPlayers(),
+			maxPlayers = Players.MaxPlayers,
+			freeGear = snap.GearBagFree or 0,
+			freePets = snap.PetBagFree or 0,
+			busy = AutoTradeState.Active == true,
+			tradeOk = snap.TradeOk == true,
+			verifyBlocked = snap.TradeVerifyBlocked == true,
+		})
+	end
+
+	if (now - AutoTradeState.LastHolderPollAt) >= TRADE_COORDINATOR.HolderPollSeconds then
+		AutoTradeState.LastHolderPollAt = now
+		local okP, resP = TradeCoordinatorRequest("POST", "/trade/holder/poll", {
+			userId = LocalPlayer.UserId,
+			username = LocalPlayer.Name,
+			placeId = game.PlaceId,
+			jobId = game.JobId,
+			players = #Players:GetPlayers(),
+			maxPlayers = Players.MaxPlayers,
+			freeGear = snap.GearBagFree or 0,
+			freePets = snap.PetBagFree or 0,
+			busy = AutoTradeState.Active == true,
+		})
+		if okP and type(resP) == "table" then
+			if type(resP.lease) == "table" and tonumber(resP.lease.senderUserId) then
+				AutoTradeState.ExpectedSenderId = tonumber(resP.lease.senderUserId)
+				AutoTradeState.ExpectedSenderName = tostring(resP.lease.senderUsername or "")
+				AutoTradeState.ActiveLeaseId = tostring(resP.lease.leaseId or "")
+				local reqInfo = AutoTradeState.IncomingRequests[AutoTradeState.ExpectedSenderId]
+				if reqInfo and os.clock() < reqInfo.Expires and not AutoTradeState.Active then
+					InvokeGameAction("TradeAction", "yes", AutoTradeState.ExpectedSenderId)
+				end
+			else
+				AutoTradeState.ExpectedSenderId = nil
+				AutoTradeState.ExpectedSenderName = ""
+				AutoTradeState.ActiveLeaseId = nil
+			end
+
+			if resP.command == "HOP_TO_JOB" and type(resP.targetJobId) == "string" and #resP.targetJobId > 0 and resP.targetJobId ~= game.JobId then
+				if (not AutoTradeState.Active) and IsSafeToTeleportForTrade(snap) then
+					SafeTeleportToJob(resP.targetJobId, tostring(resP.reason or "holder_rendezvous"))
+				end
+			elseif resP.command == "HOP_QUIET" then
+				if (not AutoTradeState.Active) and IsSafeToTeleportForTrade(snap) then
+					local quietJob = FindPublicServerJobId(game.JobId, 12)
+					if quietJob then
+						SafeTeleportToJob(quietJob, "both_servers_full_quiet_rendezvous")
+					end
+				end
+			end
+		end
+	end
+end
+
+local function RunAutoTradeSenderStep()
+	local snap = ScriptStorage.LiveSnapshot
+	if not snap or AutoTradeState.Teleporting or AutoTradeState.InSession then return end
+	local plan = snap.TradePlan
+	if not plan or not plan.ShouldTrade then return end
+	local now = os.clock()
+	if (now - AutoTradeState.LastSenderActionAt) < TRADE_COORDINATOR.SenderPollSeconds then
+		return
+	end
+	AutoTradeState.LastSenderActionAt = now
+
+	local hasCoord = (#tostring(TRADE_COORDINATOR.BaseUrl or "") > 0)
+	local sameServerHolder = FindHolderInCurrentServer()
+
+	if not hasCoord then
+		if sameServerHolder then
+			ExecuteSenderTradeSession(sameServerHolder, nil)
+		end
+		return
+	end
+
+	local okC, resC = TradeCoordinatorRequest("POST", "/trade/sender/claim", {
+		userId = LocalPlayer.UserId,
+		username = LocalPlayer.Name,
+		placeId = game.PlaceId,
+		jobId = game.JobId,
+		players = #Players:GetPlayers(),
+		maxPlayers = Players.MaxPlayers,
+		holders = Config.AutoTrade.Holders,
+		needGearSlots = #plan.Gear,
+		needPetSlots = #plan.Pets,
+	})
+	if not okC or type(resC) ~= "table" then
+		if sameServerHolder then
+			ExecuteSenderTradeSession(sameServerHolder, nil)
+		end
+		return
+	end
+
+	local action = tostring(resC.action or "")
+	local leaseId = type(resC.leaseId) == "string" and resC.leaseId or nil
+	local targetHolderId = tonumber(resC.holderUserId)
+
+	if action == "SAME_SERVER" then
+		local hPlr = nil
+		if targetHolderId then
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p.UserId == targetHolderId then hPlr = p break end
+			end
+		end
+		hPlr = hPlr or sameServerHolder
+		if hPlr then
+			ExecuteSenderTradeSession(hPlr, leaseId)
+		end
+	elseif action == "HOP_TO_HOLDER" and type(resC.targetJobId) == "string" and #resC.targetJobId > 0 then
+		if resC.targetJobId == game.JobId then
+			local hPlr = sameServerHolder
+			if hPlr then ExecuteSenderTradeSession(hPlr, leaseId) end
+		elseif IsSafeToTeleportForTrade(snap) then
+			SafeTeleportToJob(resC.targetJobId, "sender_to_holder")
+		end
+	elseif action == "WAIT_HOLDER_HOP" then
+		DebugLogEvery("trade.wait.holder", "TRADE", string.format("Holder %s server full -> waiting for Holder to hop into our server", tostring(resC.holderUsername or "?")), 20)
+	elseif action == "WAIT_QUIET_SERVER" then
+		DebugLogEvery("trade.wait.quiet", "TRADE", string.format("Both servers full -> waiting for Holder %s to land in quiet server", tostring(resC.holderUsername or "?")), 20)
+	elseif action == "HOLDERS_FULL" then
+		DebugLogEvery("trade.holders.full", "WARN", "All configured AutoTrade Holders have full Gear/Pet bags!", 120)
+		if (now - AutoTradeState.LastFullWarnAt) >= 1800 then
+			AutoTradeState.LastFullWarnAt = now
+			SendTradeSummaryWebhook(
+				"AutoTrade Alert: All Holder Bags Full",
+				string.format("Sender **%s** has items waiting, but all configured Holders have insufficient bag space.", LocalPlayer.Name),
+				15158332
+			)
+		end
+	end
+end
+
+if Config.AutoTrade.Enabled and (Config.AutoTrade.Role == "Sender" or Config.AutoTrade.Role == "Holder") then
+	task.spawn(function()
+		while IsInstanceAlive() and not ScriptStorage.AdapterBound do
+			task.wait(0.5)
+		end
+		BindTradeEventListener()
+		while IsInstanceAlive() do
+			if KeyState.Valid then
+				if Config.AutoTrade.Role == "Holder" then
+					pcall(RunAutoTradeHolderStep)
+				elseif Config.AutoTrade.Role == "Sender" then
+					pcall(RunAutoTradeSenderStep)
+				end
+			end
+			task.wait(1.0)
+		end
+	end)
+end
 
 if KEY_CONFIG.Enabled then
 	task.spawn(function()
