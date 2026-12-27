@@ -351,7 +351,7 @@ local DEFAULT_CONFIG = {
 		AutoEquipBestPet = true,
 		AutoFusePets = true,
 		AutoSellExtraPets = true,
-		AutoLockBestPets = true,
+		AutoLockBestPets = false,
 		PriorityPets = {
 			"Wish Dragon",
 			"Frost Chimera",
@@ -375,7 +375,7 @@ local DEFAULT_CONFIG = {
 	Blacksmith = {
 		AutoGearAutoSalvage = true,
 		AutoEquipBestGear = true,
-		AutoLockBestGear = true,
+		AutoLockBestGear = false,
 		AutoUpgradeGear = true,
 		MaxSafeUpgradeLevel = 5,
 		AutoLimitBreakWithDupes = true,
@@ -667,7 +667,7 @@ local COMBAT_MODE_ALIASES = {
 Config.Combat.Mode = COMBAT_MODE_ALIASES[string.lower(tostring(Config.Combat.Mode or "All"))] or "All"
 Config.Blacksmith.AutoGearAutoSalvage = true
 Config.Blacksmith.AutoEquipBestGear = true
-Config.Blacksmith.AutoLockBestGear = true
+Config.Blacksmith.AutoLockBestGear = false
 Config.Blacksmith.AutoUpgradeGear = true
 Config.Blacksmith.MaxSafeUpgradeLevel = 5
 Config.Blacksmith.AutoLimitBreakWithDupes = true
@@ -745,11 +745,7 @@ local AUTO_TRADE_HIGH_VALUE = {
 		eq_sb_cannon = true,
 		eq_sb_mantle = true,
 		eq_ow_mask = true,
-		eq_ow_arm = true,
-		eq_ow_cloak = true,
 		eq_rp_mask = true,
-		eq_rp_case = true,
-		eq_rp_cloak = true,
 		eq_n2_scythe = true,
 		eq_sb_throne = true,
 		eq_ed_flail = true,
@@ -769,37 +765,9 @@ local AUTO_TRADE_HIGH_VALUE = {
 		eq_tw_scythe = true,
 		eq_gl_staff = true,
 		eq_rd_maw = true,
-		eq_vd_cape = true,
-		eq_sk_cloak = true,
-		eq_vd_hand = true,
-		eq_sk_rose = true,
-		eq_vd_crown = true,
-		eq_sk_sword = true,
-		eq_vd_behelit = true,
-		eq_sk_crown = true,
-		eq_vd_staff = true,
-		eq_sk_gauntlet = true,
-		eq_tw_bow = true,
-		eq_tw_pendant = true,
-		eq_tw_mantle = true,
-		eq_tw_claws = true,
-		eq_sb_robe = true,
-		eq_el_plate = true,
-		eq_s2_hat = true,
-		eq_gb_cloak = true,
-		eq_v2_knuckle = true,
-		eq_sb_halo = true,
-		eq_en_gauntlet = true,
-		eq_bl_lanza = true,
-		eq_ed_crown = true,
-		eq_sl_crown = true,
-		eq_wb_revolver = true,
-		eq_ew_mane = true,
-		eq_sb_gauntlet = true,
-		eq_c2_blade = true,
 	},
 	MinPetRarityAuto = 5,
-	MinGearRarityAuto = 6,
+	MinGearRarityAuto = 7,
 	MinCharmRarityAuto = 3,
 }
 
@@ -2219,6 +2187,12 @@ local function RunDataBridgeSnapshot()
 						if okClm and isClm ~= true then
 							local okCnt, cnt = SafeFnCall(ItemIndex.CountSeen, data, r.Index or catKey)
 							local goalVal = tonumber(r.Goal)
+							if (not goalVal) and type(r.Get) == "function" then
+								local okCfg, rCfg = SafeFnCall(r.Get)
+								if okCfg and type(rCfg) == "table" then
+									goalVal = tonumber(rCfg.Goal)
+								end
+							end
 							if okCnt and tonumber(cnt) and goalVal and tonumber(cnt) >= goalVal then
 								seenIdxId[r.Id] = true
 								table.insert(snap.ClaimableItemIndexes, r.Id)
@@ -3187,11 +3161,6 @@ local function RunDataBridgeSnapshot()
 				local isLimitedPet = (rIdx < 5) and ((type(pDef) == "table" and pDef.limited == true) or string.lower(tostring(rName)) == "limited")
 				pRec.IsLimited = isLimitedPet
 				pRec.KeepByUser = keepByUser
-				local isSenderAutoTrade = (type(Config.AutoTrade) == "table" and Config.AutoTrade.Enabled == true and Config.AutoTrade.Role == "Sender")
-				local skipSenderTradePetLock = isSenderAutoTrade and (not isEq) and (rIdx >= AUTO_TRADE_HIGH_VALUE.MinPetRarityAuto or AUTO_TRADE_HIGH_VALUE.Pets[pKey] == true or (rIdx >= 4 and shiny))
-				if (rIdx >= 5 or isLimitedPet or (rIdx >= 4 and shiny)) and not keepByUser and not locked and not skipSenderTradePetLock and not ScriptStorage.Stats.TradeLockHold then
-					table.insert(snap.PetsToLock, uidStr)
-				end
 				RegisterRareFingerprint("pet:" .. uidStr, "Pet", pName, isLimitedPet and "Limited" or rName)
 			end
 		end
@@ -3208,23 +3177,10 @@ local function RunDataBridgeSnapshot()
 		bestOwnedPetStatCount = ownedPets[1].PassiveStats or 0
 	end
 
-	local lockUidSet = {}
-	for _, lUid in ipairs(snap.PetsToLock) do
-		lockUidSet[lUid] = true
-	end
-	local petByUid = {}
-	for _, pr in ipairs(ownedPets) do
-		petByUid[pr.Uid] = pr
-	end
 	for _, group in pairs(petsBySpecies) do
 		table.sort(group, function(a, b)
 			return a.Score > b.Score
 		end)
-		local topPet = group[1]
-		if topPet and not topPet.Locked and not topPet.KeepByUser and not lockUidSet[topPet.Uid] and (topPet.RarityIdx >= 4 or META_DB.Pets[topPet.Name] ~= nil) then
-			lockUidSet[topPet.Uid] = true
-			table.insert(snap.PetsToLock, topPet.Uid)
-		end
 	end
 
 	snap.PetFusePairs = {}
@@ -3246,7 +3202,7 @@ local function RunDataBridgeSnapshot()
 					local fodder = group[i]
 					local fodderReservedForTrade = senderTradePetMap[string.lower(fodder.Name)] or senderTradePetMap[string.lower(fodder.Key)] or senderTradePetMap["mythicpet"]
 					local canUnlockMythicFodder = (fodder.RarityIdx == 4) and (not fodder.Shiny) and (not fodder.IsLimited) and (not fodder.KeepByUser) and (not fodderReservedForTrade)
-					local lockOk = (not fodder.Locked and not lockUidSet[fodder.Uid]) or canUnlockMythicFodder
+					local lockOk = (not fodder.Locked) or canUnlockMythicFodder
 					if hostRemainingRoom > 0 and lockOk and not fuseReservedUids[fodder.Uid] and fodder.RarityIdx <= 4 and not fodder.Shiny and not fodder.IsLimited and fodder.Stars == 0 and not fodder.Equipped and fodder.Uid ~= snap.BestPetUid and not fodder.KeepByUser and not fodderReservedForTrade then
 						fuseReservedUids[host.Uid] = true
 						fuseReservedUids[fodder.Uid] = true
@@ -3264,21 +3220,6 @@ local function RunDataBridgeSnapshot()
 			end
 			if #snap.PetFusePairs >= 4 then
 				break
-			end
-		end
-	end
-	if Pets and type(Pets.Extras) == "function" then
-		local okEx, exList = SafeFnCall(Pets.Extras, data)
-		if okEx and type(exList) == "table" then
-			for _, exEntry in ipairs(exList) do
-				local exUid = tostring(type(exEntry) == "table" and (exEntry.uid or exEntry.id or "") or exEntry)
-				local pr = petByUid[exUid]
-				if pr and not pr.KeepByUser and not fuseReservedUids[pr.Uid] and (pr.RarityIdx >= 5 or pr.IsLimited or (pr.RarityIdx >= 4 and pr.Shiny)) then
-					if not pr.Locked and not lockUidSet[pr.Uid] then
-						lockUidSet[pr.Uid] = true
-						table.insert(snap.PetsToLock, pr.Uid)
-					end
-				end
 			end
 		end
 	end
@@ -3363,7 +3304,7 @@ local function RunDataBridgeSnapshot()
 			end
 		end
 		for _, sk in ipairs(Pets.SkinKeys) do
-			if type(sk) == "string" then
+			if type(sk) == "string" and sk ~= "santasawpup" then
 				local okOwn, ownCnt = SafeFnCall(Pets.Eggs, data, "psk_" .. sk)
 				if okOwn and (tonumber(ownCnt) or 0) >= 1 then
 					local bVal, rVal = getCharmScore(sk)
@@ -3940,12 +3881,6 @@ local function RunDataBridgeSnapshot()
 				gearByType[gType] = gearByType[gType] or {}
 				table.insert(gearByType[gType], gRec)
 
-				local isSenderAutoTrade = (type(Config.AutoTrade) == "table" and Config.AutoTrade.Enabled == true and Config.AutoTrade.Role == "Sender")
-				local skipSenderTradeGearLock = isSenderAutoTrade and (wearer == nil) and (rIdx >= AUTO_TRADE_HIGH_VALUE.MinGearRarityAuto or AUTO_TRADE_HIGH_VALUE.Gear[gType] == true or (rIdx >= 5 and gradeId == "X"))
-				local isSpecial = (not keepGearByUser) and ((rIdx >= 6) or (gradeId == "X") or (type(gDef) == "table" and (gDef.limited or gDef.secret or gDef.divine)))
-				if isSpecial and not locked and not skipSenderTradeGearLock and not ScriptStorage.Stats.TradeLockHold then
-					table.insert(snap.GearToLock, gIdStr)
-				end
 				local rareGearTag = ((type(gDef) == "table" and gDef.limited) and not RARE_RARITIES[rName]) and "Limited" or rName
 				RegisterRareFingerprint("gear:" .. gIdStr, "Gear", gName, rareGearTag)
 			end
@@ -4311,7 +4246,7 @@ local function RunDataBridgeSnapshot()
 			and (not g.Locked)
 			and (not g.KeepByUser)
 			and (g.Grade ~= "X")
-			and (g.RarityIdx <= 5)
+			and (g.RarityIdx <= 6)
 		then
 			local lbKey = tostring(g.RarityIdx) .. ":" .. tostring(g.TypeKey)
 			if g.RarityIdx <= 4 then
@@ -4330,6 +4265,10 @@ local function RunDataBridgeSnapshot()
 				elseif (not AUTO_TRADE_HIGH_VALUE.Gear[g.TypeKey])
 					and (not keepBetterMythicId[g.Id])
 				then
+					table.insert(snap.BagGearToSalvage, g.Id)
+				end
+			elseif g.RarityIdx == 6 and bagNearlyFull and teamGearFull and minMainTeamRarity >= 5 then
+				if (not AUTO_TRADE_HIGH_VALUE.Gear[g.TypeKey]) and (idxG > 12) then
 					table.insert(snap.BagGearToSalvage, g.Id)
 				end
 			end
@@ -4632,22 +4571,26 @@ local function RunDataBridgeSnapshot()
 				end
 			end
 
-			local tomorrowReserve = isFinalDay and 0 or dailyFullCost
 			local nextShopBuy = nil
-			local DAILY_BUY_ORDER = { "egg", "ticket", "ore", "crest" }
-			for _, idStr in ipairs(DAILY_BUY_ORDER) do
+			local LIFETIME_BUY_ORDER = { "yule", "santa", "capsule", "mythic" }
+			local waitForLifetime = false
+			for _, idStr in ipairs(LIFETIME_BUY_ORDER) do
 				local it = shopById[idStr]
-				if it and it.Remaining > 0 and shards >= it.Price then
-					nextShopBuy = { CurDay = curDay, Id = it.Id, Purchased = it.Bought, Price = it.Price, Name = it.Name, Daily = true }
+				if it and it.Remaining > 0 then
+					if shards >= it.Price then
+						nextShopBuy = { CurDay = curDay, Id = it.Id, Purchased = it.Bought, Price = it.Price, Name = it.Name, Daily = false }
+					else
+						waitForLifetime = true
+					end
 					break
 				end
 			end
-			if (not nextShopBuy) and dailyRemCost <= 0 then
-				local LIFETIME_BUY_ORDER = { "mythic", "capsule", "santa", "yule" }
-				for _, idStr in ipairs(LIFETIME_BUY_ORDER) do
+			if (not nextShopBuy) and (not waitForLifetime) then
+				local DAILY_BUY_ORDER = { "ticket", "ore", "crest", "egg" }
+				for _, idStr in ipairs(DAILY_BUY_ORDER) do
 					local it = shopById[idStr]
-					if it and it.Remaining > 0 and (shards - it.Price) >= tomorrowReserve then
-						nextShopBuy = { CurDay = curDay, Id = it.Id, Purchased = it.Bought, Price = it.Price, Name = it.Name, Daily = false }
+					if it and it.Remaining > 0 and shards >= it.Price then
+						nextShopBuy = { CurDay = curDay, Id = it.Id, Purchased = it.Bought, Price = it.Price, Name = it.Name, Daily = true }
 						break
 					end
 				end
@@ -4655,8 +4598,8 @@ local function RunDataBridgeSnapshot()
 
 			local crystalPrice = (type(Pixelmas.CrystalPrice) == "function" and tonumber(SafeFnResult(Pixelmas.CrystalPrice))) or 200
 			local crystalOpenBatch = nil
-			if (not nextShopBuy) and dailyRemCost <= 0 and (lifetimeRemCost <= 0 or isFinalDay) and crystalPrice > 0 then
-				local surplus = shards - tomorrowReserve
+			if (not nextShopBuy) and (not waitForLifetime) and dailyRemCost <= 0 and (lifetimeRemCost <= 0 or isFinalDay) and crystalPrice > 0 then
+				local surplus = shards
 				if surplus >= crystalPrice then
 					local batchN = (surplus >= crystalPrice * 10 and 10) or (surplus >= crystalPrice * 3 and 3) or 1
 					crystalOpenBatch = { Count = batchN, Opened = opened, Price = crystalPrice }
@@ -4732,8 +4675,8 @@ local function RunDataBridgeSnapshot()
 				DailyFullCost = dailyFullCost,
 				DailyRemainingCost = dailyRemCost,
 				LifetimeRemainingCost = lifetimeRemCost,
-				TomorrowReserve = tomorrowReserve,
-				ShardsNeedForDailyAndTomorrow = dailyRemCost + tomorrowReserve,
+				TomorrowReserve = 0,
+				ShardsNeedForDailyAndTomorrow = dailyRemCost,
 				NextShopBuy = nextShopBuy,
 				CrystalOpenBatch = crystalOpenBatch,
 			}
@@ -4838,7 +4781,7 @@ local function RunDataBridgeSnapshot()
 		if krampusLive and pxInfo then
 			local krDiff, krRec = pickBestDiffForBoss("krampus")
 			local canBlizzard = (krDiff == 3)
-			local needTodayDailyShards = (pxInfo.DailyRemainingCost > 0) and (pxInfo.Shards < pxInfo.DailyRemainingCost)
+			local needTodayDailyShards = (pxInfo.LifetimeRemainingCost <= 0) and (pxInfo.DailyRemainingCost > 0) and (pxInfo.Shards < pxInfo.DailyRemainingCost)
 			local urgentKrampus = (krDiff ~= nil) and (pxInfo.NeedsKrampusQuest == true or needTodayDailyShards)
 			pxInfo.CanBeatBlizzard = canBlizzard
 			pxInfo.BestKrampusDiff = krDiff
@@ -6103,82 +6046,88 @@ local function RunDataBridgeSnapshot()
 							local explicitWanted = extraTradeTerms[sKeyLow] or extraTradeTerms[sNameLow]
 							local want = false
 							local prio = 50
-							local instant = false
+							local minQty = 20
 							local isVoucher = (st.voucher == true)
 
 							if AUTO_TRADE_HIGH_VALUE.HeroStacks[sKey] or st.char ~= nil then
 								want = true
 								prio = 1
-								instant = true
+								minQty = 1
 							elseif st.fskin ~= nil or extraTradeTerms["fighterskins"] then
 								if st.fskin ~= nil then
 									want = true
 									prio = 2
-									instant = true
+									minQty = 1
 								end
 							elseif isVoucher then
 								want = true
 								prio = 3
-								instant = true
+								minQty = 1
 							elseif st.pskin ~= nil then
 								local skinDef = (type(Pets.Skins) == "table") and Pets.Skins[st.pskin] or nil
 								local skinR = (type(skinDef) == "table" and tonumber(skinDef.r)) or 0
-								if isEquipReady and (skinR >= AUTO_TRADE_HIGH_VALUE.MinCharmRarityAuto or explicitWanted or extraTradeTerms["charms"]) then
+								if st.pskin == "santasawpup" or (isEquipReady and (skinR >= AUTO_TRADE_HIGH_VALUE.MinCharmRarityAuto or explicitWanted or extraTradeTerms["charms"])) then
 									want = true
 									prio = 10 - math.min(5, skinR)
-									if skinR >= 4 then instant = true end
+									minQty = (st.pskin == "santasawpup" or skinR >= 4) and 1 or 10
 								end
 							elseif sKey == "egg" then
 								if (Config.SummonAndRoll.AutoHatchPetEggs == false) or hasAlias(extraTradeTerms, peAliases) then
 									want = true
 									prio = 20
+									minQty = 100
 								end
 							elseif sKey == "beast" then
 								if (Config.SummonAndRoll.AutoHatchBeastEggs == false) or hasAlias(extraTradeTerms, beAliases) then
 									want = true
 									prio = 18
+									minQty = 20
 								end
 							elseif sKey == "winter_egg" then
 								if (Config.SummonAndRoll.AutoHatchWinterEggs == false) or hasAlias(extraTradeTerms, weAliases) then
 									want = true
 									prio = 17
+									minQty = 10
 								end
 							elseif sKey == "captoken" then
 								if (Config.SummonAndRoll.AutoOpenCharmCapsules == false) or hasAlias(extraTradeTerms, capAliases) then
 									want = true
 									prio = 19
+									minQty = 20
 								end
 							elseif sKey == "wbbag" and hasAlias(extraTradeTerms, wbAliases) then
 								want = true
 								prio = 15
+								minQty = 10
 							elseif sKey == "lootbag" and hasAlias(extraTradeTerms, lbAliases) then
 								want = true
 								prio = 16
+								minQty = 10
 							elseif sKey == "ekey" and hasAlias(extraTradeTerms, ekAliases) then
 								want = true
 								prio = 14
+								minQty = 20
 							elseif sKey == "mtoken" then
 								want = true
 								prio = 12
-								instant = true
+								minQty = 10
 							elseif explicitWanted then
 								want = true
 								prio = 25
+								minQty = 20
 							end
 
-							if want then
+							if want and qty >= minQty then
 								table.insert(tradeStacks, {
 									Key = sKey,
 									Name = sName,
 									Qty = qty,
 									Prio = prio,
-									Instant = instant,
+									Instant = (minQty == 1),
 									IsVoucher = isVoucher,
 								})
 								totalStackQty = totalStackQty + qty
-								if instant then
-									hasInstantValuable = true
-								end
+								hasInstantValuable = true
 							end
 						end
 					end
@@ -6188,28 +6137,6 @@ local function RunDataBridgeSnapshot()
 				if a.Prio ~= b.Prio then return a.Prio < b.Prio end
 				return a.Qty > b.Qty
 			end)
-		end
-
-		if Defs and type(Defs.Chars) == "table" and type(Defs.CharTradeable) == "function" and type(data.owned) == "table" then
-			for charKey, rawCnt in pairs(data.owned) do
-				local dupes = tonumber(rawCnt) or 0
-				if dupes >= 1 then
-					local cdef = Defs.Chars[charKey]
-					if type(cdef) == "table" and SafeFnResult(Defs.CharTradeable, charKey) == true then
-						local cName = tostring(cdef.name or charKey)
-						local isLim = (cdef.limited == true) or (tonumber(cdef.rarity) or 0) >= 4
-						if isLim or extraTradeTerms[string.lower(charKey)] or extraTradeTerms[string.lower(cName)] then
-							table.insert(tradeChars, {
-								Key = charKey,
-								Name = cName,
-								Rarity = tonumber(cdef.rarity) or 0,
-							})
-							hasInstantValuable = true
-						end
-					end
-				end
-			end
-			table.sort(tradeChars, function(a, b) return a.Rarity > b.Rarity end)
 		end
 
 		if isEquipReady and type(data.petBag) == "table" then
@@ -6222,7 +6149,7 @@ local function RunDataBridgeSnapshot()
 						local pNameLow = string.lower(tostring(pr.Name or ""))
 						local isHighVal = AUTO_TRADE_HIGH_VALUE.Pets[pr.Key]
 							or (pr.RarityIdx >= AUTO_TRADE_HIGH_VALUE.MinPetRarityAuto)
-							or (pr.RarityIdx >= 4 and pr.Shiny)
+							or (pr.IsLimited == true)
 							or extraTradeTerms[pKeyLow]
 							or extraTradeTerms[pNameLow]
 							or (extraTradeTerms["mythicpet"] and pr.RarityIdx >= 4)
@@ -6260,14 +6187,12 @@ local function RunDataBridgeSnapshot()
 						local gNameLow = string.lower(tostring(g.Name or ""))
 						local isHighVal = AUTO_TRADE_HIGH_VALUE.Gear[g.TypeKey]
 							or (g.RarityIdx >= AUTO_TRADE_HIGH_VALUE.MinGearRarityAuto)
-							or (g.RarityIdx >= 5 and g.Grade == "X")
 							or extraTradeTerms[gKeyLow]
 							or extraTradeTerms[gNameLow]
 							or (extraTradeTerms["mythicgear"] and g.RarityIdx >= 5)
 							or (extraTradeTerms["limitedgear"] and g.RarityIdx >= 6)
 							or (extraTradeTerms["secretgear"] and g.RarityIdx >= 7)
-						local keepForOwnTeam = (g.RarityIdx >= 5 and g.RarityIdx <= 6 and mainTeamMythicCount < 8 and not extraTradeTerms[gKeyLow] and not extraTradeTerms[gNameLow])
-						if isHighVal and not keepForOwnTeam then
+						if isHighVal then
 							table.insert(tradeGear, {
 								Id = g.Id,
 								TypeKey = g.TypeKey,
@@ -6289,10 +6214,8 @@ local function RunDataBridgeSnapshot()
 		end
 
 		local totalItems = #tradeStacks + #tradeChars + #tradePets + #tradeGear
-		local minStackTrig = tonumber(atCfg.MinStackTrigger) or 20
-		local bagPressure = (snap.GearBagFree <= 25 and #tradeGear > 0) or (snap.PetBagFree <= 15 and #tradePets > 0)
 		local eligible = (snap.Level >= 25) and snap.TradeOk and (not snap.TradeVerifyBlocked)
-		local shouldTrade = eligible and totalItems > 0 and (hasInstantValuable or totalStackQty >= minStackTrig or bagPressure)
+		local shouldTrade = eligible and totalItems > 0 and hasInstantValuable
 
 		snap.TradePlan = {
 			Eligible = eligible,
@@ -8316,7 +8239,6 @@ local function ProcessPets(snap, now)
 	local hasUrgentPetWork = (Config.SummonAndRoll.AutoEquipBestPet and #tostring(snap.BestPetUid or "") > 0 and snap.BestPetUid ~= snap.EquippedPetUid)
 		or (snap.BenchCharmUnequipUids and #snap.BenchCharmUnequipUids > 0)
 		or (snap.BestPetCharmUpgrade ~= nil)
-		or (#snap.PetsToLock > 0)
 		or (snap.PetsToUnlock and #snap.PetsToUnlock > 0)
 		or (Config.SummonAndRoll.AutoSellExtraPets ~= false and snap.PetsToSell and #snap.PetsToSell > 0)
 		or (snap.PetRoom >= 10 and ((Config.SummonAndRoll.AutoHatchWinterEggs and not snap.KeepWinterEgg and (snap.WinterEggs or 0) >= 10) or (Config.SummonAndRoll.AutoHatchBeastEggs and not snap.KeepBeastEgg and (snap.BeastEggs or 0) >= 10) or (Config.SummonAndRoll.AutoHatchPetEggs and not snap.KeepPetEgg and (snap.PetEggs or 0) >= 10)))
@@ -8349,24 +8271,17 @@ local function ProcessPets(snap, now)
 		task.wait(0.2)
 	end
 
-	if (not ScriptStorage.Stats.TradeLockHold) and #snap.PetsToLock > 0 then
-		for i = 1, math.min(8, #snap.PetsToLock) do
-			InvokeGameAction("PetAction", "lock", snap.PetsToLock[i], true)
+	if snap.PetsToUnlock and #snap.PetsToUnlock > 0 then
+		for i = 1, math.min(6, #snap.PetsToUnlock) do
+			InvokeGameAction("PetAction", "lock", snap.PetsToUnlock[i], false)
 			task.wait(0.05)
 		end
-	else
-		if snap.PetsToUnlock and #snap.PetsToUnlock > 0 then
-			for i = 1, math.min(6, #snap.PetsToUnlock) do
-				InvokeGameAction("PetAction", "lock", snap.PetsToUnlock[i], false)
-				task.wait(0.05)
-			end
-		end
-		if Config.SummonAndRoll.AutoSellExtraPets ~= false and snap.PetsToSell and #snap.PetsToSell > 0 then
-			SetTask(string.format("Selling %d obsolete Rare..Legendary Pet(s) individually...", math.min(8, #snap.PetsToSell)), "PetManager", "Calling Pet('sell', uid)")
-			for i = 1, math.min(8, #snap.PetsToSell) do
-				InvokeGameAction("PetAction", "sell", snap.PetsToSell[i])
-				task.wait(0.05)
-			end
+	end
+	if Config.SummonAndRoll.AutoSellExtraPets ~= false and snap.PetsToSell and #snap.PetsToSell > 0 then
+		SetTask(string.format("Selling %d obsolete Rare..Legendary Pet(s) individually...", math.min(8, #snap.PetsToSell)), "PetManager", "Calling Pet('sell', uid)")
+		for i = 1, math.min(8, #snap.PetsToSell) do
+			InvokeGameAction("PetAction", "sell", snap.PetsToSell[i])
+			task.wait(0.05)
 		end
 	end
 
@@ -8625,7 +8540,6 @@ local function ProcessGearAndBlacksmith(snap, now)
 		return
 	end
 	local hasUrgentGearWork = (Config.Blacksmith.AutoGearAutoSalvage and not snap.AutoKeepConfigured)
-		or (Config.Blacksmith.AutoLockBestGear and #snap.GearToLock > 0)
 		or (snap.GearSmithPending ~= nil)
 		or (Config.Blacksmith.AutoEquipBestGear and (snap.CraftableGearPieceKey ~= nil or #snap.GearEquipOps > 0))
 		or (Config.Blacksmith.AutoGearAutoSalvage and ((snap.BenchGearToUnequip and #snap.BenchGearToUnequip > 0) or (snap.BagGearToSalvage and #snap.BagGearToSalvage > 0)))
@@ -8648,13 +8562,6 @@ local function ProcessGearAndBlacksmith(snap, now)
 		}
 		InvokeGameAction("GearAction", "autokeep", akTbl)
 		task.wait(0.15)
-	end
-
-	if (not ScriptStorage.Stats.TradeLockHold) and Config.Blacksmith.AutoLockBestGear and #snap.GearToLock > 0 then
-		for i = 1, math.min(6, #snap.GearToLock) do
-			InvokeGameAction("GearAction", "lock", snap.GearToLock[i], true)
-			task.wait(0.05)
-		end
 	end
 
 	if snap.GearSmithPending then
@@ -11467,6 +11374,8 @@ local function ExecuteSenderTradeSession(holderPlayer, leaseId)
 				local msgLow = string.lower(tostring(type(resAdd) == "table" and resAdd.msg or ""))
 				if msgLow:find("full", 1, true) or msgLow:find("limit", 1, true) or msgLow:find("max", 1, true) or msgLow:find("slot", 1, true) then
 					offerFull = true
+				else
+					DebugLog("TRADE", string.format("Trade add(%s, %s) refused: %s", tostring(kind), tostring(arg1), tostring(type(resAdd) == "table" and resAdd.msg or "unknown")))
 				end
 				return false
 			end
@@ -11476,10 +11385,6 @@ local function ExecuteSenderTradeSession(holderPlayer, leaseId)
 				if (not st.IsVoucher) or canVouchers then
 					tryAddOffer("egg", st.Key, st.Qty, string.format("%s x%d", st.Name, st.Qty))
 				end
-			end
-			for _, ch in ipairs(plan.Chars) do
-				if offerFull or not AutoTradeState.Active then break end
-				tryAddOffer("char", ch.Key, nil, string.format("[Unit] %s", ch.Name))
 			end
 			for _, pt in ipairs(plan.Pets) do
 				if offerFull or not AutoTradeState.Active then break end
