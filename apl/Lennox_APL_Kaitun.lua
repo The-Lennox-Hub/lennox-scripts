@@ -713,8 +713,8 @@ local KEY_CONFIG = {
 local TRADE_COORDINATOR = {
 	BaseUrl = "https://lennox-apl-trade.thebrosco-official.workers.dev",
 	SecretKey = "LENNOX_APL_TRADE",
-	HolderHeartbeatSeconds = 45,
-	HolderPollSeconds = 8,
+	HolderHeartbeatSeconds = 60,
+	HolderPollSeconds = 15,
 	SenderPollSeconds = 12,
 	MaxServerPlayersForJoin = 21,
 	PostTradeHopMinPlayers = 20,
@@ -731,6 +731,8 @@ local AUTO_TRADE_HIGH_VALUE = {
 		sc_herox = true,
 		sc_moonfang = true,
 		sc_lioness = true,
+		sc_maskking = true,
+		sc_scythemaster = true,
 	},
 	Pets = {
 		frost_chimera = true,
@@ -742,6 +744,12 @@ local AUTO_TRADE_HIGH_VALUE = {
 	Gear = {
 		eq_sb_cannon = true,
 		eq_sb_mantle = true,
+		eq_ow_mask = true,
+		eq_ow_arm = true,
+		eq_ow_cloak = true,
+		eq_rp_mask = true,
+		eq_rp_case = true,
+		eq_rp_cloak = true,
 		eq_n2_scythe = true,
 		eq_sb_throne = true,
 		eq_ed_flail = true,
@@ -1172,8 +1180,16 @@ local ScriptStorage = {
 		LastInfiniteTipDismiss = 0,
 		LastOfflineDismiss = 0,
 		LastGroupClaimAttempt = -9999,
-		HybridModePhase = "Story",
+		HybridModePhase = "Infinite",
 		HybridPhaseRuns = 0,
+		CycleLastTickClock = nil,
+		PrevActiveInstance = "Infinite",
+		InfActiveSeconds = 0,
+		InfPeakWave = 0,
+		InfStallSeconds = 0,
+		LastInfDuration = 300,
+		RaidActiveSeconds = 0,
+		RaidMainRunCounter = 0,
 		LastGuildTavernCheck = -9999,
 		GuildBossReady = false,
 		LastSummonClock = -9999,
@@ -1209,6 +1225,8 @@ local ScriptStorage = {
 		LastArenaActionClock = -9999,
 		ArenaSeasonOpened = false,
 		GuildBossTriesLeft = 0,
+		GuildLevel = 0,
+		GuildSeasonLocks = nil,
 		LastDailyVipXpDay = -1,
 		LastExchangeClock = -9999,
 		LastExchangeGuideClock = -9999,
@@ -1280,6 +1298,8 @@ local REMOTE_MAP = {
 	PixelmasClaim = { ExactPath = "Remotes.PixelmasClaim" },
 	PixelmasBuy = { ExactPath = "Remotes.PixelmasBuy" },
 	PixelmasCrystal = { ExactPath = "Remotes.PixelmasCrystal" },
+	PixelmasGift = { ExactPath = "Remotes.PixelmasGift" },
+	PixelmasStamp = { ExactPath = "Remotes.PixelmasStamp" },
 	TargetEvent = { ExactPath = "Remotes.Target" },
 	GearAbilityEvent = { ExactPath = "Remotes.GearAbility" },
 	CastSpecial = { ExactPath = "Remotes.Special" },
@@ -2445,6 +2465,8 @@ local function RunDataBridgeSnapshot()
 				+ (grade * 15000)
 			local score = potentialScore + (heroLv * 2500)
 
+			local awakenReq = (Defs and type(Defs.AwakenReq) == "function") and SafeFnResult(Defs.AwakenReq, charKey) or nil
+			local usesAwakenStones = (type(awakenReq) == "table" and tonumber(awakenReq.stones) ~= nil and tonumber(awakenReq.stones) > 0)
 			local canAwaken = false
 			if not isEvo and not isSecret and not isDivine and Defs and type(Defs.CanAwaken) == "function" then
 				local okCa, ca = SafeFnCall(Defs.CanAwaken, data, charKey)
@@ -2453,7 +2475,7 @@ local function RunDataBridgeSnapshot()
 			local canCraftMedal = false
 			local medalOreCost = 0
 			local needsRaidMedal = false
-			if not isEvo and not isSecret and not isDivine and not canAwaken and heroLv >= 60 then
+			if not isEvo and not isSecret and not isDivine and not canAwaken and not usesAwakenStones and heroLv >= 60 then
 				local hasMedal = (tonumber(medalsMap[charKey]) or 0) > 0
 				if not hasMedal then
 					needsRaidMedal = true
@@ -2466,7 +2488,7 @@ local function RunDataBridgeSnapshot()
 							canCraftMedal = true
 						end
 					end
-			end
+				end
 			end
 
 			local rec = {
@@ -2481,6 +2503,7 @@ local function RunDataBridgeSnapshot()
 				Grade = grade,
 				Dupes = dupeCount,
 				Awakened = isEvo,
+				UsesAwakenStones = usesAwakenStones,
 				NeedsRaidMedal = needsRaidMedal,
 				IsMetaSupport = isMetaSupport,
 				IconKey = spriteKey,
@@ -2504,8 +2527,10 @@ local function RunDataBridgeSnapshot()
 					Name = heroName,
 					CanAwaken = canAwaken,
 					CanCraftMedal = canCraftMedal,
+					UsesAwakenStones = usesAwakenStones,
+					InTeam = (inTeamSet[charKey] ~= nil),
 					MedalOreCost = medalOreCost,
-					Priority = score,
+					Priority = score + ((inTeamSet[charKey] ~= nil) and 50000000 or 0),
 				})
 			end
 
@@ -2517,6 +2542,22 @@ local function RunDataBridgeSnapshot()
 	table.sort(ownedHeroesList, function(a, b)
 		return a.Score > b.Score
 	end)
+	local teamHasUnawakenedStoneHero = false
+	for _, h in ipairs(ownedHeroesList) do
+		if h.InTeam and h.UsesAwakenStones and (not h.Awakened) then
+			teamHasUnawakenedStoneHero = true
+			break
+		end
+	end
+	if teamHasUnawakenedStoneHero and #snap.AwakenCandidates > 0 then
+		local filteredAwk = {}
+		for _, cand in ipairs(snap.AwakenCandidates) do
+			if (not cand.UsesAwakenStones) or cand.InTeam then
+				table.insert(filteredAwk, cand)
+			end
+		end
+		snap.AwakenCandidates = filteredAwk
+	end
 	table.sort(snap.AwakenCandidates, function(a, b)
 		return a.Priority > b.Priority
 	end)
@@ -3067,6 +3108,7 @@ local function RunDataBridgeSnapshot()
 				end
 
 				local PET_SKILL_MULT = {
+					reaper_raven = 1.12,
 					pet_dragon = 1.12,
 					frost_chimera = 1.12,
 					pet_bj_ten = 1.08,
@@ -3102,6 +3144,7 @@ local function RunDataBridgeSnapshot()
 					Shiny = shiny,
 					Stars = stars,
 					Locked = locked,
+					Bound = (type(pDef) == "table" and pDef.bound == true) or false,
 					Equipped = isEq,
 					Score = score,
 				}
@@ -3808,9 +3851,12 @@ local function RunDataBridgeSnapshot()
 					eq_tw_mantle = true, eq_ef_helm = true, eq_ds_mantle = true, eq_v2_mask = true, eq_n2_book = true, eq_nr_mantle = true, eq_rd_heart = true, eq_tw_pendant = true,
 					eq_sb_mantle = true, eq_sb_throne = true, eq_wb_carapace = true, eq_sk_bulwark = true, eq_vd_cape = true, eq_sk_cloak = true, eq_sk_rose = true, eq_sk_crown = true,
 					eq_sb_robe = true, eq_el_plate = true, eq_s2_hat = true, eq_gb_cloak = true, eq_en_gauntlet = true, eq_ed_crown = true, eq_sl_crown = true, eq_ew_mane = true,
+					eq_ow_cloak = true, eq_ow_shawl = true, eq_rp_cloak = true,
 				}
 				local gearRole = (EXPLICIT_DEF_GEAR[gType] or (hasHpSt and hasDefSt)) and "def" or "atk"
 				local GEAR_FOUNDATION_TIER = {
+					eq_ow_mask = 20, eq_ow_arm = 10, eq_ow_cloak = 10,
+					eq_rp_mask = 20, eq_rp_case = 10, eq_rp_cloak = 10,
 					eq_tw_bow = 10, eq_tw_mantle = 10,
 					eq_rd_gun = 9, eq_ff_core = 9, eq_n2_aces = 9, eq_ef_helm = 9,
 					eq_db_core = 8, eq_c2_cube = 8, eq_op_ring = 8, eq_cm_mantle = 8, eq_s2_headband = 8, eq_se_wrap = 8,
@@ -4594,12 +4640,69 @@ local function RunDataBridgeSnapshot()
 				end
 			end
 
+			local presentOpens = {}
+			local bingoStamps = {}
+			local Presents = type(Pixelmas.Presents) == "table" and Pixelmas.Presents or nil
+			if Presents then
+				local pmNow = (type(Presents.Clock) == "function" and tonumber(SafeFnResult(Presents.Clock, now))) or now
+				local presentsLive = (type(Presents.Live) == "function" and Presents.PresentsOn and SafeFnResult(Presents.Live, Presents.PresentsOn, pmNow) == true)
+					or (type(Presents.On) == "function" and Presents.PresentsOn and SafeFnResult(Presents.On, Presents.PresentsOn) == true)
+				if presentsLive and type(Presents.GiftState) == "function" then
+					local catchUsed = (type(Presents.CatchUpUsed) == "function" and SafeFnResult(Presents.CatchUpUsed, pxData, pmNow) == true) or false
+					local missedCands = {}
+					local GIFT_VALUE_PRIO = { [12] = 120, [5] = 110, [10] = 108, [7] = 105, [11] = 100, [2] = 95, [1] = 92, [4] = 88, [8] = 86, [3] = 82, [9] = 80, [6] = 75 }
+					for gIdx = 1, 12 do
+						local okGs, gState = SafeFnCall(Presents.GiftState, pxData, gIdx, pmNow)
+						if okGs and gState == "new" then
+							table.insert(presentOpens, { Idx = gIdx, Kind = "new" })
+						elseif okGs and gState == "missed" and (not catchUsed) then
+							table.insert(missedCands, { Idx = gIdx, Prio = GIFT_VALUE_PRIO[gIdx] or gIdx })
+						end
+					end
+					if #missedCands > 0 then
+						table.sort(missedCands, function(a, b) return a.Prio > b.Prio end)
+						table.insert(presentOpens, { Idx = missedCands[1].Idx, Kind = "catchup" })
+					end
+				end
+
+				local bingoLive = (type(Presents.Live) == "function" and Presents.BingoOn and SafeFnResult(Presents.Live, Presents.BingoOn, pmNow) == true)
+					or (type(Presents.On) == "function" and Presents.BingoOn and SafeFnResult(Presents.On, Presents.BingoOn) == true)
+				if bingoLive and type(Presents.BingoOf) == "function" then
+					local okBo, bo = SafeFnCall(Presents.BingoOf, pxData)
+					if okBo and type(bo) == "table" then
+						local bBank = math.floor(tonumber(bo.bank) or 0)
+						local bCards = math.floor(tonumber(bo.cards) or 0)
+						local bCardMask = math.floor(tonumber(bo.card) or 0)
+						local cardMinLv = tonumber(Presents.CardLevel) or 25
+						local stampedCnt = (type(Presents.Count) == "function" and tonumber(SafeFnResult(Presents.Count, bCardMask))) or 0
+						if bCards < 2 and bBank > 0 then
+							local STAMP_ORDER = { 1, 7, 13, 19, 25, 5, 9, 17, 21, 2, 3, 4, 6, 8, 10, 11, 12, 14, 15, 16, 18, 20, 22, 23, 24 }
+							local remBank = bBank
+							local curStamped = stampedCnt
+							for _, sq in ipairs(STAMP_ORDER) do
+								if remBank <= 0 or #bingoStamps >= 8 then break end
+								if not bit32.btest(bCardMask, bit32.lshift(1, sq - 1)) then
+									if curStamped >= 24 and snap.Level < cardMinLv then
+										break
+									end
+									table.insert(bingoStamps, sq)
+									remBank = remBank - 1
+									curStamped = curStamped + 1
+								end
+							end
+						end
+					end
+				end
+			end
+
 			pxInfo = {
 				Active = true,
 				CurDay = curDay,
 				Shards = shards,
 				Opened = opened,
 				ClaimSlots = claimSlots,
+				PresentOpens = presentOpens,
+				BingoStamps = bingoStamps,
 				NeedsKrampusQuest = needsKrampusQuest,
 				NeedsWavesQuest = needsWavesQuest,
 				NeedsWaveKillQuest = needsWaveKillQuest,
@@ -4621,6 +4724,7 @@ local function RunDataBridgeSnapshot()
 			krampus = { [1] = 35000, [2] = 81000, [3] = 158000 },
 			raid_gun = { [1] = 30000, [2] = 69000, [3] = 135000 },
 			rb_golem = { [1] = 37000, [2] = 86000, [3] = 168000 },
+			rb_owl = { [1] = 57000, [2] = 132000, [3] = 258000 },
 			rb_twin = { [1] = 57000, [2] = 132000, [3] = 258000 },
 			rb_void = { [1] = 35000, [2] = 80000, [3] = 155000 },
 			rb_skull = { [1] = 35000, [2] = 80000, [3] = 155000 },
@@ -4629,6 +4733,7 @@ local function RunDataBridgeSnapshot()
 			krampus = "Krampus",
 			raid_gun = "Arsenal Horror",
 			rb_golem = "Siege Golem",
+			rb_owl = "Owl Empress",
 			rb_twin = "Twin Devils",
 			rb_void = "Void",
 			rb_skull = "Skeleton Knight",
@@ -4641,7 +4746,7 @@ local function RunDataBridgeSnapshot()
 			end
 			return "Normal"
 		end
-		local liveBossKeys = (Raid and type(Raid.List) == "table" and #Raid.List > 0 and Raid.List) or { "raid_gun", "rb_golem", "rb_twin" }
+		local liveBossKeys = (Raid and type(Raid.List) == "table" and #Raid.List > 0 and Raid.List) or { "raid_gun", "rb_golem", "rb_owl" }
 		local liveSet = {}
 		for _, bk in ipairs(liveBossKeys) do
 			liveSet[tostring(bk)] = true
@@ -4698,24 +4803,32 @@ local function RunDataBridgeSnapshot()
 			return nil, getRaidRec(bKey, 1)
 		end
 
-		local krampusUrgentPlan = nil
+		local function decorateRaidPlan(plan)
+			if type(plan) ~= "table" then return nil end
+			local bObj = Raid and type(Raid.Bosses) == "table" and Raid.Bosses[plan.BossKey] or nil
+			plan.BossName = (type(bObj) == "table" and tostring(bObj.name)) or RAID_KEY_LABELS[plan.BossKey] or plan.BossKey
+			plan.DiffName = getDiffLabel(plan.BossKey, plan.DiffId)
+			return plan
+		end
+
+		local krampusPlan = nil
 		if krampusLive and pxInfo then
 			local krDiff, krRec = pickBestDiffForBoss("krampus")
 			local canBlizzard = (krDiff == 3)
-			local needDailyOrTomorrowShards = (pxInfo.Shards < pxInfo.ShardsNeedForDailyAndTomorrow) or (pxInfo.DailyRemainingCost > 0)
-			local wantKrampusNow = canBlizzard or (krDiff ~= nil and (needDailyOrTomorrowShards or pxInfo.NeedsKrampusQuest))
+			local needTodayDailyShards = (pxInfo.DailyRemainingCost > 0) and (pxInfo.Shards < pxInfo.DailyRemainingCost)
+			local urgentKrampus = (krDiff ~= nil) and (pxInfo.NeedsKrampusQuest == true or needTodayDailyShards)
 			pxInfo.CanBeatBlizzard = canBlizzard
 			pxInfo.BestKrampusDiff = krDiff
-			pxInfo.WantKrampusPriority = wantKrampusNow
-			if wantKrampusNow and krDiff ~= nil then
-				krampusUrgentPlan = {
+			pxInfo.WantKrampusPriority = urgentKrampus
+			if krDiff ~= nil then
+				krampusPlan = decorateRaidPlan({
 					BossKey = "krampus",
 					DiffId = krDiff,
 					RecPower = krRec,
 					UrgentMedal = false,
-					UrgentPixelmas = true,
+					UrgentPixelmas = urgentKrampus,
 					IsBlizzardFarm = canBlizzard,
-				}
+				})
 			end
 		end
 
@@ -4731,7 +4844,7 @@ local function RunDataBridgeSnapshot()
 				end
 				if not mb then
 					local metaH = META_DB.Heroes[h.Name] or META_DB.Heroes[h.BaseName]
-					local raidFallbackMap = { ["Twin Devils"] = "rb_twin", ["Siege Golem"] = "rb_golem", ["Arsenal Horror"] = "raid_gun", ["Void"] = "rb_void", ["Skeleton Knight"] = "rb_skull" }
+					local raidFallbackMap = { ["Owl Empress"] = "rb_owl", ["Twin Devils"] = "rb_twin", ["Siege Golem"] = "rb_golem", ["Arsenal Horror"] = "raid_gun", ["Void"] = "rb_void", ["Skeleton Knight"] = "rb_skull" }
 					local candMb = metaH and metaH.AwakenRaid and raidFallbackMap[metaH.AwakenRaid] or nil
 					if candMb and liveSet[candMb] then
 						mb = candMb
@@ -4740,7 +4853,7 @@ local function RunDataBridgeSnapshot()
 				if mb then
 					local dId, rc = pickBestDiffForBoss(mb)
 					if dId then
-						medalBossWanted = { BossKey = mb, DiffId = dId, RecPower = rc, UrgentMedal = true }
+						medalBossWanted = decorateRaidPlan({ BossKey = mb, DiffId = dId, RecPower = rc, UrgentMedal = true })
 						break
 					end
 				end
@@ -4748,78 +4861,64 @@ local function RunDataBridgeSnapshot()
 		end
 
 		local prefName = tostring(Config.Combat.PreferredRaid or "Auto")
-		local chosenPlan = nil
-		if prefName == "Auto" then
-			if krampusUrgentPlan and (krampusUrgentPlan.IsBlizzardFarm or not medalBossWanted) then
-				chosenPlan = krampusUrgentPlan
-			elseif medalBossWanted then
-				chosenPlan = medalBossWanted
-			elseif krampusUrgentPlan then
-				chosenPlan = krampusUrgentPlan
-			end
-		else
-			chosenPlan = medalBossWanted
-		end
+		local kMap = { ["Krampus"] = "krampus", ["Owl Empress"] = "rb_owl", ["Twin Devils"] = "rb_twin", ["Siege Golem"] = "rb_golem", ["Arsenal Horror"] = "raid_gun", ["Skeleton Knight"] = "rb_skull", ["Void"] = "rb_void" }
+		local RAID_TIER_SCORE = {
+			rb_owl = { [3] = 1000, [2] = 860, [1] = 450 },
+			rb_twin = { [3] = 980, [2] = 840, [1] = 440 },
+			rb_golem = { [3] = 760, [2] = 620, [1] = 420 },
+			raid_gun = { [3] = 740, [2] = 600, [1] = 400 },
+			rb_void = { [3] = 700, [2] = 560, [1] = 380 },
+			rb_skull = { [3] = 680, [2] = 540, [1] = 360 },
+		}
 
-		if not chosenPlan then
-			local orderKeys = {}
-			if prefName ~= "Auto" then
-				local kMap = { ["Krampus"] = "krampus", ["Twin Devils"] = "rb_twin", ["Siege Golem"] = "rb_golem", ["Arsenal Horror"] = "raid_gun", ["Skeleton Knight"] = "rb_skull", ["Void"] = "rb_void" }
-				if kMap[prefName] then
-					table.insert(orderKeys, kMap[prefName])
+		local bestMainPlan = nil
+		if prefName ~= "Auto" and prefName ~= "Krampus" then
+			local prefBk = kMap[prefName]
+			if prefBk and liveSet[prefBk] then
+				local dId, rc = pickBestDiffForBoss(prefBk)
+				if dId then
+					bestMainPlan = decorateRaidPlan({ BossKey = prefBk, DiffId = dId, RecPower = rc, UrgentMedal = false })
 				end
 			end
-			local allowKrampusFallback = (prefName == "Krampus") or (not pxInfo) or (pxInfo.WantKrampusPriority == true)
-			local ownedGearTypeSet = {}
-			for _, g in ipairs(ownedGearList) do
-				ownedGearTypeSet[g.TypeKey] = true
-			end
-			local secretMap = (Raid and type(Raid.SecretPiece) == "table" and Raid.SecretPiece) or { krampus = "glacier_leash", rb_twin = "eq_tw_scythe", raid_gun = "eq_rd_maw", rb_golem = "eq_gl_staff" }
-			for _, bk in ipairs({ "krampus", "rb_twin", "raid_gun", "rb_golem", "rb_void", "rb_skull" }) do
-				if liveSet[bk] and (bk ~= "krampus" or allowKrampusFallback) and secretMap[bk] and not ownedGearTypeSet[secretMap[bk]] then
-					table.insert(orderKeys, bk)
-				end
-			end
-			for _, bk in ipairs({ "krampus", "rb_twin", "rb_golem", "raid_gun" }) do
-				if liveSet[bk] and (bk ~= "krampus" or allowKrampusFallback) then
-					table.insert(orderKeys, bk)
-				end
-			end
-			local firstUnblocked, firstCleared = nil, nil
-			local hasActiveRaidGate = false
-			for gk in pairs(ScriptStorage.Stats.TargetPowerGates) do
-				if string.sub(gk, 1, 5) == "raid:" then
-					hasActiveRaidGate = true
-					break
-				end
-			end
-			local triedBk = {}
-			for _, bk in ipairs(orderKeys) do
-				if not triedBk[bk] then
-					triedBk[bk] = true
+		end
+		if not bestMainPlan and medalBossWanted then
+			bestMainPlan = medalBossWanted
+		end
+		if not bestMainPlan then
+			local bestScore = -1
+			for bk in pairs(liveSet) do
+				if bk ~= "krampus" then
 					local dId, rc = pickBestDiffForBoss(bk)
 					if dId then
-						local candPlan = { BossKey = bk, DiffId = dId, RecPower = rc, UrgentMedal = false }
-						if not firstUnblocked then
-							firstUnblocked = candPlan
-						end
-						if ScriptStorage.Stats.ClearedRaidTiers[tostring(bk) .. ":" .. tostring(dId)] then
-							firstCleared = candPlan
-							break
-						end
-						if not hasActiveRaidGate then
-							break
+						local sc = (RAID_TIER_SCORE[bk] and RAID_TIER_SCORE[bk][dId]) or ((dId * 200) + math.floor((tonumber(rc) or 0) / 1000))
+						if sc > bestScore then
+							bestScore = sc
+							bestMainPlan = decorateRaidPlan({ BossKey = bk, DiffId = dId, RecPower = rc, UrgentMedal = false })
 						end
 					end
 				end
 			end
-			chosenPlan = (hasActiveRaidGate and firstCleared) or firstUnblocked
+		end
+
+		snap.MainRaidPlan = bestMainPlan
+		snap.KrampusRaidPlan = krampusPlan
+
+		local chosenPlan = nil
+		if prefName == "Krampus" then
+			chosenPlan = krampusPlan or bestMainPlan
+		elseif prefName ~= "Auto" then
+			chosenPlan = bestMainPlan or medalBossWanted
+		else
+			if krampusPlan and krampusPlan.UrgentPixelmas then
+				chosenPlan = krampusPlan
+			elseif krampusPlan and bestMainPlan and (not bestMainPlan.UrgentMedal) and (ScriptStorage.Stats.RaidMainRunCounter or 0) >= 4 then
+				chosenPlan = krampusPlan
+			else
+				chosenPlan = bestMainPlan or krampusPlan
+			end
 		end
 
 		if chosenPlan then
-			local bObj = Raid and type(Raid.Bosses) == "table" and Raid.Bosses[chosenPlan.BossKey] or nil
-			chosenPlan.BossName = (type(bObj) == "table" and tostring(bObj.name)) or RAID_KEY_LABELS[chosenPlan.BossKey] or chosenPlan.BossKey
-			chosenPlan.DiffName = getDiffLabel(chosenPlan.BossKey, chosenPlan.DiffId)
 			snap.OptimalRaidPlan = chosenPlan
 		end
 	end)
@@ -4970,9 +5069,38 @@ local function RunDataBridgeSnapshot()
 		local curDay = tonumber(data.day) or (Meta and type(Meta.Day) == "function" and tonumber(SafeFnResult(Meta.Day, now))) or math.floor(now / 86400)
 		local curWeek = (Guild and type(Guild.Week) == "function" and tonumber(SafeFnResult(Guild.Week, curDay))) or 0
 		local shopPlans = {
-			{ Shop = "guild", RequireGuild = true, Order = { "egg", "mtoken", "bag", "ore", "crest", "ekey", "aticket", "scroll" } },
-			{ Shop = "arena", RequireGuild = false, Order = { "mtoken", "egg", "crest", "gems", "ekey", "scroll" } },
+			{ Shop = "guild", RequireGuild = true, Order = { "reaper_raven", "reaper_mythic", "stones", "mtoken", "bag", "reaper_legendary", "ore", "crest", "ekey", "aticket", "scroll" } },
+			{ Shop = "arena", RequireGuild = false, Order = { "stones", "mtoken", "egg", "crest", "gems", "ekey", "scroll" } },
 		}
+		local SEASON_PICK_KEYS = {
+			reaper_mythic = "eq_rp_case",
+			reaper_legendary = "eq_rp_novel",
+		}
+		local SEASON_FALLBACK_LV = {
+			reaper_raven = 20,
+			reaper_mythic = 18,
+			reaper_legendary = 13,
+		}
+		local function lookupShopItem(shopName, itemId)
+			local okIt, itemDef = SafeFnCall(TokenShop.Item, shopName, itemId)
+			if okIt and type(itemDef) == "table" then
+				return itemDef
+			end
+			if type(TokenShop.Items) == "function" then
+				local okList, list = SafeFnCall(TokenShop.Items, shopName)
+				if okList and type(list) == "table" then
+					for _, it in ipairs(list) do
+						if type(it) == "table" and tostring(it.id) == itemId then
+							return it
+						end
+					end
+				end
+			end
+			return nil
+		end
+		local gLevelKnown = math.floor(tonumber(ScriptStorage.Stats.GuildLevel) or 0)
+		local gSeasonLocks = ScriptStorage.Stats.GuildSeasonLocks
+		local teamHasFullMythic = (math.max(mainTeamMythicCount, usableMythicGearCount) >= 8)
 		for _, sp in ipairs(shopPlans) do
 			if (not sp.RequireGuild) or (#snap.GuildId > 0) then
 				local okCn, rawCoins = SafeFnCall(TokenShop.Coins, data, sp.Shop)
@@ -4981,8 +5109,8 @@ local function RunDataBridgeSnapshot()
 					arenaCoinsLive = coins
 					for _, itemId in ipairs(sp.Order) do
 						if not (itemId == "ekey" and snap.Power < 350000) then
-							local okIt, itemDef = SafeFnCall(TokenShop.Item, "arena", itemId)
-							local price = (okIt and type(itemDef) == "table" and tonumber(itemDef.price)) or 0
+							local itemDef = lookupShopItem("arena", itemId)
+							local price = (type(itemDef) == "table" and tonumber(itemDef.price)) or 0
 							local okLf, rawLeft = SafeFnCall(TokenShop.Left, data, "arena", itemId, curWeek, curDay)
 							local left = okLf and math.floor(tonumber(rawLeft) or 0) or 0
 							if price > 0 and left > 0 then
@@ -4991,25 +5119,38 @@ local function RunDataBridgeSnapshot()
 						end
 					end
 				end
-				if coins >= 10 then
+				if coins >= 10 and (sp.Shop ~= "guild" or gLevelKnown > 0) then
 					for _, itemId in ipairs(sp.Order) do
-						if not (itemId == "ekey" and snap.Power < 350000) then
-							local okIt, itemDef = SafeFnCall(TokenShop.Item, sp.Shop, itemId)
-							local price = (okIt and type(itemDef) == "table" and tonumber(itemDef.price)) or nil
-							local okLf, rawLeft = SafeFnCall(TokenShop.Left, data, sp.Shop, itemId, curWeek, curDay)
-							local left = okLf and math.floor(tonumber(rawLeft) or 0) or 0
-							while price and price > 0 and left > 0 and coins >= price and #snap.TokenShopBuys < 6 do
-								coins = coins - price
-								left = left - 1
-								table.insert(snap.TokenShopBuys, {
-									Shop = sp.Shop,
-									Id = itemId,
-									Name = tostring(itemDef.name or itemId),
-									Price = price,
-								})
+						local skipItem = (itemId == "ekey" and snap.Power < 350000)
+							or (itemId == "reaper_legendary" and teamHasFullMythic)
+						if not skipItem then
+							local itemDef = lookupShopItem(sp.Shop, itemId)
+							local reqGuildLv = 0
+							if sp.Shop == "guild" then
+								reqGuildLv = (type(gSeasonLocks) == "table" and tonumber(gSeasonLocks[itemId]))
+									or (type(itemDef) == "table" and tonumber(itemDef.guildLevel))
+									or SEASON_FALLBACK_LV[itemId]
+									or 0
 							end
-							if price and price > 0 and left > 0 then
-								break
+							if not (reqGuildLv > 0 and gLevelKnown < reqGuildLv) then
+								local price = (type(itemDef) == "table" and tonumber(itemDef.price)) or nil
+								local okLf, rawLeft = SafeFnCall(TokenShop.Left, data, sp.Shop, itemId, curWeek, curDay)
+								local left = okLf and math.floor(tonumber(rawLeft) or 0) or 0
+								local pickKey = SEASON_PICK_KEYS[itemId]
+								while price and price > 0 and left > 0 and coins >= price and #snap.TokenShopBuys < 6 do
+									coins = coins - price
+									left = left - 1
+									table.insert(snap.TokenShopBuys, {
+										Shop = sp.Shop,
+										Id = itemId,
+										PickKey = pickKey,
+										Name = tostring(itemDef.name or itemId),
+										Price = price,
+									})
+								end
+								if price and price > 0 and left > 0 then
+									break
+								end
 							end
 						end
 					end
@@ -6051,7 +6192,7 @@ local function RunDataBridgeSnapshot()
 		if isEquipReady and type(data.petBag) == "table" then
 			for _, pr in ipairs(ownedPets) do
 				local rawP = data.petBag[pr.Uid]
-				if rawP and (not pr.Equipped) and (pr.Uid ~= snap.EquippedPetUid) and (pr.Uid ~= snap.BestPetUid) then
+				if rawP and (not pr.Equipped) and (not pr.Bound) and (pr.Uid ~= snap.EquippedPetUid) and (pr.Uid ~= snap.BestPetUid) then
 					local pBlocked = (TradeItems and type(TradeItems.IsPetBlocked) == "function" and SafeFnResult(TradeItems.IsPetBlocked, rawP) == true) or false
 					if not pBlocked then
 						local pKeyLow = string.lower(tostring(pr.Key or ""))
@@ -6632,23 +6773,37 @@ local function HandleTutorialAndUrgentModals()
 		))
 		local raidEligible = snap and modeNow ~= "Story" and modeNow ~= "Infinite"
 			and pd.Level >= Config.Combat.MinLevelForRaidPivot and pd.Power >= Config.Combat.MinPowerForRaid and snap.OptimalRaidPlan ~= nil
-		local pxWantsWaves = (snap and snap.Pixelmas and snap.Pixelmas.NeedsWavesQuest == true)
-		local urgentKrampusNow = raidEligible and (snap.OptimalRaidPlan.UrgentPixelmas == true) and (not pxWantsWaves)
-		local preferStoryToLv50 = (modeNow == "All") and (pd.Level < 50) and (snap ~= nil and snap.BestReplayStoryTarget ~= nil) and (not urgentKrampusNow) and (not (snap and snap.OptimalRaidPlan and snap.OptimalRaidPlan.UrgentMedal))
-		local replayIsWorld2 = (snap ~= nil and snap.BestReplayStoryTarget ~= nil and (tonumber(snap.BestReplayStoryTarget.Stage) or 0) >= 46)
-		local preferRaidOverW1 = (modeNow == "All") and (pd.Level >= 50) and snap ~= nil and ((snap.AllMainTeamMaxLevel == true) or (not snap.InFoundationWork)) and (not replayIsWorld2) and raidEligible
 		local needBetweenMatchTeamSwap = Config.TeamAndHeroes.AutoEquipBestTeam and snap and snap.NeedTeamUpdate and #snap.BestTeam4 > 0
+		local bestRepStory = snap and snap.BestReplayStoryTarget or nil
+		local repStoryIsW2 = (bestRepStory ~= nil and (tonumber(bestRepStory.Stage) or 0) >= 46)
+		local storyReplayQuota = 0
+		if bestRepStory then
+			if pd.Level < 50 then
+				storyReplayQuota = 5
+			elseif repStoryIsW2 or (snap and snap.AllMainTeamMaxLevel ~= true) then
+				storyReplayQuota = 3
+			end
+		end
 
 		if winName == "StoryResult" and modeNow ~= "Infinite" and not hasUrgentEvent and not needBetweenMatchTeamSwap and snap then
 			if isDefeat then
 				ScriptStorage.Stats.ActiveStoryIsStarHunt = false
 				RecordTargetPowerGate(ScriptStorage.Stats.ActiveStoryKey, pd.Power, bossHpLeft, curSig)
-				local fb = snap.BestReplayStoryTarget
-				if fb and (modeNow ~= "Raid" or not raidEligible) and (not urgentKrampusNow) then
+				local fb = bestRepStory
+				if modeNow == "All" and (storyReplayQuota <= 0 or (ScriptStorage.Stats.HybridPhaseRuns or 0) >= storyReplayQuota or not fb) then
+					ScriptStorage.Stats.HybridModePhase = "Infinite"
+					ScriptStorage.Stats.HybridPhaseRuns = 0
+					ScriptStorage.Stats.InfActiveSeconds = 0
+					ScriptStorage.Stats.InfPeakWave = 0
+					ScriptStorage.Stats.InfStallSeconds = 0
+				elseif fb and (modeNow ~= "Raid" or not raidEligible) then
 					ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(fb.Stage) .. ":" .. tostring(fb.DiffId)
 					ScriptStorage.Stats.ActiveStoryIsStarHunt = false
 					ScriptStorage.Stats.ActiveStoryStarKey = tostring(fb.Stage) .. ":" .. tostring(fb.DiffId)
-					ScriptStorage.Stats.ActiveTaskLabel = string.format("Story • %s [%s]", FormatStoryStage(fb.Stage), fb.DiffName)
+					local runDisp = math.min(math.max(1, storyReplayQuota), (ScriptStorage.Stats.HybridPhaseRuns or 0) + 1)
+					ScriptStorage.Stats.ActiveTaskLabel = (modeNow == "All")
+						and string.format("Story • %s [%s] (%d/%d)", FormatStoryStage(fb.Stage), fb.DiffName, runDisp, math.max(1, storyReplayQuota))
+						or string.format("Story • %s [%s]", FormatStoryStage(fb.Stage), fb.DiffName)
 					SetTask(ScriptStorage.Stats.ActiveTaskLabel, "StoryController", "PowerGate set on failed stage")
 					local okFb, resFb = InvokeGameAction("StoryAction", "start", fb.Stage, fb.DiffId)
 					if okFb and type(resFb) == "table" and resFb.ok == true then
@@ -6678,18 +6833,47 @@ local function HandleTutorialAndUrgentModals()
 				if pushTarget and gatedJustNowKey and pushTarget.IsEggFarm and (tostring(pushTarget.Stage) .. ":" .. tostring(pushTarget.DiffId)) == gatedJustNowKey then
 					pushTarget = nil
 				end
-				if (urgentKrampusNow and not pushTarget) or (raidEligible and (not preferStoryToLv50) and (modeNow == "Raid" or ((not pushTarget) and (snap.OptimalRaidPlan.UrgentMedal or preferRaidOverW1 or ScriptStorage.Stats.HybridPhaseRuns >= 2)))) then
+				if modeNow == "All" then
+					local doneRuns = (ScriptStorage.Stats.HybridPhaseRuns or 0) + 1
+					ScriptStorage.Stats.HybridPhaseRuns = doneRuns
+					if (not pushTarget) and (storyReplayQuota <= 0 or doneRuns >= storyReplayQuota or not bestRepStory) then
+						ScriptStorage.Stats.HybridModePhase = "Infinite"
+						ScriptStorage.Stats.HybridPhaseRuns = 0
+						ScriptStorage.Stats.InfActiveSeconds = 0
+						ScriptStorage.Stats.InfPeakWave = 0
+						ScriptStorage.Stats.InfStallSeconds = 0
+						DebugLog("CYCLE", string.format("Completed Story phase (%d wins) -> Switching to Full Infinite", doneRuns))
+					else
+						local stNext = pushTarget or bestRepStory
+						if stNext then
+							ScriptStorage.Stats.HybridModePhase = "Story"
+							ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(stNext.Stage) .. ":" .. tostring(stNext.DiffId)
+							ScriptStorage.Stats.ActiveStoryIsStarHunt = (stNext.IsEggFarm == true)
+							ScriptStorage.Stats.ActiveStoryStarKey = tostring(stNext.Stage) .. ":" .. tostring(stNext.DiffId)
+							ScriptStorage.Stats.ActiveTaskLabel = pushTarget
+								and string.format("Story Push • %s [%s]", FormatStoryStage(stNext.Stage), stNext.DiffName)
+								or string.format("Story • %s [%s] (%d/%d)", FormatStoryStage(stNext.Stage), stNext.DiffName, doneRuns + 1, math.max(1, storyReplayQuota))
+							SetTask(ScriptStorage.Stats.ActiveTaskLabel, "StoryController", "0s Story transition")
+							local okSt, resSt = InvokeGameAction("StoryAction", "start", stNext.Stage, stNext.DiffId)
+							if okSt and type(resSt) == "table" and resSt.ok == true then
+								pcall(function() win.Visible = false end)
+								task.wait(0.1)
+								return true
+							end
+						else
+							ScriptStorage.Stats.HybridModePhase = "Infinite"
+							ScriptStorage.Stats.HybridPhaseRuns = 0
+							ScriptStorage.Stats.InfActiveSeconds = 0
+							ScriptStorage.Stats.InfPeakWave = 0
+							ScriptStorage.Stats.InfStallSeconds = 0
+						end
+					end
+				elseif modeNow == "Raid" and raidEligible then
 					ScriptStorage.Stats.HybridModePhase = "Raid"
 					ScriptStorage.Stats.HybridPhaseRuns = 0
 				else
 					local stNext = pushTarget or snap.BestReplayStoryTarget
 					if stNext then
-						if stNext.IsReplay then
-							ScriptStorage.Stats.HybridModePhase = "Story"
-							ScriptStorage.Stats.HybridPhaseRuns = (ScriptStorage.Stats.HybridPhaseRuns or 0) + 1
-						else
-							ScriptStorage.Stats.HybridPhaseRuns = 0
-						end
 						ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(stNext.Stage) .. ":" .. tostring(stNext.DiffId)
 						ScriptStorage.Stats.ActiveStoryIsStarHunt = (stNext.IsEggFarm == true)
 						ScriptStorage.Stats.ActiveStoryStarKey = tostring(stNext.Stage) .. ":" .. tostring(stNext.DiffId)
@@ -6704,26 +6888,50 @@ local function HandleTutorialAndUrgentModals()
 					end
 				end
 			end
-		elseif (not isDefeat) and winName == "RaidResult" and not hasUrgentEvent and not needBetweenMatchTeamSwap and raidEligible and snap then
-			local rp = snap.OptimalRaidPlan
-			local keepKrampusPriority = (rp.UrgentPixelmas == true) and (not pxWantsWaves)
-			local hasNewStoryPush = (modeNow == "All") and (snap.NextStoryTarget ~= nil)
-			local switchToStoryBatch = (not keepKrampusPriority) and (modeNow == "All") and (not rp.UrgentMedal) and (snap.BestReplayStoryTarget ~= nil) and (preferStoryToLv50 or ((not preferRaidOverW1) and ScriptStorage.Stats.HybridPhaseRuns >= 2))
-			if hasNewStoryPush or switchToStoryBatch or pxWantsWaves then
-				ScriptStorage.Stats.HybridModePhase = "Story"
-				ScriptStorage.Stats.HybridPhaseRuns = 0
+		elseif (not isDefeat) and winName == "RaidResult" and snap then
+			if ScriptStorage.Stats.ActiveRaidBossKey == "krampus" then
+				ScriptStorage.Stats.RaidMainRunCounter = 0
 			else
-				ScriptStorage.Stats.HybridModePhase = "Raid"
-				ScriptStorage.Stats.HybridPhaseRuns = (ScriptStorage.Stats.HybridPhaseRuns or 0) + 1
-				ScriptStorage.Stats.ActiveRaidBossKey = rp.BossKey
-				ScriptStorage.Stats.ActiveRaidDiffId = rp.DiffId
-				ScriptStorage.Stats.ActiveTaskLabel = string.format("%s • %s [%s]", (rp.BossKey == "krampus") and "Pixelmas Raid" or "Raid Boss", rp.BossName, rp.DiffName)
-				SetTask(ScriptStorage.Stats.ActiveTaskLabel, "RaidController", "0s Raid transition")
-				InvokeGameAction("RaidAction", "back")
-				if startSoloRaidQuick(rp.BossKey, rp.DiffId) then
-					pcall(function() win.Visible = false end)
-					task.wait(0.1)
-					return true
+				ScriptStorage.Stats.RaidMainRunCounter = (ScriptStorage.Stats.RaidMainRunCounter or 0) + 1
+			end
+			local targetRaidSec = math.max(90, tonumber(ScriptStorage.Stats.LastInfDuration) or 300)
+			local raidTimeDone = (modeNow == "All") and ((ScriptStorage.Stats.RaidActiveSeconds or 0) >= targetRaidSec)
+			if raidTimeDone then
+				local hasStoryPhaseWork = (snap.NextStoryTarget ~= nil) or (storyReplayQuota > 0)
+				ScriptStorage.Stats.HybridModePhase = hasStoryPhaseWork and "Story" or "Infinite"
+				ScriptStorage.Stats.HybridPhaseRuns = 0
+				ScriptStorage.Stats.RaidActiveSeconds = 0
+				if not hasStoryPhaseWork then
+					ScriptStorage.Stats.InfActiveSeconds = 0
+					ScriptStorage.Stats.InfPeakWave = 0
+					ScriptStorage.Stats.InfStallSeconds = 0
+				end
+				DebugLog("CYCLE", string.format("Raid phase reached target (%ds) -> Switching to %s", targetRaidSec, ScriptStorage.Stats.HybridModePhase))
+			elseif (not hasUrgentEvent) and (not needBetweenMatchTeamSwap) and raidEligible then
+				local prefNow = tostring(Config.Combat.PreferredRaid or "Auto")
+				local rp = snap.OptimalRaidPlan
+				if prefNow == "Auto" then
+					if snap.KrampusRaidPlan and (snap.KrampusRaidPlan.UrgentPixelmas or ((snap.MainRaidPlan ~= nil) and (not snap.MainRaidPlan.UrgentMedal) and (ScriptStorage.Stats.RaidMainRunCounter or 0) >= 4)) then
+						rp = snap.KrampusRaidPlan
+					else
+						rp = snap.MainRaidPlan or snap.KrampusRaidPlan or snap.OptimalRaidPlan
+					end
+				end
+				if rp then
+					ScriptStorage.Stats.HybridModePhase = "Raid"
+					ScriptStorage.Stats.ActiveRaidBossKey = rp.BossKey
+					ScriptStorage.Stats.ActiveRaidDiffId = rp.DiffId
+					local elMin = math.floor((ScriptStorage.Stats.RaidActiveSeconds or 0) / 60)
+					local tgMin = math.max(1, math.floor((targetRaidSec + 30) / 60))
+					local raidTag = (modeNow == "All") and string.format(" (%dm/%dm)", elMin, tgMin) or ""
+					ScriptStorage.Stats.ActiveTaskLabel = string.format("%s • %s [%s]%s", (rp.BossKey == "krampus") and "Pixelmas Raid" or "Raid Boss", rp.BossName, rp.DiffName, raidTag)
+					SetTask(ScriptStorage.Stats.ActiveTaskLabel, "RaidController", "0s Raid transition")
+					InvokeGameAction("RaidAction", "back")
+					if startSoloRaidQuick(rp.BossKey, rp.DiffId) then
+						pcall(function() win.Visible = false end)
+						task.wait(0.1)
+						return true
+					end
 				end
 			end
 		end
@@ -7429,7 +7637,7 @@ local function ProcessGuildAndTavern(snap, now)
 			local b = snap.TokenShopBuys[i]
 			SetTask(string.format("Buying %s from %s Shop (%d Tokens)", b.Name, string.upper(b.Shop), b.Price), "TokenShop", "Calling TokenShop('buy')")
 			ScriptStorage.Stats.SuppressRareDropUntil = os.clock() + 10
-			InvokeGameAction("TokenShopAction", "buy", b.Shop, b.Id)
+			InvokeGameAction("TokenShopAction", "buy", b.Shop, b.Id, b.PickKey, b.Price)
 			task.wait(0.2)
 		end
 	end
@@ -7562,14 +7770,38 @@ local function ProcessGuildAndTavern(snap, now)
 	if #snap.GuildId > 0 then
 		local okV, gView = InvokeGameAction("Guild", "view")
 		if okV and type(gView) == "table" then
+			local didGuildStateMutate = false
 			if gView.checked ~= true then
 				InvokeGameAction("Guild", "checkin")
+				didGuildStateMutate = true
 				task.wait(0.12)
 			end
 			local gData = (type(gView.guild) == "table" and gView.guild) or gView
+			if tonumber(gData.level) and tonumber(gData.level) > 0 then
+				ScriptStorage.Stats.GuildLevel = math.floor(tonumber(gData.level))
+			end
+			if type(gData.seasonLocks) == "table" then
+				ScriptStorage.Stats.GuildSeasonLocks = gData.seasonLocks
+			end
 			if type(gData.chest) == "table" and gData.chest.claim == true then
 				InvokeGameAction("Guild", "claim")
 				task.wait(0.12)
+			end
+			if type(gData.home) == "table" and type(gData.home.log) == "table" then
+				local thankedMap = (type(gData.home.thanked) == "table" and gData.home.thanked) or {}
+				local myUid = LocalPlayer and LocalPlayer.UserId or 0
+				local thankCount = 0
+				for logIdx, row in ipairs(gData.home.log) do
+					if thankCount >= 5 then break end
+					if type(row) == "table" then
+						local fromUid = tonumber(row.u) or 0
+						if fromUid > 0 and fromUid ~= myUid and not thankedMap[logIdx] and not thankedMap[tostring(logIdx)] then
+							InvokeGameAction("Guild", "thank", logIdx)
+							thankCount = thankCount + 1
+							task.wait(0.1)
+						end
+					end
+				end
 			end
 			local qList = (type(gData.quests) == "table" and type(gData.quests.list) == "table") and gData.quests.list or (type(gData.quests) == "table" and gData.quests or nil)
 			if type(qList) == "table" then
@@ -7594,13 +7826,77 @@ local function ProcessGuildAndTavern(snap, now)
 					end
 				end
 			end
+			local function claimPassDailies(passObj)
+				local claimedAny = false
+				if type(passObj) == "table" and passObj.paused ~= true and type(passObj.daily) == "table" then
+					for _, dq in ipairs(passObj.daily) do
+						if type(dq) == "table" and dq.id and (not dq.got) and (tonumber(dq.have) or 0) >= (tonumber(dq.goal) or 1) then
+							InvokeGameAction("Guild", "pass", "daily", dq.id)
+							claimedAny = true
+							task.wait(0.1)
+						end
+					end
+				end
+				return claimedAny
+			end
+			if claimPassDailies(gData.pass) then
+				didGuildStateMutate = true
+			end
+			if didGuildStateMutate then
+				local okV2, gView2 = InvokeGameAction("Guild", "view")
+				if okV2 and type(gView2) == "table" then
+					gData = (type(gView2.guild) == "table" and gView2.guild) or gView2
+					if claimPassDailies(gData.pass) then
+						local okV3, gView3 = InvokeGameAction("Guild", "view")
+						if okV3 and type(gView3) == "table" then
+							gData = (type(gView3.guild) == "table" and gView3.guild) or gView3
+						end
+					end
+				end
+			end
+			if type(gData.pass) == "table" and gData.pass.paused ~= true then
+				local pObj = gData.pass
+				local pTier = math.floor(tonumber(pObj.tier) or 0)
+				local pFr = tonumber(pObj.fr) or 0
+				local pPr = tonumber(pObj.pr) or 0
+				local pPaid = (pObj.paid == true and pObj.paidOn ~= false)
+				local hasPassReady = false
+				for t = 1, math.min(30, pTier) do
+					local bitDiv = 2 ^ (t - 1)
+					if (math.floor(pFr / bitDiv) % 2 == 0) or (pPaid and math.floor(pPr / bitDiv) % 2 == 0) then
+						hasPassReady = true
+						break
+					end
+				end
+				if hasPassReady then
+					ScriptStorage.Stats.SuppressRareDropUntil = os.clock() + 10
+					InvokeGameAction("Guild", "pass", "claim", 0, false)
+					task.wait(0.15)
+				end
+				if (tonumber(pObj.after) or 0) > 0 then
+					InvokeGameAction("Guild", "pass", "after", nil, nil)
+					task.wait(0.12)
+				end
+			end
 			if type(gData.boss) == "table" then
 				if gData.boss.claim == true then
 					InvokeGameAction("Guild", "bossclaim")
 					task.wait(0.12)
 				end
+				if type(gData.boss.battle) == "table" then
+					local bt = gData.boss.battle
+					if type(bt.yesterday) == "table" then
+						InvokeGameAction("Guild", "battle", "day", nil)
+						task.wait(0.15)
+					end
+					if type(bt.week) == "table" and bt.week.state == "pay" then
+						ScriptStorage.Stats.SuppressRareDropUntil = os.clock() + 10
+						InvokeGameAction("Guild", "battle", "week", nil)
+						task.wait(0.15)
+					end
+				end
 				local triesLeft = tonumber(gData.boss.tries) or 0
-				local canFightGb = (gData.boss.dead ~= true and triesLeft > 0)
+				local canFightGb = (gData.boss.dead ~= true and (not gData.boss.blocked) and triesLeft > 0)
 				ScriptStorage.Stats.GuildBossReady = canFightGb
 				ScriptStorage.Stats.GuildBossTriesLeft = canFightGb and triesLeft or 0
 				if canFightGb and ScriptStorage.PlayerData.ActiveInstance == "Infinite" then
@@ -8493,18 +8789,41 @@ local function ProcessPixelmasEvent(snap, now)
 	if not px or not px.Active then
 		return
 	end
-	local hasWork = (#px.ClaimSlots > 0) or (px.NextShopBuy ~= nil) or (px.CrystalOpenBatch ~= nil)
+	local hasPresents = (px.PresentOpens and #px.PresentOpens > 0)
+	local hasBingo = (px.BingoStamps and #px.BingoStamps > 0)
+	local hasWork = (#px.ClaimSlots > 0) or hasPresents or hasBingo or (px.NextShopBuy ~= nil) or (px.CrystalOpenBatch ~= nil)
 	local pxGap = hasWork and 0.65 or 3.0
 	if (now - ScriptStorage.Stats.LastPixelmasClock) < pxGap then
 		return
 	end
 	ScriptStorage.Stats.LastPixelmasClock = now
 
+	if hasPresents then
+		for _, pr in ipairs(px.PresentOpens) do
+			SetTask(string.format("Opening Pixelmas Present #%d (%s)", pr.Idx, tostring(pr.Kind or "free")), "PixelmasEvent", "Calling PixelmasGift(idx)")
+			InvokeGameAction("PixelmasGift", pr.Idx)
+			task.wait(0.20)
+		end
+		return
+	end
+
 	if #px.ClaimSlots > 0 then
 		for _, cs in ipairs(px.ClaimSlots) do
 			SetTask(string.format("Claiming Pixelmas Quest: %s (+%d Shards)", cs.Title, cs.Reward), "PixelmasEvent", "Calling PixelmasClaim(curDay, slot)")
 			InvokeGameAction("PixelmasClaim", px.CurDay, cs.Slot)
 			task.wait(0.15)
+		end
+		return
+	end
+
+	if hasBingo then
+		for _, sq in ipairs(px.BingoStamps) do
+			SetTask(string.format("Stamping Pixelmas Bingo square #%d...", sq), "PixelmasEvent", "Calling PixelmasStamp(sq)")
+			local okSt, resSt = InvokeGameAction("PixelmasStamp", sq)
+			if not okSt or resSt == false then
+				break
+			end
+			task.wait(0.18)
 		end
 		return
 	end
@@ -8688,6 +9007,60 @@ local function RunKaitunTick()
 	local rushGated = IsTargetPowerGated("rush:bijuu", pd.Power, curSig)
 	local canPivotRaid = (pd.Level >= Config.Combat.MinLevelForRaidPivot)
 		and (pd.Power >= Config.Combat.MinPowerForRaid)
+
+	local lastCycleClock = ScriptStorage.Stats.CycleLastTickClock or now
+	local cycleDt = math.clamp(now - lastCycleClock, 0, 5)
+	ScriptStorage.Stats.CycleLastTickClock = now
+	local prevInst = ScriptStorage.Stats.PrevActiveInstance or pd.ActiveInstance
+	ScriptStorage.Stats.PrevActiveInstance = pd.ActiveInstance
+	if mode == "All" and snap then
+		local phaseNow = ScriptStorage.Stats.HybridModePhase or "Infinite"
+		if phaseNow == "Raid" then
+			if pd.ActiveInstance == "Raid" then
+				ScriptStorage.Stats.RaidActiveSeconds = (ScriptStorage.Stats.RaidActiveSeconds or 0) + cycleDt
+			end
+		elseif phaseNow == "Infinite" then
+			if pd.ActiveInstance == "Infinite" then
+				ScriptStorage.Stats.InfActiveSeconds = (ScriptStorage.Stats.InfActiveSeconds or 0) + cycleDt
+				local curW = math.max(1, math.floor(tonumber(pd.CurrentWave) or 1))
+				local peakW = math.floor(tonumber(ScriptStorage.Stats.InfPeakWave) or 0)
+				if prevInst ~= "Infinite" then
+					if peakW <= 0 or curW < peakW then
+						ScriptStorage.Stats.InfPeakWave = curW
+					end
+				elseif peakW <= 0 then
+					ScriptStorage.Stats.InfPeakWave = curW
+					ScriptStorage.Stats.InfStallSeconds = 0
+				elseif curW > peakW then
+					ScriptStorage.Stats.InfPeakWave = curW
+					ScriptStorage.Stats.InfStallSeconds = 0
+				elseif curW < peakW then
+					local dur = math.max(90, math.floor(ScriptStorage.Stats.InfActiveSeconds or 0))
+					ScriptStorage.Stats.LastInfDuration = dur
+					ScriptStorage.Stats.InfActiveSeconds = 0
+					ScriptStorage.Stats.InfPeakWave = 0
+					ScriptStorage.Stats.InfStallSeconds = 0
+					ScriptStorage.Stats.RaidActiveSeconds = 0
+					ScriptStorage.Stats.HybridPhaseRuns = 0
+					ScriptStorage.Stats.HybridModePhase = (canPivotRaid and snap.OptimalRaidPlan ~= nil) and "Raid" or "Story"
+					DebugLog("CYCLE", string.format("Full Infinite peaked at W%d -> defeated (W%d) in %ds -> Switching to %s (target %ds)", peakW, curW, dur, ScriptStorage.Stats.HybridModePhase, dur))
+				else
+					ScriptStorage.Stats.InfStallSeconds = (ScriptStorage.Stats.InfStallSeconds or 0) + cycleDt
+					if ScriptStorage.Stats.InfStallSeconds >= 120 then
+						local dur = math.max(90, math.floor(ScriptStorage.Stats.InfActiveSeconds or 0))
+						ScriptStorage.Stats.LastInfDuration = dur
+						ScriptStorage.Stats.InfActiveSeconds = 0
+						ScriptStorage.Stats.InfPeakWave = 0
+						ScriptStorage.Stats.InfStallSeconds = 0
+						ScriptStorage.Stats.RaidActiveSeconds = 0
+						ScriptStorage.Stats.HybridPhaseRuns = 0
+						ScriptStorage.Stats.HybridModePhase = (canPivotRaid and snap.OptimalRaidPlan ~= nil) and "Raid" or "Story"
+						DebugLog("CYCLE", string.format("Infinite stalled at W%d for 120s -> Switching to %s (target %ds)", curW, ScriptStorage.Stats.HybridModePhase, dur))
+					end
+				end
+			end
+		end
+	end
 
 	local sessSec = math.max(1, TimeTracker:GetSessionSeconds())
 	local gemDelta = math.max(0, tonumber(pd.SessionGemsEarned) or 0)
@@ -8892,10 +9265,101 @@ local function RunKaitunTick()
 
 	local raidNeedsPowerFarm = (mode == "Raid") and (not snap or snap.OptimalRaidPlan == nil)
 
-	if (mode == "Story" or mode == "All" or raidNeedsPowerFarm) and snap and snap.NextStoryTarget then
+	if mode == "All" then
+		local phaseNow = ScriptStorage.Stats.HybridModePhase or "Infinite"
+		local targetRaidSec = math.max(90, tonumber(ScriptStorage.Stats.LastInfDuration) or 300)
+		local raidAvailable = canPivotRaid and snap ~= nil and snap.OptimalRaidPlan ~= nil
+		local nextSt = snap and snap.NextStoryTarget or nil
+		local bestRep = snap and snap.BestReplayStoryTarget or nil
+		local repIsW2 = (bestRep ~= nil and (tonumber(bestRep.Stage) or 0) >= 46)
+		local storyReplayQuota = 0
+		if bestRep then
+			if pd.Level < 50 then
+				storyReplayQuota = 5
+			elseif repIsW2 or (snap and snap.AllMainTeamMaxLevel ~= true) then
+				storyReplayQuota = 3
+			end
+		end
+		local storyBurstNeeded = (nextSt ~= nil) and (
+			(pd.Level < 50)
+			or ((tonumber(nextSt.RecPower) or 0) > 0 and pd.Power >= ((tonumber(nextSt.RecPower) or 1) * 1.5))
+		)
+		if storyBurstNeeded and phaseNow ~= "Story" then
+			phaseNow = "Story"
+			ScriptStorage.Stats.HybridModePhase = "Story"
+			ScriptStorage.Stats.HybridPhaseRuns = 0
+		end
+		local storyTarget = nextSt or (storyReplayQuota > 0 and bestRep or nil)
+
+		if phaseNow == "Raid" then
+			if (not raidAvailable) or ((ScriptStorage.Stats.RaidActiveSeconds or 0) >= targetRaidSec) then
+				ScriptStorage.Stats.RaidActiveSeconds = 0
+				ScriptStorage.Stats.HybridPhaseRuns = 0
+				phaseNow = storyTarget and "Story" or "Infinite"
+				ScriptStorage.Stats.HybridModePhase = phaseNow
+				if phaseNow == "Infinite" then
+					ScriptStorage.Stats.InfActiveSeconds = 0
+					ScriptStorage.Stats.InfPeakWave = 0
+					ScriptStorage.Stats.InfStallSeconds = 0
+				end
+			end
+		elseif phaseNow == "Story" then
+			if (not storyTarget) or ((not nextSt) and (storyReplayQuota <= 0 or (ScriptStorage.Stats.HybridPhaseRuns or 0) >= storyReplayQuota)) then
+				ScriptStorage.Stats.HybridPhaseRuns = 0
+				ScriptStorage.Stats.InfActiveSeconds = 0
+				ScriptStorage.Stats.InfPeakWave = 0
+				ScriptStorage.Stats.InfStallSeconds = 0
+				phaseNow = "Infinite"
+				ScriptStorage.Stats.HybridModePhase = phaseNow
+			end
+		end
+
+		if phaseNow == "Raid" and raidAvailable then
+			local rp = snap.OptimalRaidPlan
+			ScriptStorage.Stats.LastCombatActionClock = now
+			ScriptStorage.Stats.ActiveRaidBossKey = rp.BossKey
+			ScriptStorage.Stats.ActiveRaidDiffId = rp.DiffId
+			local elMin = math.floor((ScriptStorage.Stats.RaidActiveSeconds or 0) / 60)
+			local tgMin = math.max(1, math.floor((targetRaidSec + 30) / 60))
+			ScriptStorage.Stats.ActiveTaskLabel = string.format("%s • %s [%s] (%dm/%dm)", (rp.BossKey == "krampus") and "Pixelmas Raid" or "Raid Boss", rp.BossName, rp.DiffName, elMin, tgMin)
+			SetTask(ScriptStorage.Stats.ActiveTaskLabel, "RaidController", rateSubText)
+			local raidCmd = (rp.BossKey == "krampus") and "soloWinter" or "create"
+			local okCr, resCr = InvokeGameAction("RaidAction", raidCmd, rp.DiffId, rp.BossKey)
+			if okCr and type(resCr) == "table" and resCr.ok == true then
+				task.wait(0.25)
+				InvokeGameAction("RaidAction", "start")
+			end
+			return
+		elseif phaseNow == "Story" and storyTarget then
+			local runDisp = math.min(math.max(1, storyReplayQuota), (ScriptStorage.Stats.HybridPhaseRuns or 0) + 1)
+			ScriptStorage.Stats.LastCombatActionClock = now
+			ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(storyTarget.Stage) .. ":" .. tostring(storyTarget.DiffId)
+			ScriptStorage.Stats.ActiveStoryIsStarHunt = (storyTarget.IsEggFarm == true)
+			ScriptStorage.Stats.ActiveStoryStarKey = tostring(storyTarget.Stage) .. ":" .. tostring(storyTarget.DiffId)
+			ScriptStorage.Stats.ActiveTaskLabel = nextSt
+				and string.format("Story Push • %s [%s]", FormatStoryStage(storyTarget.Stage), storyTarget.DiffName)
+				or string.format("Story • %s [%s] (%d/%d)", FormatStoryStage(storyTarget.Stage), storyTarget.DiffName, runDisp, math.max(1, storyReplayQuota))
+			SetTask(ScriptStorage.Stats.ActiveTaskLabel, "StoryController", rateSubText)
+			InvokeGameAction("StoryAction", "start", storyTarget.Stage, storyTarget.DiffId)
+			return
+		end
+
+		local infSec = math.floor(ScriptStorage.Stats.InfActiveSeconds or 0)
+		local infMin = math.floor(infSec / 60)
+		local infRemSec = infSec % 60
+		local curWDisp = tonumber(pd.CurrentWave) or 1
+		local peakWDisp = math.max(curWDisp, tonumber(ScriptStorage.Stats.InfPeakWave) or curWDisp)
+		SetTask(
+			string.format("Infinite • Wave %d (Peak %d • %dm%02ds)", curWDisp, peakWDisp, infMin, infRemSec),
+			"InfiniteWaves",
+			rateSubText
+		)
+		return
+	end
+
+	if (mode == "Story" or raidNeedsPowerFarm) and snap and snap.NextStoryTarget then
 		local st = snap.NextStoryTarget
 		ScriptStorage.Stats.LastCombatActionClock = now
-		ScriptStorage.Stats.HybridPhaseRuns = 0
 		ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(st.Stage) .. ":" .. tostring(st.DiffId)
 		ScriptStorage.Stats.ActiveStoryIsStarHunt = (st.IsEggFarm == true)
 		ScriptStorage.Stats.ActiveStoryStarKey = tostring(st.Stage) .. ":" .. tostring(st.DiffId)
@@ -8905,34 +9369,9 @@ local function RunKaitunTick()
 		return
 	end
 
-	local pxNeedsWaves = (snap and snap.Pixelmas and snap.Pixelmas.NeedsWavesQuest == true)
-	if (mode == "All" or mode == "Raid") and (not pxNeedsWaves) and snap and snap.OptimalRaidPlan and snap.OptimalRaidPlan.UrgentPixelmas then
+	if mode == "Raid" and snap and snap.OptimalRaidPlan then
 		local rp = snap.OptimalRaidPlan
 		ScriptStorage.Stats.LastCombatActionClock = now
-		ScriptStorage.Stats.HybridModePhase = "Raid"
-		ScriptStorage.Stats.ActiveRaidBossKey = rp.BossKey
-		ScriptStorage.Stats.ActiveRaidDiffId = rp.DiffId
-		ScriptStorage.Stats.ActiveTaskLabel = string.format("Pixelmas Raid • %s [%s]", rp.BossName, rp.DiffName)
-		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "PixelmasRaid", rateSubText)
-		local okCr, resCr = InvokeGameAction("RaidAction", "soloWinter", rp.DiffId, "krampus")
-		if okCr and type(resCr) == "table" and resCr.ok == true then
-			task.wait(0.15)
-			InvokeGameAction("RaidAction", "start")
-		end
-		return
-	end
-
-	local preferStoryToLv50Tick = (mode == "All") and (pd.Level < 50) and (snap ~= nil and snap.BestReplayStoryTarget ~= nil) and (not (snap and snap.OptimalRaidPlan and snap.OptimalRaidPlan.UrgentMedal))
-	local replayIsW2Tick = (snap ~= nil and snap.BestReplayStoryTarget ~= nil and (tonumber(snap.BestReplayStoryTarget.Stage) or 0) >= 46)
-	local preferRaidOverW1Tick = (mode == "All") and (pd.Level >= 50) and snap ~= nil and ((snap.AllMainTeamMaxLevel == true) or (not snap.InFoundationWork)) and (not replayIsW2Tick)
-	local shouldRunRaidPhase = snap and snap.OptimalRaidPlan ~= nil and (
-		mode == "Raid"
-		or (mode == "All" and canPivotRaid and (not preferStoryToLv50Tick) and (snap.OptimalRaidPlan.UrgentMedal or preferRaidOverW1Tick or snap.BestReplayStoryTarget == nil or ScriptStorage.Stats.HybridModePhase == "Raid"))
-	)
-	if shouldRunRaidPhase then
-		local rp = snap.OptimalRaidPlan
-		ScriptStorage.Stats.LastCombatActionClock = now
-		ScriptStorage.Stats.HybridModePhase = "Raid"
 		ScriptStorage.Stats.ActiveRaidBossKey = rp.BossKey
 		ScriptStorage.Stats.ActiveRaidDiffId = rp.DiffId
 		ScriptStorage.Stats.ActiveTaskLabel = string.format("%s • %s [%s]", (rp.BossKey == "krampus") and "Pixelmas Raid" or "Raid Boss", rp.BossName, rp.DiffName)
@@ -8946,10 +9385,9 @@ local function RunKaitunTick()
 		return
 	end
 
-	if (mode == "Story" or mode == "All" or raidNeedsPowerFarm) and snap and snap.BestReplayStoryTarget then
+	if (mode == "Story" or raidNeedsPowerFarm) and snap and snap.BestReplayStoryTarget then
 		local rpSt = snap.BestReplayStoryTarget
 		ScriptStorage.Stats.LastCombatActionClock = now
-		ScriptStorage.Stats.HybridModePhase = "Story"
 		ScriptStorage.Stats.ActiveStoryKey = "story:" .. tostring(rpSt.Stage) .. ":" .. tostring(rpSt.DiffId)
 		ScriptStorage.Stats.ActiveStoryIsStarHunt = false
 		ScriptStorage.Stats.ActiveStoryStarKey = tostring(rpSt.Stage) .. ":" .. tostring(rpSt.DiffId)
