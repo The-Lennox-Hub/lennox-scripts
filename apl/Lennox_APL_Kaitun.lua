@@ -1492,6 +1492,7 @@ local function InitDataBridgeModules()
 	ensureMod("Defs", shared, "Defs")
 	ensureMod("Balance", shared, "Balance")
 	ensureMod("Meta", shared, "Meta")
+	ensureMod("ItemIndex", shared, "ItemIndex")
 	ensureMod("Equip", shared, "Equip")
 	ensureMod("Pets", shared, "Pets")
 	ensureMod("Crests", shared, "Crests")
@@ -1789,6 +1790,7 @@ local function RunDataBridgeSnapshot()
 	local Guild = M.Guild
 	local Balance = M.Balance
 	local Meta = M.Meta
+	local ItemIndex = M.ItemIndex
 	local Equip = M.Equip
 	local Pets = M.Pets
 	local Crests = M.Crests
@@ -1911,6 +1913,7 @@ local function RunDataBridgeSnapshot()
 		},
 		Codes = {},
 		ClaimableMilestones = {},
+		ClaimableItemIndexes = {},
 		PendingDupes = {},
 		BagSecretStacks = {},
 		AwakenCandidates = {},
@@ -2205,6 +2208,26 @@ local function RunDataBridgeSnapshot()
 		scanMilestoneList(Meta.IndexRewards)
 		scanMilestoneList(Meta.Achievements)
 		scanMilestoneList(Meta.Milestones)
+	end
+	if ItemIndex and type(ItemIndex.Rewards) == "table" and type(ItemIndex.CountSeen) == "function" and type(ItemIndex.IsClaimed) == "function" then
+		local seenIdxId = {}
+		for catKey, rewardList in pairs(ItemIndex.Rewards) do
+			if type(rewardList) == "table" then
+				for _, r in ipairs(rewardList) do
+					if type(r) == "table" and r.Id and not seenIdxId[r.Id] then
+						local okClm, isClm = SafeFnCall(ItemIndex.IsClaimed, data, r.Id)
+						if okClm and isClm ~= true then
+							local okCnt, cnt = SafeFnCall(ItemIndex.CountSeen, data, r.Index or catKey)
+							local goalVal = tonumber(r.Goal)
+							if okCnt and tonumber(cnt) and goalVal and tonumber(cnt) >= goalVal then
+								seenIdxId[r.Id] = true
+								table.insert(snap.ClaimableItemIndexes, r.Id)
+							end
+						end
+					end
+				end
+			end
+		end
 	end
 	end)
 
@@ -7582,6 +7605,7 @@ local function ProcessClaimsAndCodes(snap, now)
 		or snap.HasClaimableMilestones
 		or snap.QuestBonusReady
 		or (#snap.ClaimableMilestones > 0)
+		or (snap.ClaimableItemIndexes and #snap.ClaimableItemIndexes > 0)
 		or (snap.MailClaimIds and #snap.MailClaimIds > 0)
 		or (snap.GroupReady and (now - ScriptStorage.Stats.LastGroupClaimAttempt) >= 1800)
 	local claimGap = hasPendingReward and 2.5 or 15.0
@@ -7618,6 +7642,14 @@ local function ProcessClaimsAndCodes(snap, now)
 				task.wait(0.1)
 			end
 		end
+		if snap.ClaimableItemIndexes and #snap.ClaimableItemIndexes > 0 then
+			SetTask("Claiming Pet / Charm / Gear Index Rewards...", "ClaimManager", "Calling Remotes.Claim('index')")
+			ScriptStorage.Stats.SuppressRareDropUntil = os.clock() + 10
+			for i = 1, math.min(15, #snap.ClaimableItemIndexes) do
+				InvokeGameAction("ClaimReward", "index", snap.ClaimableItemIndexes[i])
+				task.wait(0.12)
+			end
+		end
 		if snap.MailClaimIds and #snap.MailClaimIds > 0 then
 			for i = 1, math.min(8, #snap.MailClaimIds) do
 				InvokeGameAction("AuctionAction", "claim", snap.MailClaimIds[i])
@@ -7641,7 +7673,7 @@ local function ProcessGuildAndTavern(snap, now)
 			task.wait(0.2)
 		end
 	end
-	if (now - ScriptStorage.Stats.LastGuildTavernCheck) < 120 then
+	if (now - ScriptStorage.Stats.LastGuildTavernCheck) < 60 then
 		return
 	end
 	ScriptStorage.Stats.LastGuildTavernCheck = now
@@ -7783,6 +7815,34 @@ local function ProcessGuildAndTavern(snap, now)
 			if type(gData.seasonLocks) == "table" then
 				ScriptStorage.Stats.GuildSeasonLocks = gData.seasonLocks
 			end
+			if gData.canSkill == true and (tonumber(gData.skillPoints) or 0) > 0 then
+				local spLeft = math.floor(tonumber(gData.skillPoints) or 0)
+				local curSkills = {}
+				if type(gData.skills) == "table" then
+					for skK, skV in pairs(gData.skills) do
+						curSkills[skK] = math.floor(tonumber(skV) or 0)
+					end
+				end
+				local GUILD_SKILL_ORDER = {
+					"gemrush", "learner", "orefinder", "stonefinder",
+					"tough", "strong", "front", "back", "bighits",
+					"breaker", "faststart", "meteor", "moretime", "morefights",
+					"arena",
+				}
+				for _, skId in ipairs(GUILD_SKILL_ORDER) do
+					if spLeft <= 0 then break end
+					while spLeft > 0 and (curSkills[skId] or 0) < 5 do
+						local okSk, resSk = InvokeGameAction("Guild", "skill", skId)
+						if okSk and type(resSk) == "table" and resSk.ok == true then
+							curSkills[skId] = (curSkills[skId] or 0) + 1
+							spLeft = spLeft - 1
+							task.wait(0.15)
+						else
+							break
+						end
+					end
+				end
+			end
 			if type(gData.chest) == "table" and gData.chest.claim == true then
 				InvokeGameAction("Guild", "claim")
 				task.wait(0.12)
@@ -7919,13 +7979,13 @@ local function ProcessGuildAndTavern(snap, now)
 				InvokeGameAction("TavernAction", "collect", slotIdx)
 				task.wait(0.25)
 			end
-			ScriptStorage.Stats.LastGuildTavernCheck = now - 115
+			ScriptStorage.Stats.LastGuildTavernCheck = now - 55
 		end
 		if snap.TavernFreeRerollReady then
 			SetTask("Claiming Weekly Free New Quest Board (0 Gems)...", "TavernBoard", "Calling Tavern('reroll')")
 			local okRr, resRr = InvokeGameAction("TavernAction", "reroll")
 			if okRr and type(resRr) == "table" and resRr.ok == true then
-				ScriptStorage.Stats.LastGuildTavernCheck = now - 115
+				ScriptStorage.Stats.LastGuildTavernCheck = now - 55
 			end
 			task.wait(0.25)
 		elseif snap.TavernSendPlan then
@@ -7933,7 +7993,7 @@ local function ProcessGuildAndTavern(snap, now)
 			SetTask(string.format("Sending %d spare heroes on Tavern Quest #%d: %s (%d%% Loot)", #plan.Party, plan.Idx, tostring(plan.Name or ""), tonumber(plan.MultPct) or 100), "TavernBoard", "Calling Tavern('send')")
 			local okSd, resSd = InvokeGameAction("TavernAction", "send", plan.Idx, plan.Party)
 			if okSd and type(resSd) == "table" and resSd.ok == true and plan.MoreFreeSlots then
-				ScriptStorage.Stats.LastGuildTavernCheck = now - 115
+				ScriptStorage.Stats.LastGuildTavernCheck = now - 55
 			end
 			task.wait(0.25)
 		end
@@ -9122,7 +9182,7 @@ local function RunKaitunTick()
 	if ScriptStorage.Stats.GuildBossReady and snap and #snap.GuildId > 0 then
 		ScriptStorage.Stats.GuildBossReady = false
 		ScriptStorage.Stats.LastCombatActionClock = now
-		ScriptStorage.Stats.LastGuildTavernCheck = now - 95
+		ScriptStorage.Stats.LastGuildTavernCheck = now - 35
 		ScriptStorage.Stats.ActiveTaskLabel = "Guild Boss • Daily Attempt"
 		SetTask(ScriptStorage.Stats.ActiveTaskLabel, "GuildController", "Calling Remotes.Guild('bossstart')")
 		InvokeGameAction("Guild", "bossstart")
